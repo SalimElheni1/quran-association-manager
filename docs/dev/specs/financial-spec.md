@@ -79,7 +79,7 @@ Rules:
 |---|---|
 | `fee_type` | `ANNUAL`, `MONTHLY`, or `CREDIT` (an overpayment kept for later) |
 | `academic_year` | `YYYY-YYYY`, from the configured start month (`academic_year_start_month`, default 9) |
-| `billing_month` | `YYYY-MM` for monthly charges; one charge per student and month |
+| `billing_month` | For monthly charges, the academic year then the calendar month, `YYYY-YYYY-MM` (January 2027 is `2026-2027-01`); one charge per student and month |
 | `amount`, `amount_paid`, `status` | `UNPAID`, `PARTIALLY_PAID` or `PAID` |
 | `source_payment_id` | For `CREDIT` rows, the payment that created it |
 
