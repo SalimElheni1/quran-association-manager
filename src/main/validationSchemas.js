@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { passwordPolicyValidator, JOI_RULE_MESSAGES } = require('./passwordPolicy');
+const { isWholeMillimes } = require('./utils');
 
 const studentValidationSchema = Joi.object({
   matricule: Joi.string()
@@ -53,11 +54,19 @@ const studentPaymentValidationSchema = Joi.object({
     'number.base': 'معرف الطالب يجب أن يكون رقماً',
     'any.required': 'معرف الطالب مطلوب',
   }),
-  amount: Joi.number().positive().required().messages({
-    'number.base': 'المبلغ يجب أن يكون رقماً',
-    'number.positive': 'المبلغ يجب أن يكون موجباً',
-    'any.required': 'المبلغ مطلوب',
-  }),
+  // Money is counted to the millime: a finer amount (0.0001) cannot be paid or given back.
+  amount: Joi.number()
+    .positive()
+    .custom((value, helpers) =>
+      isWholeMillimes(value) ? value : helpers.error('number.precision'),
+    )
+    .required()
+    .messages({
+      'number.base': 'المبلغ يجب أن يكون رقماً',
+      'number.positive': 'المبلغ يجب أن يكون موجباً',
+      'number.precision': 'المبلغ لا يقبل أكثر من ثلاثة أرقام بعد الفاصلة (المليم).',
+      'any.required': 'المبلغ مطلوب',
+    }),
   payment_method: Joi.string().valid('CASH', 'CHECK', 'TRANSFER').required().messages({
     'any.only': 'طريقة الدفع غير صالحة',
     'any.required': 'طريقة الدفع مطلوبة',
