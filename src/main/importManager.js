@@ -1080,7 +1080,13 @@ function generateImportPassword() {
   return Array.from(crypto.randomBytes(10), (byte) => alphabet[byte % alphabet.length]).join('');
 }
 
-async function importExcelData(filePath, selectedSheets) {
+/**
+ * Imports the selected sheets of an Excel file, row by row.
+ * @param {string} filePath
+ * @param {string[]} selectedSheets
+ * @param {{userId?: number|null}} [context] - who imports: passed to each row processor
+ */
+async function importExcelData(filePath, selectedSheets, context = {}) {
   log(`Starting import with path: ${filePath} and sheets: ${JSON.stringify(selectedSheets)}`);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile(filePath);
@@ -1152,7 +1158,7 @@ async function importExcelData(filePath, selectedSheets) {
       if (!row.hasValues) continue;
       processedRows++;
       try {
-        const result = await processor(row, headerRow);
+        const result = await processor(row, headerRow, context);
         if (result.success) {
           results.successCount++;
           if (result.newUser) results.newUsers.push(result.newUser);
@@ -1611,7 +1617,27 @@ async function processClassRow(row, headerRow) {
   }
 }
 
-async function processTransactionRow(row, headerRow) {
+// The receipt types the income form offers for a cash donation.
+const TRANSACTION_RECEIPT_TYPES = ['تبرع', 'انخراط', 'نشاط'];
+const IN_KIND_DONATIONS = 'التبرعات العينية';
+// «الخزينة»: the account the income and expense forms book to.
+const CASH_ACCOUNT_ID = 1;
+
+const isBlank = (value) => value === null || value === undefined || String(value).trim() === '';
+
+/**
+ * A row of the «العمليات المالية» sheet, recorded the way the income and expense screens record
+ * a transaction (financialHandlers.addTransaction): same validation, cash limit, account and
+ * numbering, by the importing user. Dates and amounts are read the way people type them, and
+ * the optional columns may be missing.
+ * @param {object} row - ExcelJS row
+ * @param {object} headerRow - ExcelJS header row
+ * @param {{userId?: number|null}} [context] - who imports
+ * @returns {Promise<{success: boolean, message?: string}>}
+ */
+async function processTransactionRow(row, headerRow, { userId = null } = {}) {
+  const { cellValue, importDay, importAmount } = require('./utils/importValues');
+
   // Arabic translations for transaction types and payment methods
   const TRANSACTION_TYPE_MAP = {
     مدخول: 'INCOME',
@@ -1622,6 +1648,8 @@ async function processTransactionRow(row, headerRow) {
 
   const PAYMENT_METHOD_MAP = {
     نقدي: 'CASH',
+    نقدا: 'CASH',
+    نقداً: 'CASH',
     شيك: 'CHECK',
     تحويل: 'TRANSFER',
     'تحويل بنكي': 'TRANSFER',
@@ -1638,125 +1666,120 @@ async function processTransactionRow(row, headerRow) {
     'مصاريف أخرى': 'نفقات متنوعة',
   };
 
-  // Get data
-  const rawType = row.getCell(getColumnIndex(headerRow, 'النوع')).value;
-  const rawCategory = row.getCell(getColumnIndex(headerRow, 'الفئة')).value;
-  const rawPaymentMethod = row.getCell(getColumnIndex(headerRow, 'طريقة الدفع')).value;
+  const value = (header) => cellValue(getCellValueByHeader(headerRow, row, header));
+  // A blank cell is left undefined, as the forms leave an empty field: the validation then
+  // asks for a required one by name («رقم الشيك مطلوب») instead of refusing a null.
+  const text = (header) => (isBlank(value(header)) ? undefined : String(value(header)).trim());
 
-  const data = {
-    type: TRANSACTION_TYPE_MAP[rawType] || rawType,
-    category: CATEGORY_MAP[rawCategory] || rawCategory,
-    receipt_type: row.getCell(getColumnIndex(headerRow, 'نوع الوصل')).value,
-    amount: row.getCell(getColumnIndex(headerRow, 'المبلغ')).value,
-    transaction_date: row.getCell(getColumnIndex(headerRow, 'التاريخ')).value,
-    description: row.getCell(getColumnIndex(headerRow, 'الوصف')).value,
-    payment_method: PAYMENT_METHOD_MAP[rawPaymentMethod] || rawPaymentMethod,
-    check_number: row.getCell(getColumnIndex(headerRow, 'رقم الشيك')).value,
-    voucher_number: row.getCell(getColumnIndex(headerRow, 'رقم الوصل')).value,
-    related_person_name: row.getCell(getColumnIndex(headerRow, 'اسم الشخص')).value,
-  };
+  const rawType = text('النوع');
+  const rawCategory = text('الفئة');
+  const rawPaymentMethod = text('طريقة الدفع');
+  const rawAmount = value('المبلغ');
+  const rawDate = value('التاريخ');
+  const type = TRANSACTION_TYPE_MAP[rawType] || rawType;
+  const category = CATEGORY_MAP[rawCategory] || rawCategory;
+  // An in-kind donation is goods: it has no payment method.
+  const isInKind = category === IN_KIND_DONATIONS;
 
-  // Validation
   if (
-    !data.type ||
-    !data.category ||
-    !data.amount ||
-    !data.transaction_date ||
-    !data.payment_method
-  )
-    return { success: false, message: 'النوع، الفئة، المبلغ، التاريخ، وطريقة الدفع مطلوبة.' };
+    !type ||
+    !category ||
+    isBlank(rawAmount) ||
+    isBlank(rawDate) ||
+    (!rawPaymentMethod && !isInKind)
+  ) {
+    return {
+      success: false,
+      message:
+        'النوع، الفئة، المبلغ، التاريخ، وطريقة الدفع مطلوبة (إلا طريقة الدفع للتبرعات العينية).',
+    };
+  }
 
-  // Validate transaction type
-  if (!['INCOME', 'EXPENSE'].includes(data.type)) {
+  if (!['INCOME', 'EXPENSE'].includes(type)) {
     return {
       success: false,
       message: 'النوع يجب أن يكون مدخول أو مصروف (أو إيراد أو مصاريف)',
     };
   }
 
+  const amount = importAmount(rawAmount);
+  if (amount === null) {
+    return { success: false, message: `المبلغ «${rawAmount}» ليس رقماً.` };
+  }
+  const transactionDate = importDay(rawDate);
+  if (!transactionDate) {
+    return {
+      success: false,
+      message: `التاريخ «${rawDate}» غير صالح: اكتبه سنة-شهر-يوم (2026-10-05) أو يوم/شهر/سنة (05/10/2026).`,
+    };
+  }
+
   // Validate category exists in database
   const validCategories = await allQuery(
     'SELECT name FROM categories WHERE type = ? AND is_active = 1',
-    [data.type === 'INCOME' ? 'INCOME' : 'EXPENSE'],
+    [type],
   );
   const categoryNames = validCategories.map((cat) => cat.name);
 
-  if (!categoryNames.includes(data.category)) {
+  if (!categoryNames.includes(category)) {
     return {
       success: false,
-      message: `الفئة "${data.category}" غير موجودة في قاعدة البيانات. الفئات الصالحة: ${categoryNames.join(', ')}`,
+      message: `الفئة "${category}" غير موجودة في قاعدة البيانات. الفئات الصالحة: ${categoryNames.join(', ')}`,
     };
   }
 
-  // Validate receipt type for cash donations
-  const VALID_RECEIPT_TYPES = ['تبرع', 'هبة', 'صدقة', 'زكاة'];
+  // A cash donation needs its receipt type when the sheet has the column, as the form asks.
+  const receiptType = text('نوع الوصل');
   const receiptTypeIndex = getColumnIndex(headerRow, 'نوع الوصل');
-
-  if (data.category === 'التبرعات النقدية' && receiptTypeIndex !== -1 && !data.receipt_type) {
+  if (category === 'التبرعات النقدية' && receiptTypeIndex !== -1 && !receiptType) {
     return { success: false, message: 'نوع الوصل مطلوب للتبرعات النقدية.' };
   }
-
-  if (data.receipt_type && !VALID_RECEIPT_TYPES.includes(data.receipt_type)) {
+  if (receiptType && !TRANSACTION_RECEIPT_TYPES.includes(receiptType)) {
     return {
       success: false,
-      message: `نوع الوصل غير صالح. الأنواع الصالحة: ${VALID_RECEIPT_TYPES.join(', ')}`,
+      message: `نوع الوصل غير صالح. الأنواع الصالحة: ${TRANSACTION_RECEIPT_TYPES.join('، ')}`,
     };
   }
 
-  // Validate payment method
-  if (!['CASH', 'CHECK', 'TRANSFER'].includes(data.payment_method)) {
+  const paymentMethod = isInKind ? null : PAYMENT_METHOD_MAP[rawPaymentMethod] || rawPaymentMethod;
+  if (!isInKind && !['CASH', 'CHECK', 'TRANSFER'].includes(paymentMethod)) {
     return {
       success: false,
       message: 'طريقة الدفع يجب أن تكون نقدي، شيك، أو تحويل (بنكي)',
     };
   }
 
-  // 500 TND rule - Arabic translation
-  if (data.amount > 500 && data.payment_method === 'CASH')
-    return {
-      success: false,
-      message: 'المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي.',
-    };
+  const transaction = {
+    type,
+    category,
+    amount,
+    transaction_date: transactionDate,
+    description: text('الوصف'),
+    payment_method: paymentMethod,
+    check_number: text('رقم الشيك'),
+    voucher_number: text('رقم الوصل'),
+    related_person_name: text('اسم الشخص'),
+    receipt_type: receiptType,
+    account_id: CASH_ACCOUNT_ID,
+  };
 
-  // Generate voucher number ONLY if not provided (user's request)
-  if (!data.voucher_number) {
-    const { generateVoucherNumber } = require('./services/voucherService');
-    data.voucher_number = await generateVoucherNumber();
-  }
-
-  return withTransaction(async () => {
-    // Numbered like the transactions entered on the screens, in the transaction that inserts it.
-    const { generateTransactionMatricule } = require('./services/matriculeService');
-    const matricule = await generateTransactionMatricule(data.type, data.transaction_date);
-
-    const sql = `INSERT INTO transactions (
-      matricule, type, category, receipt_type, amount, transaction_date, description,
-      payment_method, check_number, voucher_number, account_id, related_person_name,
-      requires_dual_signature
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`;
-
-    await runQuery(sql, [
-      matricule,
-      data.type,
-      data.category,
-      data.receipt_type || null,
-      data.amount,
-      data.transaction_date,
-      data.description || null,
-      data.payment_method,
-      data.check_number || null,
-      data.voucher_number,
-      data.related_person_name || null,
-      data.amount > 500 ? 1 : 0,
-    ]);
-
-    const adjustment = data.type === 'INCOME' ? data.amount : -data.amount;
-    await runQuery('UPDATE accounts SET current_balance = current_balance + ? WHERE id = 1', [
-      adjustment,
-    ]);
-
+  try {
+    await withTransaction(async () => {
+      // Without a number of its own: the next receipt (R-) or payment (P-) number of its year.
+      if (!transaction.voucher_number) {
+        const { generateVoucherNumber } = require('./services/voucherService');
+        transaction.voucher_number = await generateVoucherNumber(type, transactionDate.slice(0, 4));
+      }
+      const { addTransaction } = require('./handlers/financialHandlers');
+      await addTransaction(transaction, userId);
+    });
     return { success: true };
-  });
+  } catch (error) {
+    // A refusal (invalid data, cash limit, voucher number in use...) is this row's reason;
+    // anything else is reported and logged as an unexpected error.
+    if (error.userFacing) return { success: false, message: error.message };
+    throw error;
+  }
 }
 
 async function processAttendanceRow(row, headerRow) {

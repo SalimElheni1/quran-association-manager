@@ -1,10 +1,12 @@
 // import:excel against a real database and real Excel files: a sheet is only imported by a user
-// holding the roles of the channel that writes its records, and the users sheet cannot hand out
-// unknown roles or take the last Superadmin's role away.
+// holding the roles of the channel that writes its records, the users sheet cannot hand out
+// unknown roles or take the last Superadmin's role away, and the transactions sheet is recorded
+// with the rules of the income and expense screens.
 const path = require('path');
 const ExcelJS = require('exceljs');
 const { useRealDb } = require('./helpers/realDb');
 const { registerImportHandlers } = require('../../src/main/handlers/importHandlers');
+const sessionManager = require('../../src/main/sessionManager');
 
 const ctx = useRealDb({ register: [registerImportHandlers] });
 
@@ -215,5 +217,147 @@ describe('import:excel: the transactions sheet', () => {
     expect(ctx.get("SELECT matricule FROM transactions WHERE voucher_number = 'IMP-1'")).toEqual({
       matricule: 'I-2026-003',
     });
+  });
+
+  // A FinanceManager other than the test user, importing from its own window.
+  async function importAsFinanceManager(file) {
+    const { lastInsertRowid } = ctx.run(
+      `INSERT INTO users (username, password, first_name, last_name, matricule)
+       VALUES ('finance', 'not-a-real-hash', 'مسؤول', 'المالية', 'U-0002')`,
+    );
+    const userId = Number(lastInsertRowid);
+    const sender = { id: 9001 };
+    sessionManager.createSession(
+      sender,
+      { id: userId, username: 'finance', roles: ['FinanceManager'] },
+      null,
+    );
+    const importExcel = require('electron').__handlers.get('import:excel');
+    const result = await importExcel({ sender }, file, ['العمليات المالية']);
+    return { userId, result };
+  }
+
+  const imported = () =>
+    ctx.all(
+      `SELECT voucher_number, type, amount, typeof(amount) AS amount_type, transaction_date,
+              payment_method, receipt_type, requires_dual_signature, created_by_user_id
+       FROM transactions ORDER BY id`,
+    );
+  const balance = () =>
+    ctx.get('SELECT current_balance FROM accounts WHERE id = 1').current_balance;
+
+  test('each row is read the way it was typed and recorded with the rules of the income and expense screens', async () => {
+    const income = { النوع: 'مدخول', 'طريقة الدفع': 'نقدي' };
+    const expense = { النوع: 'مصروف', الفئة: 'نفقات متنوعة', 'طريقة الدفع': 'نقدي' };
+    const donation = { ...income, الفئة: 'التبرعات النقدية', 'نوع الوصل': 'تبرع' };
+    const file = await workbook('العمليات المالية', TRANSACTION_HEADERS, [
+      // Row 3: a date cell, as Excel stores a typed date.
+      { ...donation, المبلغ: 100, التاريخ: new Date(Date.UTC(2026, 9, 5)), 'رقم الوصل': 'IMP-1' },
+      // Row 4: a date typed day/month/year.
+      { ...expense, المبلغ: 20, التاريخ: '31/10/2026', 'رقم الوصل': 'IMP-2' },
+      // Row 5: an amount typed with a decimal comma.
+      { ...expense, المبلغ: '12,500', التاريخ: '2026-10-09', 'رقم الوصل': 'IMP-3' },
+      // Rows 6 and 7: no voucher number: a receipt number for the income, a payment one for the expense.
+      { ...income, الفئة: 'مداخيل أخرى', المبلغ: 50, التاريخ: '2026-10-05' },
+      { ...expense, المبلغ: 30, التاريخ: '2026-10-06', 'طريقة الدفع': 'تحويل' },
+      // Row 8: a receipt type the income form offers.
+      {
+        ...donation,
+        'نوع الوصل': 'انخراط',
+        المبلغ: 10,
+        التاريخ: '2026-10-07',
+        'رقم الوصل': 'IMP-4',
+      },
+      // Row 9: an in-kind donation has no payment method.
+      {
+        النوع: 'مدخول',
+        الفئة: 'التبرعات العينية',
+        المبلغ: 900,
+        التاريخ: '2026-10-08',
+        الوصف: 'ثلاثون مصحفاً',
+        'رقم الوصل': 'IMP-5',
+      },
+      // Rows 10 to 15 are refused.
+      { ...income, الفئة: 'مداخيل أخرى', المبلغ: -15, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-6' },
+      { ...income, الفئة: 'مداخيل أخرى', المبلغ: 600, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-7' },
+      { ...donation, 'نوع الوصل': 'زكاة', المبلغ: 10, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-8' },
+      {
+        ...expense,
+        الفئة: 'التبرعات النقدية',
+        المبلغ: 10,
+        التاريخ: '2026-10-08',
+        'رقم الوصل': 'IMP-9',
+      },
+      { ...income, الفئة: 'مداخيل أخرى', المبلغ: 10, التاريخ: '2026-13-40', 'رقم الوصل': 'IMP-10' },
+      {
+        ...income,
+        الفئة: 'مداخيل أخرى',
+        المبلغ: 700,
+        التاريخ: '2026-10-08',
+        'طريقة الدفع': 'شيك',
+        'رقم الوصل': 'IMP-11',
+      },
+    ]);
+
+    const { userId, result } = await importAsFinanceManager(file);
+
+    expect(result.success).toBe(true);
+    expect(result.data.successCount).toBe(7);
+    expect(result.data.errors).toEqual([
+      expect.stringMatching(/^\[العمليات المالية\] Row 10: .*المبلغ يجب أن يكون موجباً/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 11: .*المبالغ التي تتجاوز 500 دينار/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 12: نوع الوصل غير صالح.*انخراط/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 13: الفئة "التبرعات النقدية" غير موجودة/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 14: التاريخ «2026-13-40» غير صالح/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 15: .*رقم الشيك مطلوب/),
+    ]);
+
+    const by = (field, value) => ({ [field]: value, created_by_user_id: userId });
+    expect(imported()).toEqual([
+      expect.objectContaining({ ...by('voucher_number', 'IMP-1'), transaction_date: '2026-10-05' }),
+      expect.objectContaining({ ...by('voucher_number', 'IMP-2'), transaction_date: '2026-10-31' }),
+      expect.objectContaining({ ...by('amount', 12.5), amount_type: 'real' }),
+      expect.objectContaining({ ...by('voucher_number', 'R-2026-0001'), type: 'INCOME' }),
+      expect.objectContaining({ ...by('voucher_number', 'P-2026-0001'), type: 'EXPENSE' }),
+      expect.objectContaining({ ...by('voucher_number', 'IMP-4'), receipt_type: 'انخراط' }),
+      expect.objectContaining({
+        ...by('voucher_number', 'IMP-5'),
+        payment_method: null,
+        requires_dual_signature: 0,
+      }),
+    ]);
+    expect(balance()).toBe(997.5);
+  });
+
+  test('a sheet without the optional columns is imported', async () => {
+    const file = await workbook(
+      'العمليات المالية',
+      ['النوع', 'الفئة', 'المبلغ', 'التاريخ', 'طريقة الدفع'],
+      [
+        {
+          النوع: 'مدخول',
+          الفئة: 'التبرعات النقدية',
+          المبلغ: 70,
+          التاريخ: '2026-10-05',
+          'طريقة الدفع': 'نقدي',
+        },
+        {
+          النوع: 'مصروف',
+          الفئة: 'نفقات متنوعة',
+          المبلغ: 20,
+          التاريخ: '2026-10-06',
+          'طريقة الدفع': 'شيك',
+        },
+      ],
+    );
+
+    const result = await ctx.invoke('import:excel', file, ['العمليات المالية']);
+
+    expect(result.data.errors).toEqual([
+      expect.stringMatching(/^\[العمليات المالية\] Row 4: .*رقم الشيك مطلوب/),
+    ]);
+    expect(imported()).toEqual([
+      expect.objectContaining({ voucher_number: 'R-2026-0001', amount: 70, receipt_type: null }),
+    ]);
   });
 });

@@ -7,7 +7,7 @@
 const { ipcMain, BrowserWindow } = require('electron');
 const db = require('../../db/db');
 const { transactionValidationSchema } = require('../validationSchemas');
-const { error: logError } = require('../logger');
+const { error: logError, warn: logWarn } = require('../logger');
 const { invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { getUserIdForEvent } = require('../sessionManager');
@@ -36,7 +36,7 @@ const UNKNOWN_ACCOUNT_MESSAGE = 'الحساب المحدد غير موجود أ�
 async function assertAccountUsable(accountId, { allowInactive = false } = {}) {
   const account = await db.getQuery('SELECT is_active FROM accounts WHERE id = ?', [accountId]);
   if (!account || (!allowInactive && account.is_active !== 1)) {
-    throw new Error(UNKNOWN_ACCOUNT_MESSAGE);
+    throw Object.assign(new Error(UNKNOWN_ACCOUNT_MESSAGE), { userFacing: true });
   }
 }
 
@@ -65,20 +65,34 @@ async function recomputeAccountBalances() {
     );
     // Voided transactions no longer count toward any balance.
     const transactions = await db.allQuery(
-      'SELECT account_id, type, amount FROM transactions WHERE voided_at IS NULL',
+      'SELECT id, account_id, type, amount FROM transactions WHERE voided_at IS NULL',
     );
 
     const totals = new Map();
     for (const txn of transactions) {
+      // Older imports stored some amounts as text ('600,5'): one that is not a number is left
+      // out (and reported) instead of making the whole total NaN.
+      const amount = Number(txn.amount);
+      if (txn.amount === null || !Number.isFinite(amount)) {
+        logWarn(
+          `recomputeAccountBalances: transaction ${txn.id} has an amount that is not a number; it is left out of the balance of account ${txn.account_id}.`,
+        );
+        continue;
+      }
       const sign = txn.type === 'INCOME' ? 1 : -1;
-      totals.set(txn.account_id, (totals.get(txn.account_id) || 0) + sign * txn.amount);
+      totals.set(txn.account_id, (totals.get(txn.account_id) || 0) + sign * amount);
     }
 
     const results = [];
     for (const account of accounts) {
-      const newBalance = roundCurrency(
-        (account.initial_balance || 0) + (totals.get(account.id) || 0),
-      );
+      let initialBalance = Number(account.initial_balance ?? 0);
+      if (!Number.isFinite(initialBalance)) {
+        logWarn(
+          `recomputeAccountBalances: account ${account.id} has an initial balance that is not a number; 0 is used.`,
+        );
+        initialBalance = 0;
+      }
+      const newBalance = roundCurrency(initialBalance + (totals.get(account.id) || 0));
       await db.runQuery('UPDATE accounts SET current_balance = ? WHERE id = ?', [
         newBalance,
         account.id,
@@ -100,7 +114,10 @@ async function recomputeAccountBalances() {
  */
 function validate500TndRule(amount, paymentMethod) {
   if (amount > 500 && paymentMethod === 'CASH') {
-    throw new Error('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي');
+    throw Object.assign(
+      new Error('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي'),
+      { userFacing: true },
+    );
   }
 }
 
@@ -299,9 +316,18 @@ function isDuplicateVoucherError(error) {
   );
 }
 
-async function handleAddTransaction(event, transaction) {
+/**
+ * Records an income or expense and moves its account's balance, in one transaction: what the
+ * income and expense screens (transactions:add) and the Excel import do.
+ * @param {object} transaction - the transactions:add payload
+ * @param {number|null} userId - who records it
+ * @returns {Promise<number>} the new transaction's id
+ * @throws {Error} a refusal (invalid data, cash limit, account, voucher number in use) has
+ *   `userFacing: true` and an Arabic message; any other failure is thrown as it is
+ */
+async function addTransaction(transaction, userId) {
   try {
-    const result = await db.withTransaction(async () => {
+    return await db.withTransaction(async () => {
       const input = withoutPaymentIfInKind(transaction);
       // Validate 500 TND rule
       validate500TndRule(input.amount, input.payment_method);
@@ -352,7 +378,7 @@ async function handleAddTransaction(event, transaction) {
         validatedData.related_entity_type || null,
         validatedData.related_entity_id || null,
         requiresDualSignature(validatedData),
-        getUserIdForEvent(event),
+        userId,
         validatedData.receipt_type || null,
         validatedData.donor_cin || null,
       ]);
@@ -364,12 +390,23 @@ async function handleAddTransaction(event, transaction) {
         validatedData.amount,
       );
 
-      return insertResult;
+      return insertResult.id;
     });
+  } catch (error) {
+    if (error.isJoi) {
+      throw Object.assign(invalidDataError(error), { userFacing: true });
+    }
+    if (isDuplicateVoucherError(error)) {
+      throw Object.assign(new Error(DUPLICATE_VOUCHER_MESSAGE), { userFacing: true });
+    }
+    throw error;
+  }
+}
 
-    const newTransaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [
-      result.id,
-    ]);
+async function handleAddTransaction(event, transaction) {
+  try {
+    const id = await addTransaction(transaction, getUserIdForEvent(event));
+    const newTransaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [id]);
 
     // Notify all renderer processes about data change
     BrowserWindow.getAllWindows().forEach((win) => {
@@ -378,13 +415,7 @@ async function handleAddTransaction(event, transaction) {
 
     return translateTransaction(newTransaction);
   } catch (error) {
-    if (error.isJoi) {
-      throw invalidDataError(error);
-    }
-    if (isDuplicateVoucherError(error)) {
-      throw new Error(DUPLICATE_VOUCHER_MESSAGE);
-    }
-    logError('Error in handleAddTransaction:', error);
+    if (!error.userFacing) logError('Error in handleAddTransaction:', error);
     throw new Error(error.message || 'فشل في إضافة العملية المالية');
   }
 }
@@ -1084,6 +1115,7 @@ module.exports = {
   registerFinancialHandlers,
   handleGetTransactions,
   handleGetEarliestTransactionDate,
+  addTransaction,
   handleAddTransaction,
   handleUpdateTransaction,
   handleDeleteTransaction,
