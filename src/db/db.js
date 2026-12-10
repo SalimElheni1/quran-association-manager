@@ -556,29 +556,49 @@ function whenNoOtherTransaction(query) {
   return transactionQueue.then(() => whenNoOtherTransaction(query));
 }
 
+// The helpers keep the prepared statements of the open connection, by SQL text: compiling a
+// statement costs more than running a small query, and the same queries run again and again
+// (the fee list ran ~4,700 for 2,000 students). A statement belongs to its connection, so a new
+// connection (restore, reopen) starts with none. The least recently used one is dropped beyond
+// STATEMENT_CACHE_SIZE, which holds every query of a session (~375 in the code) while a query
+// built with a varying number of placeholders cannot make it grow without end.
+const STATEMENT_CACHE_SIZE = 500;
+let statementCache = new Map();
+let statementCacheConnection = null;
+
+/** The open connection's statement for `sql`, compiled on its first use. */
+function prepareCached(sql) {
+  const database = getDb();
+  if (statementCacheConnection !== database) {
+    statementCache = new Map();
+    statementCacheConnection = database;
+  }
+  let statement = statementCache.get(sql);
+  if (statement) {
+    statementCache.delete(sql); // re-inserted below as the most recently used
+  } else {
+    statement = database.prepare(sql);
+    if (statementCache.size >= STATEMENT_CACHE_SIZE) {
+      statementCache.delete(statementCache.keys().next().value);
+    }
+  }
+  statementCache.set(sql, statement);
+  return statement;
+}
+
 function runQuery(sql, params = []) {
   return whenNoOtherTransaction(() => {
-    const info = getDb()
-      .prepare(sql)
-      .run(...params);
+    const info = prepareCached(sql).run(...params);
     return { id: info.lastInsertRowid, changes: info.changes };
   });
 }
 
 function getQuery(sql, params = []) {
-  return whenNoOtherTransaction(() =>
-    getDb()
-      .prepare(sql)
-      .get(...params),
-  );
+  return whenNoOtherTransaction(() => prepareCached(sql).get(...params));
 }
 
 function allQuery(sql, params = []) {
-  return whenNoOtherTransaction(() =>
-    getDb()
-      .prepare(sql)
-      .all(...params),
-  );
+  return whenNoOtherTransaction(() => prepareCached(sql).all(...params));
 }
 
 function dbExec(database, sql) {
@@ -594,6 +614,9 @@ function dbExec(database, sql) {
 
 // Close database connection
 async function closeDatabase() {
+  // Its statements go with it.
+  statementCache = new Map();
+  statementCacheConnection = null;
   if (db && db.open) {
     try {
       db.close();
@@ -670,4 +693,5 @@ module.exports = {
   runMigrations,
   ensureFeeChargeUniqueness,
   dropFeeChargeUniqueness,
+  STATEMENT_CACHE_SIZE,
 };
