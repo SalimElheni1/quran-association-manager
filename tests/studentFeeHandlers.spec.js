@@ -33,6 +33,7 @@ const {
   triggerChargeRegenerationForStudent,
 } = require('../src/main/handlers/studentFeeHandlers');
 const db = require('../src/db/db');
+const { log } = require('../src/main/logger');
 
 describe('Student Fee Handlers', () => {
   beforeEach(() => {
@@ -237,6 +238,21 @@ describe('Student Fee Handlers', () => {
       expect(insertedCharges().map(([studentId]) => studentId)).toEqual([2]);
     });
 
+    it('logs the students billed annually in one line, not one line each', async () => {
+      mockMonthlyBilling({
+        students: [1, 2, 3].map((id) => ({ id, discount_percentage: 0 })),
+        classesOf: () => [{ ...standardClass, payment_frequency: 'ANNUAL' }],
+      });
+
+      await generateMonthlyFeeCharges('2024-2025', 10);
+
+      const lines = log.mock.calls.map(([line]) => String(line));
+      expect(lines.filter((line) => line.includes('billed annually'))).toEqual([
+        '[FeeGen] 3 student(s) billed annually: no monthly charge for 2024-2025-10',
+      ]);
+      expect(lines.filter((line) => /student \d/.test(line))).toEqual([]);
+    });
+
     it('adds the fee of a special class to the standard fee', async () => {
       mockMonthlyBilling({
         students: [{ id: 1, discount_percentage: 0 }],
@@ -334,17 +350,26 @@ describe('Student Fee Handlers', () => {
           fee_category: 'CAN_PAY',
         }) // Student details
         .mockResolvedValueOnce({ value: '9' }); // Academic year start month
-      db.allQuery.mockResolvedValue([]); // No existing charges / enrollments
+      // The current month is billed and unpaid; the student no longer owes a month (no class, no
+      // fee configured), so the month is removed.
+      db.allQuery.mockImplementation((sql) =>
+        Promise.resolve(
+          sql.includes('billing_month = ?')
+            ? [{ id: 9, amount: 30, amount_paid: 0, cancelled_at: null }]
+            : [],
+        ),
+      );
       db.runQuery.mockResolvedValue({ changes: 1 });
 
       const result = await triggerChargeRegenerationForStudent(studentId, options);
 
       expect(result.success).toBe(true);
-      // Recreates (deletes) current-month charges for the student, not wrapped in BEGIN/COMMIT
+      // Recreates (deletes) current-month charges for the student, in one db.withTransaction
       expect(db.runQuery).toHaveBeenCalledWith(
         expect.stringContaining('DELETE FROM student_fee_charges'),
         expect.any(Array),
       );
+      expect(db.withTransaction).toHaveBeenCalledTimes(1);
       expect(db.runQuery).not.toHaveBeenCalledWith('BEGIN TRANSACTION;');
     });
 
@@ -1154,6 +1179,13 @@ describe('Student Fee Handlers', () => {
 
     it('saves the choice and re-bills the unpaid annual charge', async () => {
       mockGroups([kids, men]);
+      // This year's annual charge exists: it is billed again at the chosen group's fee.
+      const studentAndGroupQueries = db.getQuery.getMockImplementation();
+      db.getQuery.mockImplementation((sql, params) =>
+        sql.includes("fee_type = 'ANNUAL' AND academic_year = ?")
+          ? Promise.resolve({ id: 70 })
+          : studentAndGroupQueries(sql, params),
+      );
       db.runQuery.mockResolvedValue({ changes: 1 });
       await setStudentFeeGroup(7, 1);
       expect(db.runQuery).toHaveBeenCalledWith(

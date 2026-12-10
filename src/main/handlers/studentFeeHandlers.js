@@ -213,7 +213,8 @@ const ENROLLED_CLASSES_SQL = `
 
 // The age groups of a student's active classes, with their fee amounts (NULL = branch amount),
 // payment system, and whether the student has a standard class in the group (only those set
-// the student's payment system, see resolvePaymentFrequencyFromClasses).
+// the student's payment system and fee group, see resolvePaymentFrequencyFromClasses and
+// resolveStudentFeeGroup).
 const ENROLLED_FEE_GROUPS_SQL = `
   SELECT ag.id, ag.name, ag.min_age, ag.annual_fee, ag.monthly_fee, ag.payment_frequency,
          MAX(CASE WHEN c.fee_type = 'standard' THEN 1 ELSE 0 END) AS has_standard
@@ -257,6 +258,8 @@ async function getConfiguredFeeKinds(branchFees = null) {
 /**
  * Works out which age group's fees a student pays.
  * - No class in an age group: the branch amounts.
+ * - Only the age groups of the student's standard classes count when the student has one: a
+ *   special class of another age group adds its own fee to the month, never that group's fees.
  * - One age group, or several with the same amounts: that amount.
  * - Several age groups with different amounts: the group an administrator chose for the student
  *   (students.fee_age_group_id); until one is chosen, the group with the higher fee, and
@@ -269,16 +272,17 @@ async function getConfiguredFeeKinds(branchFees = null) {
  */
 async function resolveStudentFeeGroup(studentId, branchFees = null) {
   const fees = branchFees || (await getBranchFees());
-  const rows = (await db.allQuery(ENROLLED_FEE_GROUPS_SQL, [studentId])) || [];
-  const groups = rows
-    .filter((row) => row && row.id !== undefined && row.id !== null)
-    .map((row) => ({
-      id: row.id,
-      name: row.name,
-      annualFee: row.annual_fee ?? fees.annual,
-      monthlyFee: row.monthly_fee ?? fees.monthly,
-      paysAnnually: row.payment_frequency === 'ANNUAL' && Number(row.has_standard) === 1,
-    }));
+  const rows = ((await db.allQuery(ENROLLED_FEE_GROUPS_SQL, [studentId])) || []).filter(
+    (row) => row && row.id !== undefined && row.id !== null,
+  );
+  const standardRows = rows.filter((row) => Number(row.has_standard) === 1);
+  const groups = (standardRows.length > 0 ? standardRows : rows).map((row) => ({
+    id: row.id,
+    name: row.name,
+    annualFee: row.annual_fee ?? fees.annual,
+    monthlyFee: row.monthly_fee ?? fees.monthly,
+    paysAnnually: row.payment_frequency === 'ANNUAL' && Number(row.has_standard) === 1,
+  }));
 
   if (groups.length === 0) {
     return {
@@ -318,21 +322,36 @@ async function resolveStudentFeeGroup(studentId, branchFees = null) {
 /**
  * Re-bills this academic year's annual charge of a student at their current age group's fee,
  * as long as nothing has been paid on it (a paid or partly paid charge is never changed, nor a
- * charge cancelled with its deleted student).
+ * charge cancelled with its deleted student). When the student owes no annual fee any more (e.g.
+ * moved from an age group that pays annually to one without an annual fee), the unpaid charge
+ * goes.
  * @param {number} studentId
  * @param {string} academicYear
- * @returns {Promise<number>} 1 when the charge was re-billed, else 0.
+ * @returns {Promise<{updated: number, removed: number}>} 1 when the charge was re-billed or
+ *   removed, else 0.
  */
 async function rebillUnpaidAnnualCharge(studentId, academicYear) {
   const { annualFee } = await resolveStudentFeeGroup(studentId);
-  if (!(annualFee > 0)) return 0;
+  const unpaidAnnualCharge = `student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
+       AND ${nothingPaidSql()} AND cancelled_at IS NULL`;
+  if (!(annualFee > 0)) {
+    const { changes } = await db.runQuery(
+      `DELETE FROM student_fee_charges
+       WHERE ${unpaidAnnualCharge}
+         AND NOT EXISTS (
+           SELECT 1 FROM student_payment_breakdown b
+           WHERE b.student_fee_charge_id = student_fee_charges.id
+         )`,
+      [studentId, academicYear],
+    );
+    return { updated: 0, removed: changes || 0 };
+  }
   const { changes } = await db.runQuery(
     `UPDATE student_fee_charges SET amount = ?
-     WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
-       AND ${nothingPaidSql()} AND amount != ? AND cancelled_at IS NULL`,
+     WHERE ${unpaidAnnualCharge} AND amount != ?`,
     [annualFee, studentId, academicYear, annualFee],
   );
-  return changes || 0;
+  return { updated: changes || 0, removed: 0 };
 }
 
 /**
@@ -469,6 +488,8 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
       );
 
       let createdCount = 0;
+      // Students billed annually, logged once rather than one line each on every start-up.
+      let annualPayers = 0;
 
       for (const student of students) {
         const existingCharge = await db.getQuery(
@@ -493,9 +514,7 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
         // Annual-only billing: ANNUAL students are billed once per academic
         // year (one ANNUAL charge) - never generate monthly charges for them.
         if (paymentFrequency === 'ANNUAL') {
-          log(
-            `[FeeGen] Skipping monthly charge for student ${student.id}: billed ANNUALLY for ${academicYear}`,
-          );
+          annualPayers++;
           continue;
         }
 
@@ -536,6 +555,11 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
           );
           createdCount += changes;
         }
+      }
+      if (annualPayers > 0) {
+        log(
+          `[FeeGen] ${annualPayers} student(s) billed annually: no monthly charge for ${billingMonth}`,
+        );
       }
       log(`[FeeGen] Generated ${createdCount} monthly charges for ${academicYear}-${month}`);
       return { success: true, createdCount };
@@ -631,20 +655,169 @@ async function calculateStudentMonthlyCharges(studentId, month, academicYear) {
 }
 
 /**
- * Triggers immediate charge regeneration for a student when enrollment changes.
- * Deletes and recreates charges for current month ONLY during enrollment.
- * Next month charges are generated by the scheduler when the month arrives.
- * Called when student is added/removed from classes.
+ * Bills a student's charges of an academic year as they are owed now, in one transaction:
+ * - the annual charge: billed when missing (an annual fee above 0 for the student's age group or
+ *   the branch), billed again at the current fee while nothing is paid on it;
+ * - the current month: billed, billed again at the current fees, or removed when the student owes
+ *   no month any more (e.g. the age group pays annually), while nothing is paid on it.
+ *   The annual charge likewise goes, unpaid, when the student owes no annual fee any more.
+ * A month is only billed once it starts. Charges with a payment, cancelled charges and every other
+ * month are left as they are; run twice, it changes nothing the second time.
+ * The one place a student's charges are brought up to date: the caller has checked that the
+ * student is active, not deleted and pays fees, and holds the student's charge lock (see
+ * refreshStudentCharges and triggerChargeRegenerationForStudent).
+ * @param {number} studentId
+ * @param {string} academicYear "YYYY-YYYY".
+ * @returns {Promise<{createdCount: number, updatedCount: number, removedCount: number}>} New
+ *   charges, unpaid charges billed again at another amount, unpaid charges no longer owed.
+ */
+async function syncStudentCharges(studentId, academicYear) {
+  const currentMonth = new Date().getMonth() + 1;
+
+  return db.withTransaction(async () => {
+    let createdCount = 0;
+    let updatedCount = 0;
+    let removedCount = 0;
+
+    const existingAnnualCharge = await db.getQuery(
+      `
+      SELECT id FROM student_fee_charges
+      WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
+    `,
+      [studentId, academicYear],
+    );
+
+    if (!existingAnnualCharge) {
+      const { annualFee } = await resolveStudentFeeGroup(studentId);
+      if (annualFee > 0) {
+        const { changes } = await db.runQuery(
+          `
+          INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status)
+          VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING
+        `,
+          [studentId, toLocalISODate(), `رسوم سنوية - ${academicYear}`, annualFee, academicYear],
+        );
+        createdCount += changes;
+        if (changes) log(`[ChargeSync] Annual charge billed to student ${studentId}`);
+      }
+    } else {
+      // Still unpaid: billed at the fee of the student's current age group, or removed when the
+      // student owes no annual fee any more.
+      const { updated, removed } = await rebillUnpaidAnnualCharge(studentId, academicYear);
+      updatedCount += updated;
+      removedCount += removed;
+    }
+
+    // The current month. A failure here is not swallowed: the transaction then rolls back.
+    const currentMonthFees = await calculateStudentMonthlyCharges(
+      studentId,
+      currentMonth,
+      academicYear,
+    );
+    const currentBillingMonth = `${academicYear}-${currentMonth.toString().padStart(2, '0')}`;
+    const existingCharges = await db.allQuery(
+      `SELECT id, amount, amount_paid, cancelled_at, description, payment_frequency, related_class_id
+       FROM student_fee_charges WHERE student_id = ? AND fee_type = 'MONTHLY' AND billing_month = ?`,
+      [studentId, currentBillingMonth],
+    );
+    // Never delete charges with recorded payments - regeneration would lose payment history and
+    // its student_payment_breakdown rows - nor a cancelled charge, which a restore of its student
+    // brings back.
+    const mustKeep = existingCharges.some((c) => hasPayment(c.amount_paid) || c.cancelled_at);
+    const deleteCurrentMonth = () =>
+      db.runQuery(
+        `
+        DELETE FROM student_fee_charges
+        WHERE student_id = ?
+        AND fee_type = 'MONTHLY'
+        AND billing_month = ?
+      `,
+        [studentId, currentBillingMonth],
+      );
+
+    if (mustKeep) {
+      log(
+        `[ChargeSync] ⓘ ${currentBillingMonth} of student ${studentId} kept: existing charge(s) have payments recorded or are cancelled`,
+      );
+    } else if (currentMonthFees.total > 0) {
+      const paymentFrequency = await getStudentPaymentFrequency(studentId);
+      const monthNames = [
+        'يناير',
+        'فبراير',
+        'مارس',
+        'أبريل',
+        'مايو',
+        'يونيو',
+        'يوليو',
+        'أغسطس',
+        'سبتمبر',
+        'أكتوبر',
+        'نوفمبر',
+        'ديسمبر',
+      ];
+      const description = buildMonthlyChargeDescription(
+        monthNames[currentMonth - 1],
+        academicYear,
+        paymentFrequency,
+      );
+      // Already billed as it would be now: left as it is.
+      const [existing] = existingCharges;
+      const unchanged =
+        existingCharges.length === 1 &&
+        roundCents(existing.amount) === roundCents(currentMonthFees.total) &&
+        existing.payment_frequency === paymentFrequency &&
+        (existing.related_class_id ?? null) === (currentMonthFees.relatedClassId ?? null) &&
+        existing.description === description;
+
+      if (!unchanged) {
+        await deleteCurrentMonth();
+        await db.runQuery(
+          `
+          INSERT INTO student_fee_charges
+          (student_id, charge_date, fee_type, description, amount, academic_year, status, payment_frequency, billing_month, related_class_id)
+          VALUES (?, ?, 'MONTHLY', ?, ?, ?, 'UNPAID', ?, ?, ?)
+        `,
+          [
+            studentId,
+            toLocalISODate(),
+            description,
+            currentMonthFees.total,
+            academicYear,
+            paymentFrequency,
+            currentBillingMonth,
+            currentMonthFees.relatedClassId,
+          ],
+        );
+        if (existingCharges.length === 0) createdCount++;
+        else updatedCount++;
+        log(
+          `[ChargeSync] ${currentBillingMonth} billed to student ${studentId}: ${currentMonthFees.total} DT (${paymentFrequency})`,
+        );
+      }
+    } else if (existingCharges.length > 0) {
+      // No month is owed any more (e.g. the student's age group pays annually): the unpaid
+      // charge of the month goes.
+      await deleteCurrentMonth();
+      removedCount += existingCharges.length;
+      log(`[ChargeSync] ${currentBillingMonth} of student ${studentId} removed: no month owed`);
+    }
+
+    return { createdCount, updatedCount, removedCount };
+  });
+}
+
+/**
+ * Bills a student's current charges again after a change to what the student pays: the classes
+ * (student form or class enrolment dialog), the discount, the fee category, the status, a
+ * restore, the chosen fee group or the fees of an age group. The same billing as
+ * refreshStudentCharges (see syncStudentCharges), for the current academic year. Never throws:
+ * a failure is logged and returned, so the change that called it is kept.
  * @param {number} studentId - Student ID
- * @param {Object} options - Options
- * @param {boolean} options.regenCurrentMonth - Regen current month (default: true). A month is
- *   only billed once it starts, so there is no next-month option.
- * @param {number} options.userId - User performing action (for audit)
+ * @param {Object} [options]
+ * @param {number} [options.userId] - User performing the action (for audit)
  * @returns {Promise<{success: boolean, message: string}>}
  */
 async function triggerChargeRegenerationForStudent(studentId, options = {}) {
-  const { regenCurrentMonth = true } = options;
-
   // RACE CONDITION FIX: Check if this student is already being processed
   if (!acquireChargeRegenerationLock(studentId)) {
     log(
@@ -654,162 +827,60 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
   }
 
   try {
-    log(`[ChargeRegen] ════════════════════════════════════════════════════`);
-    log(`[ChargeRegen] Starting charge regeneration for student ${studentId}`);
-    log(`[ChargeRegen] Options: regenCurrentMonth=${regenCurrentMonth}`);
-
     const student = await db.getQuery(
-      'SELECT id, name, status, fee_category, deleted_at FROM students WHERE id = ?',
+      'SELECT id, status, fee_category, deleted_at FROM students WHERE id = ?',
       [studentId],
     );
 
     // A deleted student is never billed again (a restore brings their charges back).
     if (!student || student.deleted_at) {
       log(`[ChargeRegen] ❌ Student ${studentId} not found`);
-      releaseChargeRegenerationLock(studentId);
       return { success: false, message: 'Student not found' };
     }
 
-    log(
-      `[ChargeRegen] Student: ${student.name} (ID: ${studentId}, Status: ${student.status}, Category: ${student.fee_category})`,
-    );
-
     if (student.status !== 'active' || student.fee_category === 'EXEMPT') {
       log(`[ChargeRegen] ⚠️ Student ${studentId} not eligible for charges`);
-      releaseChargeRegenerationLock(studentId);
       return { success: true, message: 'Student not eligible for charges' };
     }
 
-    const now = new Date();
-    const currentMonth = now.getMonth() + 1;
-    const startMonthSetting = await getSetting('academic_year_start_month');
-    const startMonth = parseInt(startMonthSetting || '9', 10);
-    const currentAcademicYear = getCurrentAcademicYear(startMonth, now);
-    const paymentFrequency = await getStudentPaymentFrequency(studentId);
-
-    log(`[ChargeRegen] Current Month: ${currentMonth}/${currentAcademicYear}`);
-
-    // The unpaid annual charge follows the fees of the student's current age group.
-    try {
-      await rebillUnpaidAnnualCharge(studentId, currentAcademicYear);
-    } catch (error) {
-      logError(`[ChargeRegen] Failed to re-bill the annual charge of student ${studentId}:`, error);
-    }
-
-    const monthNames = [
-      'يناير',
-      'فبراير',
-      'مارس',
-      'أبريل',
-      'مايو',
-      'يونيو',
-      'يوليو',
-      'أغسطس',
-      'سبتمبر',
-      'أكتوبر',
-      'نوفمبر',
-      'ديسمبر',
-    ];
-
-    // Regenerate current month charges
-    if (regenCurrentMonth) {
-      log(`[ChargeRegen] ▶️ Processing CURRENT MONTH (${currentMonth}/${currentAcademicYear})...`);
-
-      try {
-        const currentFees = await calculateStudentMonthlyCharges(
-          studentId,
-          currentMonth,
-          currentAcademicYear,
-        );
-
-        const currentBillingMonth = `${currentAcademicYear}-${currentMonth
-          .toString()
-          .padStart(2, '0')}`;
-
-        // Check existing charges BEFORE delete
-        const existingCurrent = await db.allQuery(
-          `
-          SELECT id, amount, charge_date, amount_paid FROM student_fee_charges
-          WHERE student_id = ?
-          AND fee_type = 'MONTHLY'
-          AND billing_month = ?
-        `,
-          [studentId, currentBillingMonth],
-        );
-
-        log(`[ChargeRegen] Found ${existingCurrent.length} existing current month charge(s):`);
-        existingCurrent.forEach((c, i) => {
-          log(`[ChargeRegen]   ${i + 1}. Amount: ${c.amount} DT, Date: ${c.charge_date}`);
-        });
-
-        // Never delete charges with recorded payments - regeneration would lose
-        // payment history and its student_payment_breakdown rows.
-        const hasPaidCharges = existingCurrent.some((c) => hasPayment(c.amount_paid));
-
-        if (hasPaidCharges) {
-          log(
-            `[ChargeRegen] ⓘ Skipping regeneration for ${currentBillingMonth}: existing charge(s) have payments recorded`,
-          );
-        } else {
-          // Delete existing charges
-          await db.runQuery(
-            `
-            DELETE FROM student_fee_charges
-            WHERE student_id = ?
-            AND fee_type = 'MONTHLY'
-            AND billing_month = ?
-          `,
-            [studentId, currentBillingMonth],
-          );
-
-          log(`[ChargeRegen] ✓ Deleted ${existingCurrent.length} old charge(s)`);
-
-          // Create new charge if total > 0
-          if (currentFees.total > 0) {
-            const chargeDate = toLocalISODate();
-            const monthName = monthNames[currentMonth - 1];
-
-            await db.runQuery(
-              `
-                INSERT INTO student_fee_charges
-                (student_id, charge_date, fee_type, description, amount, academic_year, status, payment_frequency, billing_month, related_class_id)
-                VALUES (?, ?, 'MONTHLY', ?, ?, ?, 'UNPAID', ?, ?, ?)
-              `,
-              [
-                studentId,
-                chargeDate,
-                buildMonthlyChargeDescription(monthName, currentAcademicYear, paymentFrequency),
-                currentFees.total,
-                currentAcademicYear,
-                paymentFrequency,
-                currentBillingMonth,
-                currentFees.relatedClassId,
-              ],
-            );
-
-            log(
-              `[ChargeRegen] ✅ Created current month charge: ${currentFees.total} DT on ${chargeDate} (${paymentFrequency})`,
-            );
-          } else {
-            log(`[ChargeRegen] ⓘ No charge created (amount: 0 DT)`);
-          }
-        }
-      } catch (error) {
-        logError(`[ChargeRegen] ❌ Failed to regen current month for student ${studentId}:`, error);
-        // Don't throw - regeneration failures are logged, not fatal
-      }
-    }
-
-    log(`[ChargeRegen] ✅ Charge regeneration COMPLETED for student ${studentId}`);
-    log(`[ChargeRegen] ════════════════════════════════════════════════════`);
-    releaseChargeRegenerationLock(studentId);
+    const academicYear = await getConfiguredAcademicYear();
+    const { createdCount, updatedCount, removedCount } = await syncStudentCharges(
+      studentId,
+      academicYear,
+    );
+    log(
+      `[ChargeRegen] ✅ Student ${studentId} (${academicYear}${options.userId ? `, user ${options.userId}` : ''}): ${createdCount} billed, ${updatedCount} billed again, ${removedCount} removed`,
+    );
     return { success: true, message: 'Charges regenerated successfully' };
   } catch (error) {
     logError(`[ChargeRegen] ❌ ERROR regenerating charges for student ${studentId}:`, error);
-    log(`[ChargeRegen] ════════════════════════════════════════════════════`);
-    releaseChargeRegenerationLock(studentId);
     return { success: false, message: error.message };
+  } finally {
+    releaseChargeRegenerationLock(studentId);
   }
+}
+
+/**
+ * Bills the current charges of an age group's students again after a change to its fees or to
+ * how it pays (see triggerChargeRegenerationForStudent): every student with an active class in
+ * the group. What is paid is never changed.
+ * @param {number} ageGroupId
+ * @returns {Promise<number>} The number of students whose charges were checked.
+ */
+async function triggerChargeRegenerationForAgeGroup(ageGroupId) {
+  const students = await db.allQuery(
+    `SELECT DISTINCT cs.student_id AS id
+     FROM class_students cs
+     JOIN classes c ON c.id = cs.class_id
+     WHERE c.age_group_id = ? AND c.status = 'active' AND c.deleted_at IS NULL
+     ORDER BY cs.student_id`,
+    [ageGroupId],
+  );
+  for (const student of students) {
+    await triggerChargeRegenerationForStudent(student.id);
+  }
+  log(`[ChargeRegen] Age group ${ageGroupId}: charges of ${students.length} student(s) checked`);
+  return students.length;
 }
 
 // ============================================
@@ -817,17 +888,16 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
 // ============================================
 
 /**
- * Refreshes charges for a specific student: the annual charge (billed when missing, re-billed at
- * the current fee while nothing is paid on it) and the current month's charge (billed, or billed
- * again at the current fees while nothing is paid on it). A month is only billed once it starts.
+ * Refreshes charges for a specific student: the annual charge and the current month's charge,
+ * billed as they are owed now (see syncStudentCharges). A month is only billed once it starts.
  * Charges with a payment, cancelled charges and every other month are left as they are.
- * This is useful when a student enrolls in new classes or fee structures change.
+ * Used by the fees screen and for a new student.
  * @param {number} studentId The ID of the student whose charges to refresh
  * @param {string} academicYear "YYYY-YYYY" (optional, uses current if not provided)
  * @param {number} userId The ID of the user performing the refresh (for audit trail)
  * @returns {Promise<object>} Result object with success status and details: createdCount (new
- *   charges), updatedCount (unpaid charges billed again at another amount), chargesGenerated
- *   (both).
+ *   charges), updatedCount (unpaid charges billed again at another amount), removedCount (unpaid
+ *   charges no longer owed), chargesGenerated (created and updated).
  */
 async function refreshStudentCharges(studentId, academicYear = null, userId = null) {
   if (!acquireChargeRegenerationLock(studentId)) {
@@ -868,176 +938,34 @@ async function refreshStudentCharges(studentId, academicYear = null, userId = nu
     const currentAcademicYear = await resolveFeeAcademicYear(academicYear);
     log(`[refreshStudentCharges] Using academic year: ${currentAcademicYear}`);
 
-    const now = new Date();
-    const currentMonth = now.getMonth() + 1;
+    const { createdCount, updatedCount, removedCount } = await syncStudentCharges(
+      studentId,
+      currentAcademicYear,
+    );
+    const chargesGenerated = createdCount + updatedCount;
 
-    const result = await db.withTransaction(async () => {
-      let createdCount = 0;
-      let updatedCount = 0;
+    // Log the refresh operation for audit trail
+    if (userId) {
+      const auditNote = `Charge refresh performed for student ${student.name} (${student.matricule}). Generated ${chargesGenerated} charge(s).`;
+      log(`[AUDIT] ${auditNote}`);
+      // Note: Could add to audit log table if system has one
+    }
 
-      // Check if annual charges exist for this year, generate if not
-      const existingAnnualCharge = await db.getQuery(
-        `
-      SELECT id FROM student_fee_charges
-      WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
-    `,
-        [studentId, currentAcademicYear],
-      );
-
-      if (!existingAnnualCharge) {
-        const { annualFee } = await resolveStudentFeeGroup(studentId);
-        if (annualFee > 0) {
-          const chargeDate = toLocalISODate();
-          const { changes } = await db.runQuery(
-            `
-          INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status)
-          VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING
-        `,
-            [
-              studentId,
-              chargeDate,
-              `رسوم سنوية - ${currentAcademicYear}`,
-              annualFee,
-              currentAcademicYear,
-            ],
-          );
-          createdCount += changes;
-          if (changes)
-            log(`[refreshStudentCharges] Generated annual charge for student ${studentId}`);
-        }
-      } else {
-        // Still unpaid: billed at the fee of the student's current age group.
-        updatedCount += await rebillUnpaidAnnualCharge(studentId, currentAcademicYear);
-      }
-
-      // Generate monthly charges for current month
-      log(`[refreshStudentCharges] Generating monthly charges for current month (${currentMonth})`);
-
-      // Generate charges ONLY for this specific student - current month. A failure is not
-      // swallowed: the transaction then rolls back, so the month is never left deleted.
-      const currentMonthFees = await calculateStudentMonthlyCharges(
-        studentId,
-        currentMonth,
-        currentAcademicYear,
-      );
-
-      if (currentMonthFees.total > 0) {
-        const currentBillingMonth = `${currentAcademicYear}-${currentMonth
-          .toString()
-          .padStart(2, '0')}`;
-
-        const existingCharges = await db.allQuery(
-          `SELECT id, amount, amount_paid, cancelled_at, description, payment_frequency, related_class_id
-           FROM student_fee_charges WHERE student_id = ? AND fee_type = 'MONTHLY' AND billing_month = ?`,
-          [studentId, currentBillingMonth],
-        );
-        // Never delete charges with recorded payments - regeneration would lose payment
-        // history and its student_payment_breakdown rows - nor a cancelled charge, which a
-        // restore of its student brings back.
-        const mustKeep = existingCharges.some((c) => hasPayment(c.amount_paid) || c.cancelled_at);
-
-        const paymentFrequency = await getStudentPaymentFrequency(studentId);
-        const monthNames = [
-          'يناير',
-          'فبراير',
-          'مارس',
-          'أبريل',
-          'مايو',
-          'يونيو',
-          'يوليو',
-          'أغسطس',
-          'سبتمبر',
-          'أكتوبر',
-          'نوفمبر',
-          'ديسمبر',
-        ];
-        const description = buildMonthlyChargeDescription(
-          monthNames[currentMonth - 1],
-          currentAcademicYear,
-          paymentFrequency,
-        );
-        // Already billed as it would be now: left as it is (a refresh changes nothing twice).
-        const [existing] = existingCharges;
-        const unchanged =
-          existingCharges.length === 1 &&
-          roundCents(existing.amount) === roundCents(currentMonthFees.total) &&
-          existing.payment_frequency === paymentFrequency &&
-          (existing.related_class_id ?? null) === (currentMonthFees.relatedClassId ?? null) &&
-          existing.description === description;
-
-        if (mustKeep) {
-          log(
-            `[refreshStudentCharges] ⓘ Skipping regeneration for ${currentBillingMonth}: existing charge(s) have payments recorded or are cancelled`,
-          );
-        } else if (!unchanged) {
-          // Delete any existing unpaid charges for this student for this billing period
-          await db.runQuery(
-            `
-            DELETE FROM student_fee_charges
-            WHERE student_id = ?
-            AND fee_type = 'MONTHLY'
-            AND billing_month = ?
-          `,
-            [studentId, currentBillingMonth],
-          );
-
-          // Create new charge for this month
-          await db.runQuery(
-            `
-            INSERT INTO student_fee_charges
-            (student_id, charge_date, fee_type, description, amount, academic_year, status, payment_frequency, billing_month, related_class_id)
-            VALUES (?, ?, 'MONTHLY', ?, ?, ?, 'UNPAID', ?, ?, ?)
-          `,
-            [
-              studentId,
-              toLocalISODate(),
-              description,
-              currentMonthFees.total,
-              currentAcademicYear,
-              paymentFrequency,
-              currentBillingMonth,
-              currentMonthFees.relatedClassId,
-            ],
-          );
-          if (existingCharges.length === 0) createdCount++;
-          else updatedCount++;
-          log(
-            `[refreshStudentCharges] Generated current month charge for student ${studentId}: ${currentMonthFees.total} DT (${paymentFrequency})`,
-          );
-        }
-      }
-
-      const chargesGenerated = createdCount + updatedCount;
-
-      // Note: Next month charges are generated by the scheduler when the next month arrives
-      // This ensures charges are created at the correct time with any fee changes applied
-      log(
-        `[refreshStudentCharges] Next month charges will be generated by scheduler when the month arrives`,
-      );
-
-      // Log the refresh operation for audit trail
-      if (userId) {
-        const auditNote = `Charge refresh performed for student ${student.name} (${student.matricule}). Generated ${chargesGenerated} charge(s).`;
-        log(`[AUDIT] ${auditNote}`);
-        // Note: Could add to audit log table if system has one
-      }
-
-      return {
-        success: true,
-        message: `تم تحديث الرسوم للطالب ${student.name} بنجاح`,
-        studentId,
-        studentName: student.name,
-        chargesGenerated,
-        createdCount,
-        updatedCount,
-        academicYear: currentAcademicYear,
-      };
-    });
     log(
-      `[refreshStudentCharges] Successfully refreshed charges for student ${studentId}. Generated: ${result.chargesGenerated} charges`,
+      `[refreshStudentCharges] Successfully refreshed charges for student ${studentId}. Generated: ${chargesGenerated} charges`,
     );
 
-    return result;
+    return {
+      success: true,
+      message: `تم تحديث الرسوم للطالب ${student.name} بنجاح`,
+      studentId,
+      studentName: student.name,
+      chargesGenerated,
+      createdCount,
+      updatedCount,
+      removedCount,
+      academicYear: currentAcademicYear,
+    };
   } catch (error) {
     logError('Error in refreshStudentCharges:', error);
     throw new Error(`فشل في تحديث الرسوم: ${error.message}`);
@@ -2655,14 +2583,16 @@ async function resetStudentFeeCharges() {
 
     let createdCount = 0;
     let updatedCount = 0;
+    let removedCount = 0;
     for (const student of students) {
       // A student being refreshed by another call (its lock is held) is left to that call.
       const result = await refreshStudentCharges(student.id, academicYear);
       createdCount += result.createdCount || 0;
       updatedCount += result.updatedCount || 0;
+      removedCount += result.removedCount || 0;
     }
     log(
-      `[ResetFees] ${academicYear}: ${students.length} students, ${createdCount} charges created, ${updatedCount} billed again, ${duplicatesRemoved} duplicates removed`,
+      `[ResetFees] ${academicYear}: ${students.length} students, ${createdCount} charges created, ${updatedCount} billed again, ${removedCount} no longer owed, ${duplicatesRemoved} duplicates removed`,
     );
 
     return {
@@ -2671,10 +2601,11 @@ async function resetStudentFeeCharges() {
       studentsProcessed: students.length,
       createdCount,
       updatedCount,
+      removedCount,
       duplicatesRemoved,
       message: `تم إعادة ضبط رسوم السنة الدراسية ${academicYear} بنجاح (رسوم جديدة: ${createdCount}، رسوم أُعيد احتسابها: ${updatedCount}${
-        duplicatesRemoved > 0 ? `، رسوم مكررة حُذفت: ${duplicatesRemoved}` : ''
-      }).`,
+        removedCount > 0 ? `، رسوم غير مدفوعة لم تعد مستحقة حُذفت: ${removedCount}` : ''
+      }${duplicatesRemoved > 0 ? `، رسوم مكررة حُذفت: ${duplicatesRemoved}` : ''}).`,
     };
   });
 }
@@ -2701,4 +2632,5 @@ module.exports = {
   normalizeAcademicYear,
   calculateStudentMonthlyCharges,
   triggerChargeRegenerationForStudent,
+  triggerChargeRegenerationForAgeGroup,
 };
