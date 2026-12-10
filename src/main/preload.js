@@ -341,8 +341,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('student-fees:refreshStudentCharges', data),
   studentFeesRefreshAllStudentCharges: (data) =>
     ipcRenderer.invoke('student-fees:refreshAllStudentCharges', data),
-  studentFeesResetCharges: (academicYear) =>
-    ipcRenderer.invoke('student-fees:resetCharges', academicYear),
+  studentFeesResetCharges: () => ipcRenderer.invoke('student-fees:resetCharges'),
 
   // Exports API
   generateExport: (options) => ipcRenderer.invoke('export:generate', options),

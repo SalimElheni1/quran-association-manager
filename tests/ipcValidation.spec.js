@@ -69,6 +69,14 @@ describe('validateChannelArgs: the calls the renderer really makes are accepted'
     ['users:updateGuide', [{ id: 4, guideData: { current_step: 2 } }]],
     ['student-fees:getAll', ['2026-2027']],
     ['student-fees:generateAllCharges', ['2026-2027', true]],
+    ['student-fees:generateAllCharges', ['', false]], // left empty: the current academic year
+    ['student-fees:generateAllCharges', [null]],
+    ['student-fees:generateAnnualCharges', ['2026-2027']],
+    ['student-fees:generateMonthlyCharges', [{ academicYear: '2026-2027', month: 12 }]],
+    ['student-fees:generateMonthlyCharges', [{ month: 1 }]],
+    ['student-fees:refreshStudentCharges', [{ studentId: 7 }]],
+    ['student-fees:refreshAllStudentCharges', [{ academicYear: '' }]],
+    ['student-fees:resetCharges', []],
     ['student-fees:setFeeGroup', [{ studentId: 7, ageGroupId: 2 }]],
     ['student-fees:deletePayment', [{ paymentId: 9 }]],
     ['student-fees:getPaymentHistory', [{ studentId: 7, academicYear: '2026-2027' }]],
@@ -164,6 +172,29 @@ describe('validateChannelArgs: bad input is rejected', () => {
       [{ classId: 1, date: '2026-02-30', records: {} }],
     ],
     ['a date in another format', 'attendance:getClassesForDay', ['2026/10/01']],
+    ['a bare year to bill', 'student-fees:generateAllCharges', ['2026', false]],
+    ['years that do not follow', 'student-fees:generateAllCharges', ['2026-2028', false]],
+    ['years in the wrong order', 'student-fees:generateAnnualCharges', ['2027-2026']],
+    ['a year with a slash', 'student-fees:generateAnnualCharges', ['2026/2027']],
+    [
+      'a malformed year to refresh',
+      'student-fees:refreshStudentCharges',
+      [{ studentId: 7, academicYear: 'ALL' }],
+    ],
+    [
+      'a malformed year to refresh for everybody',
+      'student-fees:refreshAllStudentCharges',
+      [{ academicYear: '2026' }],
+    ],
+    ['month 0', 'student-fees:generateMonthlyCharges', [{ academicYear: '2026-2027', month: 0 }]],
+    ['month 13', 'student-fees:generateMonthlyCharges', [{ academicYear: '2026-2027', month: 13 }]],
+    ['no month', 'student-fees:generateMonthlyCharges', [{ academicYear: '2026-2027' }]],
+    [
+      'a year for the reset, which only works on the current one',
+      'student-fees:resetCharges',
+      ['ALL'],
+    ],
+    ['an earlier year for the reset', 'student-fees:resetCharges', ['2025-2026']],
   ])('%s (%s)', (_label, channel, args) => {
     expect(validateChannelArgs(channel, args)).toEqual(expect.any(String));
   });
