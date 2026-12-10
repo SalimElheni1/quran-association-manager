@@ -130,4 +130,36 @@ describe('an in-kind donation in the income list and on its receipt', () => {
 
     expect(screen.getByText('طريقة الدفع:').nextSibling).toHaveTextContent('تبرع عيني');
   });
+
+  it('prints the donated item in words, not the details stored as JSON', () => {
+    const description = JSON.stringify({
+      item_name: 'مصاحف',
+      category: 'كتب',
+      quantity: '20',
+      unit_value: '30',
+      condition: 'New',
+      total_value: 600,
+    });
+    render(<VoucherPrintModal show transaction={{ ...donation, description }} onHide={() => {}} />);
+
+    const statement = screen.getByText('البيان:').nextSibling;
+    const unitValue = new Intl.NumberFormat('ar-TN', {
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }).format(30);
+    expect(statement).toHaveTextContent(`مصاحف (كتب): 20 × ${unitValue} د.ت، الحالة: جديد`);
+    expect(statement.textContent).not.toContain('{');
+  });
+
+  it('prints a plain-text description of an in-kind donation as it is', () => {
+    render(
+      <VoucherPrintModal
+        show
+        transaction={{ ...donation, description: 'كتب مستعملة' }}
+        onHide={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('البيان:').nextSibling).toHaveTextContent('كتب مستعملة');
+  });
 });

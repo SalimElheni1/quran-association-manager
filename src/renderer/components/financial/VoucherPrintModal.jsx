@@ -1,6 +1,11 @@
 import React from 'react';
 import { Modal, Button } from 'react-bootstrap';
 import PrintIcon from '@renderer/components/icons/PrintIcon';
+import {
+  IN_KIND_CATEGORY,
+  parseInKindDetails,
+  describeInKindItem,
+} from '@renderer/utils/inKindDonation';
 import '@renderer/styles/VoucherPrintModal.css';
 
 /**
@@ -36,13 +41,18 @@ function VoucherPrintModal({ show, transaction, onHide }) {
     CHECK: 'شيك',
     TRANSFER: 'تحويل بنكي',
   };
+  const isInKind = transaction.category === IN_KIND_CATEGORY;
   // An in-kind donation is goods: it has no payment method.
-  const paymentMethodLabel =
-    transaction.category === 'التبرعات العينية'
-      ? 'تبرع عيني'
-      : paymentMethodLabels[transaction.payment_method?.toUpperCase()] ||
-        transaction.payment_method ||
-        'غير محدد';
+  const paymentMethodLabel = isInKind
+    ? 'تبرع عيني'
+    : paymentMethodLabels[transaction.payment_method?.toUpperCase()] ||
+      transaction.payment_method ||
+      'غير محدد';
+  // Its description holds the donated item as JSON: print it in words.
+  const inKindItem = isInKind ? parseInKindDetails(transaction.description) : null;
+  const statement = inKindItem
+    ? describeInKindItem(inKindItem, formatAmount)
+    : transaction.description || transaction.notes || '-';
 
   return (
     <Modal show={show} onHide={onHide} size="lg" centered>
@@ -88,7 +98,7 @@ function VoucherPrintModal({ show, transaction, onHide }) {
               )}
               <tr>
                 <th>البيان:</th>
-                <td>{transaction.description || transaction.notes || '-'}</td>
+                <td>{statement}</td>
               </tr>
             </tbody>
           </table>

@@ -3,20 +3,11 @@ import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
 import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
-
-const IN_KIND_CATEGORY = 'التبرعات العينية';
-
-const CONDITION_LABELS = { New: 'جديد', Good: 'جيد', Fair: 'مقبول', Poor: 'رديء' };
-
-/** The item details an in-kind donation stores as JSON in its description, or null. */
-function parseInKindDetails(description) {
-  try {
-    const details = JSON.parse(description);
-    return details && typeof details === 'object' && !Array.isArray(details) ? details : null;
-  } catch {
-    return null;
-  }
-}
+import {
+  IN_KIND_CATEGORY,
+  CONDITION_LABELS,
+  parseInKindDetails,
+} from '@renderer/utils/inKindDonation';
 
 function TransactionModal({
   show,
