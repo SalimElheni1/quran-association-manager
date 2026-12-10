@@ -21,7 +21,7 @@ import ImportModal from '@renderer/components/modals/ImportModal';
 import VoucherPrintModal from '@renderer/components/financial/VoucherPrintModal';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { useAcademicYear } from '@renderer/hooks/useAcademicYear';
-import { getAcademicYearString } from '@renderer/utils/academicYear';
+import { getAcademicYearString, isValidAcademicYear } from '@renderer/utils/academicYear';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
@@ -73,7 +73,6 @@ const StudentFeesTab = () => {
   const [isGeneratingFees, setIsGeneratingFees] = useState(false);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
   const [isResettingFees, setIsResettingFees] = useState(false);
-  const [resetAcademicYear, setResetAcademicYear] = useState(getAcademicYearString());
   const [accounts, setAccounts] = useState([]);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [isSavingPayment, setIsSavingPayment] = useState(false);
@@ -109,7 +108,6 @@ const StudentFeesTab = () => {
     if (!academicYearLoaded) return;
     setAcademicYear(configuredYear);
     setGenerateAcademicYear(configuredYear);
-    setResetAcademicYear(configuredYear);
     setPaymentYear(configuredYear);
     loadStudents(configuredYear);
   }, [configuredYear, academicYearLoaded]);
@@ -410,13 +408,19 @@ const StudentFeesTab = () => {
     setShowGenerateFeesModal(true);
   };
 
+  // The year typed in «توليد الرسوم»: "YYYY-YYYY" (consecutive years), or empty for the current one.
+  const generateYearInvalid =
+    generateAcademicYear.trim() !== '' && !isValidAcademicYear(generateAcademicYear.trim());
+
   const handleConfirmGenerateFees = async () => {
+    if (generateYearInvalid) return;
     try {
       setIsGeneratingFees(true);
       setShowGenerateFeesModal(false);
 
+      // Empty: the main process bills the current academic year.
       const result = await window.electronAPI.studentFeesGenerateAllCharges(
-        generateAcademicYear,
+        generateAcademicYear.trim(),
         forceGeneration,
       );
 
@@ -439,7 +443,7 @@ const StudentFeesTab = () => {
       setIsResettingFees(true);
       setShowResetConfirmModal(false);
 
-      const result = await window.electronAPI.studentFeesResetCharges(resetAcademicYear);
+      const result = await window.electronAPI.studentFeesResetCharges();
 
       if (result.success) {
         toast.success(result.message);
@@ -494,9 +498,10 @@ const StudentFeesTab = () => {
                       {isGeneratingFees ? 'جاري التوليد...' : '⚡ توليد الرسوم'}
                     </Button>
                     <Button
-                      variant="outline-danger"
+                      variant="outline-warning"
                       onClick={() => setShowResetConfirmModal(true)}
                       disabled={isResettingFees}
+                      title="تحديث رسوم السنة الدراسية الحالية حسب إعدادات الرسوم، دون حذف أي رسم مستحق"
                     >
                       {isResettingFees ? 'جاري إعادة الضبط...' : '🔄 إعادة ضبط الرسوم'}
                     </Button>
@@ -1214,8 +1219,14 @@ const StudentFeesTab = () => {
                 value={generateAcademicYear}
                 onChange={(e) => setGenerateAcademicYear(e.target.value)}
                 placeholder="مثال: 2024-2025"
+                isInvalid={generateYearInvalid}
               />
-              <Form.Text className="text-muted">اتركه فارغاً لاستخدام السنة الحالية</Form.Text>
+              <Form.Control.Feedback type="invalid">
+                اكتب السنة الدراسية بالشكل 2025-2026 (سنتان متتاليتان).
+              </Form.Control.Feedback>
+              <Form.Text className="text-muted">
+                اتركه فارغاً لاستخدام السنة الدراسية الحالية ({configuredYear}).
+              </Form.Text>
             </Form.Group>
             <Form.Group className="mb-3">
               <Form.Check
@@ -1234,7 +1245,11 @@ const StudentFeesTab = () => {
           <Button variant="secondary" onClick={() => setShowGenerateFeesModal(false)}>
             إلغاء
           </Button>
-          <Button variant="success" onClick={handleConfirmGenerateFees}>
+          <Button
+            variant="success"
+            onClick={handleConfirmGenerateFees}
+            disabled={generateYearInvalid}
+          >
             توليد الرسوم
           </Button>
         </Modal.Footer>
@@ -1246,38 +1261,26 @@ const StudentFeesTab = () => {
           <Modal.Title>تأكيد إعادة ضبط الرسوم</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <Alert variant="danger">
-            <strong>تحذير: هذا الإجراء سيحذف جميع الرسوم غير المدفوعة والمكررة!</strong>
+          <Alert variant="info">
+            تُحدَّث رسوم السنة الدراسية الحالية ({configuredYear}) حسب إعدادات الرسوم الحالية.
           </Alert>
-          <p>سيتم القيام بالآتي:</p>
+          <p>لكل طالب نشط غير معفى من الرسوم:</p>
           <ul>
-            <li>حذف جميع الرسوم غير المدفوعة (amount_paid = 0)</li>
-            <li>حذف الرسوم المكررة</li>
-            <li>إعادة توليد رسوم نظيفة للطلاب النشطين</li>
+            <li>تُنشأ الرسوم السنوية إن لم تكن موجودة.</li>
+            <li>يُعدَّل مبلغ الرسوم السنوية إن تغيّر ولم يُدفع منها شيء.</li>
+            <li>يُعاد احتساب رسوم الشهر الحالي إن لم يُدفع منها شيء.</li>
           </ul>
-          <p className="text-muted">
-            لن يتم حذف الرسوم التي تم دفعها بالفعل. هذا الإجراء آمن للبيانات المالية المدفوعة.
+          <p>ويُحذف الرسم المكرر (نفس الشهر أو نفس السنة مرتين) إن لم يُدفع منه شيء.</p>
+          <p className="text-muted mb-0">
+            لا يتغيّر أي رسم دُفع منه شيء، ولا رسوم الأشهر والسنوات السابقة، ولا رسوم الطلاب غير
+            النشطين.
           </p>
-          <Form>
-            <Form.Group className="mb-3">
-              <Form.Label>السنة الدراسية</Form.Label>
-              <Form.Control
-                type="text"
-                value={resetAcademicYear}
-                onChange={(e) => setResetAcademicYear(e.target.value)}
-                placeholder="مثال: 2024-2025"
-              />
-              <Form.Text className="text-muted">
-                استخدم &quot;ALL&quot; لإعادة ضبط جميع السنوات الدراسية
-              </Form.Text>
-            </Form.Group>
-          </Form>
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={() => setShowResetConfirmModal(false)}>
             إلغاء
           </Button>
-          <Button variant="danger" onClick={handleResetFees} disabled={isResettingFees}>
+          <Button variant="warning" onClick={handleResetFees} disabled={isResettingFees}>
             {isResettingFees ? 'جاري إعادة الضبط...' : 'تأكيد إعادة الضبط'}
           </Button>
         </Modal.Footer>
