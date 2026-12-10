@@ -5,6 +5,7 @@
 const db = require('../../src/db/db');
 const fees = require('../../src/main/handlers/studentFeeHandlers');
 const { useFeeWorld } = require('./helpers/feeWorld');
+const { addClass } = require('./helpers/fixtures');
 
 const ctx = useFeeWorld();
 
@@ -86,6 +87,19 @@ async function association() {
     ageGroupId: branch.ageGroupId,
   });
   const annualPayer = await ctx.addStudent({ name: 'خ سنوي', classIds: [annual.classId] });
+  // A standard class in one group and a special class (its own fee) in a dearer group. The
+  // equivalence tests below compare the list's fee group flag with resolveStudentFeeGroup's for
+  // this student too, so a change to which classes choose the fee group can't leave the list
+  // behind.
+  const specialClassId = await addClass(ctx, {
+    age_group_id: dear.ageGroupId,
+    fee_type: 'special',
+    monthly_fee: 15,
+  });
+  const withSpecialClass = await ctx.addStudent({
+    name: 'ص فصل خاص',
+    classIds: [branch.classId, specialClassId],
+  });
   const noClass = await ctx.addStudent({ name: 'د بلا فصل' });
   const noCharges = await ctx.addStudent({ name: 'ڤ بلا رسوم', classIds: [branch.classId] });
   ctx.run('DELETE FROM student_fee_charges WHERE student_id = ?', [noCharges]);
@@ -111,6 +125,7 @@ async function association() {
     twoGroups,
     chosen,
     annualPayer,
+    withSpecialClass,
     noClass,
     noCharges,
     withCancelled,
