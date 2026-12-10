@@ -3,11 +3,8 @@ import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
 import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
-import {
-  IN_KIND_CATEGORY,
-  CONDITION_LABELS,
-  parseInKindDetails,
-} from '@renderer/utils/inKindDonation';
+import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
+import InKindDetailsReadOnly from '@renderer/components/financial/InKindDetailsReadOnly';
 
 function TransactionModal({
   show,
@@ -187,6 +184,23 @@ function TransactionModal({
     );
   };
 
+  // Shown when the transaction is not an in-kind donation, or is one being edited whose
+  // description does not hold its item's details.
+  const descriptionRow = (
+    <Row>
+      <Form.Group as={Col} className="mb-3">
+        <Form.Label>الوصف</Form.Label>
+        <Form.Control
+          as="textarea"
+          rows={2}
+          name="description"
+          value={formData.description || ''}
+          onChange={handleChange}
+        />
+      </Form.Group>
+    </Row>
+  );
+
   return (
     <Modal show={show} onHide={onHide} centered size="lg" backdrop="static">
       <Form onSubmit={handleSubmit}>
@@ -318,90 +332,13 @@ function TransactionModal({
             </Row>
           )}
 
-          {isInKindEdit ? (
-            <>
-              <Form.Text as="p" className="text-muted mb-3">
-                تفاصيل الصنف ومبلغ التبرع مرتبطة بالصنف المسجّل في الجرد ولا تُعدَّل من هنا. لتعديل
-                الصنف استعمل تبويب «الجرد».
-              </Form.Text>
-              {storedDetails ? (
-                <>
-                  <Row>
-                    <Form.Group as={Col} md="6" className="mb-3">
-                      <Form.Label>اسم الصنف</Form.Label>
-                      <Form.Control
-                        type="text"
-                        name="item_name"
-                        value={formData.item_name || ''}
-                        readOnly
-                      />
-                    </Form.Group>
-                    <Form.Group as={Col} md="6" className="mb-3">
-                      <Form.Label>فئة الصنف</Form.Label>
-                      <Form.Control
-                        type="text"
-                        name="item_category"
-                        value={formData.item_category || ''}
-                        readOnly
-                      />
-                    </Form.Group>
-                  </Row>
-                  <Row>
-                    <Form.Group as={Col} md="4" className="mb-3">
-                      <Form.Label>الكمية</Form.Label>
-                      <Form.Control
-                        type="text"
-                        name="quantity"
-                        value={formData.quantity ?? ''}
-                        readOnly
-                      />
-                    </Form.Group>
-                    <Form.Group as={Col} md="4" className="mb-3">
-                      <Form.Label>قيمة الوحدة (تقديري)</Form.Label>
-                      <Form.Control
-                        type="text"
-                        name="unit_value"
-                        value={formData.unit_value ?? ''}
-                        readOnly
-                      />
-                    </Form.Group>
-                    <Form.Group as={Col} md="4" className="mb-3">
-                      <Form.Label>الحالة</Form.Label>
-                      <Form.Control
-                        type="text"
-                        name="condition_status"
-                        value={
-                          CONDITION_LABELS[formData.condition_status] ||
-                          formData.condition_status ||
-                          ''
-                        }
-                        readOnly
-                      />
-                    </Form.Group>
-                  </Row>
-                </>
-              ) : (
-                <Row>
-                  <Form.Group as={Col} className="mb-3">
-                    <Form.Label>الوصف</Form.Label>
-                    <Form.Control
-                      as="textarea"
-                      rows={2}
-                      name="description"
-                      value={formData.description || ''}
-                      onChange={handleChange}
-                    />
-                  </Form.Group>
-                </Row>
-              )}
-              <Row>
-                <Form.Group as={Col} md="6" className="mb-3">
-                  <Form.Label>المبلغ (دينار)</Form.Label>
-                  <Form.Control type="text" name="amount" value={formData.amount ?? ''} readOnly />
-                </Form.Group>
-              </Row>
-            </>
-          ) : isInKindDonation ? (
+          {/* An in-kind donation's item details take the place of the description. */}
+          {isInKindEdit && (
+            <InKindDetailsReadOnly formData={formData} showItem={Boolean(storedDetails)}>
+              {descriptionRow}
+            </InKindDetailsReadOnly>
+          )}
+          {isInKindDonation && !isInKindEdit && (
             <>
               <Row>
                 <Form.Group as={Col} md="6" className="mb-3">
@@ -475,20 +412,8 @@ function TransactionModal({
                 </Form.Group>
               </Row>
             </>
-          ) : (
-            <Row>
-              <Form.Group as={Col} className="mb-3">
-                <Form.Label>الوصف</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={2}
-                  name="description"
-                  value={formData.description || ''}
-                  onChange={handleChange}
-                />
-              </Form.Group>
-            </Row>
           )}
+          {!isInKindDonation && descriptionRow}
 
           <Row>
             <Form.Group as={Col} md="6" className="mb-3">
