@@ -2151,6 +2151,10 @@ function registerStudentFeeHandlers() {
     'student-fees:getAll',
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(
       async (_event, academicYear) => {
+        // Every active student, by name, with this year's totals, earlier years' arrears and
+        // whether a fee group must be chosen: what getStudentFeeStatus and
+        // resolveStudentFeeGroup give for each student, read with at most six queries whatever
+        // the number of students (it ran two or three per student: ~4,700 for 2,000 students).
         try {
           const students = await db.allQuery(
             'SELECT id, name, matricule, fee_category, sponsor_name, sponsor_phone FROM students WHERE status = ? AND deleted_at IS NULL ORDER BY name',
@@ -2180,40 +2184,86 @@ function registerStudentFeeHandlers() {
             }
           }
 
-          const branchFees = await getBranchFees();
-
-          // Get fee status for each student, filtering out exempt/sponsored students
-          const studentsWithFees = await Promise.all(
-            students.map(async (student) => {
-              if (student.fee_category === 'EXEMPT') {
-                return {
-                  ...student,
-                  totalDue: 0,
-                  totalPaid: 0,
-                  balance: 0,
-                };
-              }
-
-              const feeStatus = await getStudentFeeStatus(student.id, academicYear);
-              // Classes in age groups with different fees and no group chosen yet.
-              const { needsChoice } = await resolveStudentFeeGroup(student.id, branchFees);
-              return {
-                id: student.id,
-                name: student.name,
-                matricule: student.matricule,
-                fee_category: student.fee_category,
-                sponsor_name: student.sponsor_name,
-                sponsor_phone: student.sponsor_phone,
-                totalDue: feeStatus.totalDue,
-                totalPaid: feeStatus.totalPaid,
-                balance: feeStatus.balance,
-                previousYearsBalance: previousBalances.get(student.id) || 0,
-                needsFeeGroupChoice: needsChoice,
-              };
-            }),
+          // The charges getStudentFeeStatus reads, in the order it reads them (its index: student,
+          // billing month), so the sums round the same way.
+          const charges = await db.allQuery(
+            `SELECT student_id, fee_type, amount, amount_paid FROM student_fee_charges
+             WHERE cancelled_at IS NULL${normalizedYear ? " AND (academic_year = ? OR fee_type = 'CREDIT')" : ''}
+             ORDER BY student_id, billing_month, id`,
+            normalizedYear ? [normalizedYear] : [],
           );
+          const chargesByStudent = new Map();
+          for (const charge of charges) {
+            const ofStudent = chargesByStudent.get(charge.student_id) || [];
+            ofStudent.push(charge);
+            chargesByStudent.set(charge.student_id, ofStudent);
+          }
 
-          return studentsWithFees;
+          // The age groups of each student's active classes: ENROLLED_FEE_GROUPS_SQL for all.
+          const branchFees = await getBranchFees();
+          const groupRows = await db.allQuery(
+            `SELECT cs.student_id, ag.id, ag.annual_fee, ag.monthly_fee, s.fee_age_group_id
+             FROM classes c
+             JOIN class_students cs ON c.id = cs.class_id
+             JOIN age_groups ag ON ag.id = c.age_group_id
+             JOIN students s ON s.id = cs.student_id
+             WHERE c.status = 'active' AND c.deleted_at IS NULL
+               AND s.status = 'active' AND s.deleted_at IS NULL
+             GROUP BY cs.student_id, ag.id`,
+          );
+          const groupsByStudent = new Map();
+          for (const row of groupRows) {
+            const ofStudent = groupsByStudent.get(row.student_id) || [];
+            ofStudent.push(row);
+            groupsByStudent.set(row.student_id, ofStudent);
+          }
+
+          return students.map((student) => {
+            if (student.fee_category === 'EXEMPT') {
+              return { ...student, totalDue: 0, totalPaid: 0, balance: 0 };
+            }
+
+            // The totals of getStudentFeeStatus, computed the same way.
+            let totalDue = 0;
+            let totalPaid = 0;
+            let totalCredit = 0;
+            for (const charge of chargesByStudent.get(student.id) || []) {
+              if (charge.fee_type === 'CREDIT') {
+                totalCredit += charge.amount_paid;
+              } else {
+                totalDue += charge.amount;
+                totalPaid += charge.amount_paid;
+              }
+            }
+            totalDue = Math.round(totalDue * 100) / 100;
+            totalPaid = Math.round(totalPaid * 100) / 100;
+            totalCredit = Math.round(totalCredit * 100) / 100;
+
+            // resolveStudentFeeGroup's needsChoice: groups with different fees and none chosen.
+            const groups = (groupsByStudent.get(student.id) || []).map((row) => ({
+              id: row.id,
+              annualFee: row.annual_fee ?? branchFees.annual,
+              monthlyFee: row.monthly_fee ?? branchFees.monthly,
+              chosen: Number(row.id) === Number(row.fee_age_group_id),
+            }));
+            const amountsDiffer = groups.some(
+              (g) => g.annualFee !== groups[0].annualFee || g.monthlyFee !== groups[0].monthlyFee,
+            );
+
+            return {
+              id: student.id,
+              name: student.name,
+              matricule: student.matricule,
+              fee_category: student.fee_category,
+              sponsor_name: student.sponsor_name,
+              sponsor_phone: student.sponsor_phone,
+              totalDue,
+              totalPaid,
+              balance: Math.round((totalDue - totalPaid - totalCredit) * 100) / 100,
+              previousYearsBalance: previousBalances.get(student.id) || 0,
+              needsFeeGroupChoice: amountsDiffer && !groups.some((g) => g.chosen),
+            };
+          });
         } catch (error) {
           logError('Error getting all students with fee status:', error);
           throw new Error('Failed to get students with fee status.');
