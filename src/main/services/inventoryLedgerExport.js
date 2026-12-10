@@ -13,11 +13,38 @@ function formatDateDDMMYYYY(dateStr) {
   return `${day}/${month}/${year}`;
 }
 
+const { itemValues } = require('./reportFigures');
+
+// Unit values and values in dinars with their millimes.
+const MONEY_FORMAT = '#,##0.000';
+
+/**
+ * The rows of the inventory ledger: the items in stock, with their unit value as stored (not
+ * rounded to the dinar) and their stored value.
+ * @returns {Promise<Array<{category: string, name: string, acquisitionDate: string|null,
+ *   unitValue: number, quantity: number, value: number, notes: string|null}>>}
+ */
+async function getInventoryLedgerRows() {
+  const inventory = await db.allQuery(
+    'SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY category, item_name',
+  );
+  return inventory.map((item) => {
+    const { quantity, unitValue, totalValue } = itemValues(item);
+    return {
+      category: item.category || 'غير مصنف',
+      name: item.item_name || '-',
+      acquisitionDate: item.acquisition_date || null,
+      unitValue,
+      quantity,
+      value: totalValue,
+      notes: item.notes || null,
+    };
+  });
+}
+
 async function generateInventoryLedger() {
   try {
-    const inventory = await db.allQuery(
-      'SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY category, item_name',
-    );
+    const inventory = await getInventoryLedgerRows();
 
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ سجل الجرد',
@@ -64,9 +91,8 @@ async function generateInventoryLedger() {
     // Group by category
     const grouped = {};
     inventory.forEach((item) => {
-      const cat = item.category || 'غير مصنف';
-      if (!grouped[cat]) grouped[cat] = [];
-      grouped[cat].push(item);
+      if (!grouped[item.category]) grouped[item.category] = [];
+      grouped[item.category].push(item);
     });
 
     // Data rows
@@ -75,17 +101,13 @@ async function generateInventoryLedger() {
       const startRow = worksheet.lastRow.number + 1;
 
       items.forEach((item, idx) => {
-        const unitCost = Math.round(item.unit_value || 0);
-        const qty = item.quantity || 0;
-        const value = unitCost * qty;
-
         const row = worksheet.addRow([
           idx === 0 ? category : '',
-          item.item_name || '-',
-          formatDateDDMMYYYY(item.acquisition_date),
-          unitCost,
-          qty,
-          value,
+          item.name,
+          formatDateDDMMYYYY(item.acquisitionDate),
+          item.unitValue,
+          item.quantity,
+          item.value,
           item.notes || '-',
         ]);
 
@@ -106,7 +128,8 @@ async function generateInventoryLedger() {
           } else if (colNum === 3) {
             cell.alignment = { horizontal: 'center', vertical: 'middle' };
           } else if (colNum >= 4 && colNum <= 6) {
-            cell.numFmt = '#,##0';
+            // The quantity is a count; the unit value and the value are money.
+            cell.numFmt = colNum === 5 ? '#,##0' : MONEY_FORMAT;
             cell.alignment = { horizontal: 'right', vertical: 'middle' };
           }
         });
@@ -137,4 +160,4 @@ async function generateInventoryLedger() {
   }
 }
 
-module.exports = { generateInventoryLedger };
+module.exports = { generateInventoryLedger, getInventoryLedgerRows };

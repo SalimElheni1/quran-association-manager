@@ -28,27 +28,62 @@ function formatDateArabic(dateStr) {
   return date.toLocaleDateString('ar-TN');
 }
 
+const { periodFigures } = require('./reportFigures');
+
 /**
- * Calculate starting balance for a period
+ * The figures of the Word report of a period: where the income came from, the income and
+ * expenses per category, their totals, the part of the income that is in-kind donations and the
+ * cash (without them) at the start and end of the period.
+ * @param {{startDate: string, endDate: string}} period
  */
-async function getStartingBalance(startDate) {
-  console.log('[Word Export] getStartingBalance called with:', startDate);
-  const cumulative = await db.getQuery(
-    `SELECT
-      SUM(CASE WHEN type = 'INCOME' THEN amount ELSE 0 END) as total_income,
-      SUM(CASE WHEN type = 'EXPENSE' THEN amount ELSE 0 END) as total_expense
-     FROM transactions
-     WHERE transaction_date < ? AND voided_at IS NULL`,
-    [startDate],
+async function getWordReportData({ startDate, endDate }) {
+  // Income sources only (no amounts)
+  const incomeRaw = await db.allQuery(
+    `SELECT DISTINCT category FROM transactions
+     WHERE transaction_date BETWEEN ? AND ? AND type = 'INCOME' AND voided_at IS NULL
+     AND category NOT IN ('معلوم الترسيم', 'معلوم شهري')`,
+    [startDate, endDate],
   );
 
-  console.log('[Word Export] Cumulative data:', cumulative);
-  const account = await db.getQuery('SELECT initial_balance FROM accounts WHERE id = 1');
-  console.log('[Word Export] Account data:', account);
-  const initialBalance = account?.initial_balance || 0;
-  const balance = initialBalance + (cumulative.total_income || 0) - (cumulative.total_expense || 0);
-  console.log('[Word Export] Calculated starting balance:', balance);
-  return balance;
+  // Fees paid in the period. payment_date holds a time: compare its day, or the period's last
+  // day would be left out.
+  const studentFees = await db.getQuery(
+    `SELECT COUNT(*) as count FROM student_payments
+     WHERE date(payment_date) BETWEEN ? AND ? AND voided_at IS NULL`,
+    [startDate, endDate],
+  );
+
+  // Build income sources list (names only) - use Set to avoid duplicates
+  const incomeSourcesSet = new Set();
+  if (studentFees?.count > 0) {
+    incomeSourcesSet.add('رسوم الطلاب');
+  }
+  incomeRaw.forEach((item) => {
+    // Skip legacy categories and English duplicates
+    if (item.category === 'التبرعات النقدية') {
+      incomeSourcesSet.add('التبرعات النقدية');
+    } else if (item.category === 'التبرعات العينية') {
+      incomeSourcesSet.add('التبرعات العينية');
+    } else if (item.category !== 'Student Fees' && item.category !== 'رسوم الطلاب') {
+      incomeSourcesSet.add(item.category);
+    }
+  });
+
+  const byCategory = (type) =>
+    db.allQuery(
+      `SELECT category, SUM(amount) as total
+       FROM transactions
+       WHERE transaction_date BETWEEN ? AND ? AND type = ? AND voided_at IS NULL
+       GROUP BY category`,
+      [startDate, endDate, type],
+    );
+
+  return {
+    incomeSources: Array.from(incomeSourcesSet),
+    income: await byCategory('INCOME'),
+    expenses: await byCategory('EXPENSE'),
+    ...(await periodFigures(startDate, endDate)),
+  };
 }
 
 /**
@@ -77,71 +112,15 @@ async function generateFinancialReportWord(event, { period }) {
     const branchName = regionalName?.value || '';
     const schoolName = localName?.value || regionalName?.value || '';
 
-    // Get financial data - income sources only (no amounts)
-    console.log('[Word Export] Fetching income data...');
-    const incomeRaw = await db.allQuery(
-      `SELECT DISTINCT category FROM transactions
-       WHERE transaction_date BETWEEN ? AND ? AND type = 'INCOME' AND voided_at IS NULL
-       AND category NOT IN ('معلوم الترسيم', 'معلوم شهري')`,
-      [startDate, endDate],
-    );
-
-    // Check if student fees exist
-    const studentFees = await db.getQuery(
-      `SELECT COUNT(*) as count FROM student_payments
-       WHERE payment_date BETWEEN ? AND ? AND voided_at IS NULL`,
-      [startDate, endDate],
-    );
-
-    // Build income sources list (names only) - use Set to avoid duplicates
-    const incomeSourcesSet = new Set();
-    if (studentFees?.count > 0) {
-      incomeSourcesSet.add('رسوم الطلاب');
-    }
-    incomeRaw.forEach((item) => {
-      // Skip legacy categories and English duplicates
-      if (item.category === 'التبرعات النقدية') {
-        incomeSourcesSet.add('التبرعات النقدية');
-      } else if (item.category === 'التبرعات العينية') {
-        incomeSourcesSet.add('التبرعات العينية');
-      } else if (item.category !== 'Student Fees' && item.category !== 'رسوم الطلاب') {
-        incomeSourcesSet.add(item.category);
-      }
-    });
-    const incomeSources = Array.from(incomeSourcesSet);
-
-    // Get income totals for summary
-    const income = await db.allQuery(
-      `SELECT category, SUM(amount) as total
-       FROM transactions
-       WHERE transaction_date BETWEEN ? AND ? AND type = 'INCOME' AND voided_at IS NULL
-       GROUP BY category`,
-      [startDate, endDate],
-    );
-
-    console.log('[Word Export] Income data fetched:', income.length, 'records');
-
-    console.log('[Word Export] Fetching expenses data...');
-    const expenses = await db.allQuery(
-      `SELECT category, SUM(amount) as total
-       FROM transactions
-       WHERE transaction_date BETWEEN ? AND ? AND type = 'EXPENSE' AND voided_at IS NULL
-       GROUP BY category`,
-      [startDate, endDate],
-    );
-    console.log('[Word Export] Expenses data fetched:', expenses.length, 'records');
-
-    const totalIncome = income.reduce((sum, r) => sum + r.total, 0);
-    const totalExpenses = expenses.reduce((sum, r) => sum + r.total, 0);
-    console.log('[Word Export] Calculating starting balance...');
-    const startingBalance = await getStartingBalance(startDate);
-    const endingBalance = startingBalance + totalIncome - totalExpenses;
-    console.log('[Word Export] Financial calculations:', {
+    const {
+      incomeSources,
+      expenses,
       totalIncome,
       totalExpenses,
-      startingBalance,
-      endingBalance,
-    });
+      inKindIncome,
+      openingCash: startingBalance,
+      closingCash: endingBalance,
+    } = await getWordReportData({ startDate, endDate });
 
     // Show save dialog
     console.log('[Word Export] Showing save dialog...');
@@ -246,6 +225,22 @@ async function generateFinancialReportWord(event, { period }) {
               alignment: AlignmentType.RIGHT,
               spacing: { after: 200 },
             }),
+            // Donated goods are income but not cash: say how much of the income they are.
+            ...(inKindIncome > 0
+              ? [
+                  new Paragraph({
+                    children: [
+                      new TextRun({
+                        text: `منها تبرعات عينية (لا تدخل في السيولة): ${inKindIncome.toFixed(3)} دينار`,
+                        size: 28,
+                        rightToLeft: true,
+                      }),
+                    ],
+                    alignment: AlignmentType.RIGHT,
+                    spacing: { after: 200 },
+                  }),
+                ]
+              : []),
             new Paragraph({
               children: [
                 new TextRun({
@@ -424,4 +419,5 @@ function registerFinancialWordExportHandlers() {
 
 module.exports = {
   registerFinancialWordExportHandlers,
+  getWordReportData,
 };
