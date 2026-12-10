@@ -412,7 +412,12 @@ function registerStudentHandlers() {
             'SELECT fee_category, status, discount_percentage FROM students WHERE id = ?',
             [id],
           );
+          const oldClassIds = (
+            (await db.allQuery('SELECT class_id FROM class_students WHERE student_id = ?', [id])) ||
+            []
+          ).map((row) => row.class_id);
           const oldFeeCategory = currentStudent?.fee_category;
+          const oldStatus = currentStudent?.status;
           const oldDiscount = currentStudent?.discount_percentage || 0;
           const newDiscount =
             restOfStudentData.discount_percentage !== undefined
@@ -482,47 +487,44 @@ function registerStudentHandlers() {
             }
           }
 
-          return { result, oldFeeCategory, oldDiscount, newDiscount, validatedData };
+          return {
+            result,
+            oldFeeCategory,
+            oldStatus,
+            oldDiscount,
+            newDiscount,
+            oldClassIds,
+            validatedData,
+          };
         });
-        const { result, oldFeeCategory, oldDiscount, newDiscount, validatedData } =
-          transactionResult;
+        const {
+          result,
+          oldFeeCategory,
+          oldStatus,
+          oldDiscount,
+          newDiscount,
+          oldClassIds,
+          validatedData,
+        } = transactionResult;
 
-        // Check if discount changed and regenerate charges
-        const discountChanged = oldDiscount !== newDiscount;
-        if (
-          discountChanged &&
-          validatedData.status === 'active' &&
-          (validatedData.fee_category === 'CAN_PAY' || validatedData.fee_category === 'SPONSORED')
-        ) {
-          try {
-            const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
-            await triggerChargeRegenerationForStudent(id, {
-              regenCurrentMonth: true,
-              regenNextMonth: false,
-            });
-          } catch (err) {
-            logError('Failed to regenerate charges after discount change:', err);
-          }
-        }
-
-        // Check if fee_category changed from EXEMPT to CAN_PAY and generate charges
-        const newFeeCategory = validatedData.fee_category;
-        if (
-          oldFeeCategory === 'EXEMPT' &&
-          newFeeCategory === 'CAN_PAY' &&
-          validatedData.status === 'active'
-        ) {
-          try {
-            // Annual charge and current month for this student only.
-            const { refreshStudentCharges } = require('./studentFeeHandlers');
-            await refreshStudentCharges(id);
-          } catch (err) {
-            logError(
-              `Failed to auto-generate charges for student ${id} after fee_category change:`,
-              err,
-            );
-            // Don't fail the update operation if charge generation fails
-          }
+        // A change to what the student pays (classes, discount, fee category, status) bills the
+        // student's current charges again, as the class enrolment dialog does: the annual charge
+        // and the current month, unpaid ones only. Inactive and exempt students are not billed.
+        const sameClasses =
+          [...oldClassIds].sort((a, b) => a - b).join(',') ===
+          [...(classIds || [])]
+            .map(Number)
+            .sort((a, b) => a - b)
+            .join(',');
+        const feesMayChange =
+          !sameClasses ||
+          oldDiscount !== newDiscount ||
+          oldFeeCategory !== validatedData.fee_category ||
+          oldStatus !== validatedData.status;
+        if (feesMayChange) {
+          // Never throws: a billing failure is logged and the update is kept.
+          const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
+          await triggerChargeRegenerationForStudent(id);
         }
 
         return result;
@@ -566,10 +568,11 @@ function registerStudentHandlers() {
   ipcMain.handle(
     'students:restore',
     requireRoles(['Superadmin', 'Administrator'])(async (_event, id) => {
+      let restored;
       try {
         if (!id || typeof id !== 'number')
           throw new Error('A valid student ID is required for restore.');
-        return await db.withTransaction(async () => {
+        restored = await db.withTransaction(async () => {
           const student = await db.getQuery('SELECT deleted_at FROM students WHERE id = ?', [id]);
           if (!student || !student.deleted_at) return { changes: 0 };
           await db.runQuery(
@@ -582,6 +585,13 @@ function registerStudentHandlers() {
         logError(`Error restoring student ${id}:`, error);
         throw new Error('فشل استعادة الطالب.');
       }
+      // Back among the students: billed what started while deleted (the annual charge, the
+      // current month). Never throws: a billing failure is logged and the restore is kept.
+      if (restored.changes > 0) {
+        const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
+        await triggerChargeRegenerationForStudent(id);
+      }
+      return restored;
     }),
   );
 

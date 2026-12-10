@@ -11,7 +11,6 @@
  * @version 1.0.0
  */
 
-const db = require('../db/db');
 const {
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
@@ -22,28 +21,18 @@ const { log, error: logError, warn: logWarn } = require('./logger');
 let schedulerIntervalId = null;
 
 /**
- * Checks if annual charges need to be generated for the given academic year.
- * Only generates if not already created this year.
+ * Bills the annual charge of the academic year to every eligible student who doesn't have one
+ * yet. Students already billed are skipped one by one, so a student billed early (a newcomer
+ * registered on the first days of the year) never keeps the rest of the branch from being billed.
  * @param {string} academicYear - The academic year (e.g., '2024-2025')
- * @returns {Promise<boolean>} - True if charges were generated, false if not needed
+ * @returns {Promise<boolean>} - True if any charge was created
  */
 const generatePendingAnnualCharges = async (academicYear) => {
   try {
-    // Check if we already have annual charges for this year
-    const existingCharges = await db.getQuery(
-      'SELECT COUNT(*) as count FROM student_fee_charges WHERE fee_type = ? AND academic_year = ?',
-      ['ANNUAL', academicYear],
-    );
-
-    if (existingCharges.count > 0) {
-      log(`Annual charges already exist for ${academicYear}. Skipping.`);
-      return false;
-    }
-
-    log(`Generating annual charges for academic year ${academicYear}...`);
-    await generateAnnualFeeCharges(academicYear);
-    log(`Successfully generated annual charges for ${academicYear}`);
-    return true;
+    const result = await generateAnnualFeeCharges(academicYear);
+    const createdCount = (result && result.createdCount) || 0;
+    log(`Annual charges for ${academicYear}: ${createdCount} created`);
+    return createdCount > 0;
   } catch (error) {
     logError('Failed to generate annual charges:', error);
     // Don't throw - let other automated processes continue
@@ -103,6 +92,11 @@ const getNextBillingMonth = (startMonth, date = new Date()) => {
  */
 const onAppStartup = async (settings) => {
   try {
+    if (!settings.auto_charge_generation_enabled) {
+      log('[Startup] Automated fee charge generation is disabled - no charges billed.');
+      return;
+    }
+
     log('[Startup] Checking for missing charges...');
 
     const startMonth = parseInt(settings.academic_year_start_month || 9);
@@ -154,6 +148,10 @@ const checkAndGenerateCharges = async (settings) => {
     const currentDay = currentDate.getDate();
 
     log(`[Scheduler] Daily check - Day ${currentDay} of month ${currentMonth}`);
+
+    // The annual charge of the current academic year, for every student not billed yet (e.g. on
+    // the first days of a new academic year while the app stays open).
+    await generatePendingAnnualCharges(getCurrentAcademicYear(startMonth, currentDate));
 
     // Only generate next month on/after generation day
     if (currentDay >= genDay) {

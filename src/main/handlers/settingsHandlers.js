@@ -443,6 +443,10 @@ function registerSettingsHandlers(refreshSettings) {
       });
 
       const validatedData = await schema.validateAsync(ageGroupData);
+      const previous = await db.getQuery(
+        'SELECT payment_frequency, annual_fee, monthly_fee FROM age_groups WHERE id = ?',
+        [id],
+      );
 
       await db.runQuery(
         `UPDATE age_groups SET
@@ -463,6 +467,18 @@ function registerSettingsHandlers(refreshSettings) {
           id,
         ],
       );
+
+      // What the group's students pay changed: their current charges are billed again (the
+      // annual charge and the current month, unpaid ones only).
+      if (
+        previous &&
+        (previous.payment_frequency !== validatedData.payment_frequency ||
+          previous.annual_fee !== validatedData.annual_fee ||
+          previous.monthly_fee !== validatedData.monthly_fee)
+      ) {
+        const { triggerChargeRegenerationForAgeGroup } = require('./studentFeeHandlers');
+        await triggerChargeRegenerationForAgeGroup(id);
+      }
 
       return { success: true, message: 'تم تحديث الفئة العمرية بنجاح.' };
     } catch (error) {
