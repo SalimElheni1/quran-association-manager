@@ -14,39 +14,114 @@ const { toLocalISODate } = require('../utils/dates');
 // HELPER FUNCTIONS
 // ============================================
 
+const { periodFigures, reportLabel, itemValues, IN_KIND_CATEGORY } = require('./reportFigures');
+const { roundCurrency } = require('../utils');
+
+/** An amount as the reports print it: dinars with their millimes. */
+const money = (value) => (Number.isFinite(value) ? value.toFixed(3) : '-');
+
 /**
- * Calculate starting balance for a period
+ * Totals of transactions per report line (see reportLabel), largest first.
+ * @param {Array<{category: string, receipt_type: string|null, total: number}>} rows
+ * @returns {Array<{label: string, total: number}>}
  */
-async function getStartingBalance(startDate) {
-  // Get last transaction before period
-  const lastTransaction = await db.getQuery(
-    `SELECT amount, type FROM transactions
-     WHERE transaction_date < ? AND voided_at IS NULL
-     ORDER BY transaction_date DESC, id DESC
-     LIMIT 1`,
-    [startDate],
-  );
-
-  if (!lastTransaction) {
-    // No transactions before period, get initial balance
-    const account = await db.getQuery('SELECT initial_balance FROM accounts WHERE id = 1');
-    return account?.initial_balance || 0;
+function totalsByLabel(rows) {
+  const totals = new Map();
+  for (const row of rows) {
+    const label = reportLabel(row);
+    totals.set(label, roundCurrency((totals.get(label) || 0) + (Number(row.total) || 0)));
   }
+  return [...totals].map(([label, total]) => ({ label, total })).sort((a, b) => b.total - a.total);
+}
 
-  // Calculate cumulative balance up to this point
-  const cumulative = await db.getQuery(
-    `SELECT
-      SUM(CASE WHEN type = 'INCOME' THEN amount ELSE 0 END) as total_income,
-      SUM(CASE WHEN type = 'EXPENSE' THEN amount ELSE 0 END) as total_expense
-     FROM transactions
-     WHERE transaction_date < ? AND voided_at IS NULL`,
-    [startDate],
+/**
+ * The figures of the financial summary of a period: income and expenses per line, as on the
+ * dashboard, their totals, the part of the income that is in-kind donations and the cash
+ * (without them) at the start and end of the period.
+ * @param {{startDate: string, endDate: string}} period
+ */
+async function getFinancialSummaryData({ startDate, endDate }) {
+  const byLine = (type) =>
+    db.allQuery(
+      `SELECT category, receipt_type, SUM(amount) AS total
+       FROM transactions
+       WHERE transaction_date BETWEEN ? AND ? AND type = ? AND voided_at IS NULL
+       GROUP BY category, receipt_type`,
+      [startDate, endDate, type],
+    );
+  return {
+    income: totalsByLabel(await byLine('INCOME')),
+    expenses: totalsByLabel(await byLine('EXPENSE')),
+    ...(await periodFigures(startDate, endDate)),
+  };
+}
+
+/**
+ * The details of an in-kind donation: what its description holds (JSON written by the inventory
+ * tab or the income form), with numbers as numbers; a description that is not JSON is the
+ * item's name.
+ * @param {object} donation - an in-kind donation transaction
+ */
+function inKindDetails(donation) {
+  let details = null;
+  try {
+    details = JSON.parse(donation.description);
+  } catch {
+    details = null;
+  }
+  if (!details || typeof details !== 'object') {
+    return {
+      name: donation.description || '-',
+      category: '-',
+      quantity: null,
+      unitValue: null,
+      totalValue: roundCurrency(Number(donation.amount) || 0),
+      condition: null,
+    };
+  }
+  const { quantity, unitValue, totalValue } = itemValues(details);
+  return {
+    name: details.item_name || '-',
+    category: details.category || '-',
+    quantity,
+    unitValue,
+    totalValue,
+    condition: details.condition || null,
+  };
+}
+
+/**
+ * The inventory register's figures: the items in stock and the in-kind donations of the period.
+ * @param {{startDate: string, endDate: string}} period
+ */
+async function getInventoryRegisterData({ startDate, endDate }) {
+  const inventory = await db.allQuery(
+    'SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY category, item_name',
   );
-
-  const account = await db.getQuery('SELECT initial_balance FROM accounts WHERE id = 1');
-  const initialBalance = account?.initial_balance || 0;
-
-  return initialBalance + (cumulative.total_income || 0) - (cumulative.total_expense || 0);
+  const donations = await db.allQuery(
+    `SELECT * FROM transactions
+     WHERE category = ? AND voided_at IS NULL AND transaction_date BETWEEN ? AND ?
+     ORDER BY transaction_date DESC, id DESC`,
+    [IN_KIND_CATEGORY, startDate, endDate],
+  );
+  const items = inventory.map((item) => ({
+    name: item.item_name,
+    category: item.category,
+    ...itemValues(item),
+    condition: item.condition_status,
+    acquisitionDate: item.acquisition_date,
+    source: item.acquisition_source,
+    notes: item.notes,
+  }));
+  return {
+    items,
+    totalValue: roundCurrency(items.reduce((sum, item) => sum + item.totalValue, 0)),
+    donations: donations.map((donation) => ({
+      ...inKindDetails(donation),
+      date: donation.transaction_date,
+      donor: donation.related_person_name || null,
+    })),
+  };
 }
 
 /**
@@ -88,19 +163,11 @@ async function generateInventoryRegister(event, { period }) {
     const orgName = nationalName?.value || 'الرابطة الوطنية للقرآن الكريم';
     const branch = branchName?.value || 'الفرع المحلي';
 
-    // Get active inventory
-    const inventory = await db.allQuery(
-      'SELECT * FROM inventory_items WHERE deleted_at IS NULL ORDER BY category, item_name',
-    );
-
-    // Get in-kind donations from period
-    const inKindDonations = await db.allQuery(
-      `SELECT * FROM transactions
-       WHERE category = 'التبرعات العينية' AND voided_at IS NULL
-       AND transaction_date BETWEEN ? AND ?
-       ORDER BY transaction_date DESC`,
-      [startDate, endDate],
-    );
+    const {
+      items: inventory,
+      donations: inKindDonations,
+      totalValue,
+    } = await getInventoryRegisterData({ startDate, endDate });
 
     const reportDate = toLocalISODate();
     const { filePath } = await dialog.showSaveDialog({
@@ -168,21 +235,17 @@ async function generateInventoryRegister(event, { period }) {
     };
 
     // Inventory items
-    let totalValue = 0;
     inventory.forEach((item, index) => {
-      const itemTotal = item.total_value || (item.quantity || 0) * (item.unit_value || 0);
-      totalValue += itemTotal;
-
       const row = worksheet.addRow([
         index + 1,
-        item.item_name,
+        item.name,
         item.category,
         item.quantity,
-        item.unit_value?.toFixed(3) || '0.000',
-        itemTotal.toFixed(3),
-        conditionMap[item.condition_status] || item.condition_status || '-',
-        item.acquisition_date ? formatDateArabic(item.acquisition_date) : '-',
-        item.acquisition_source || '-',
+        money(item.unitValue),
+        money(item.totalValue),
+        conditionMap[item.condition] || item.condition || '-',
+        item.acquisitionDate ? formatDateArabic(item.acquisitionDate) : '-',
+        item.source || '-',
         item.notes || '-',
       ]);
 
@@ -202,32 +265,28 @@ async function generateInventoryRegister(event, { period }) {
       const donationHeaderRow = worksheet.addRow(['التبرعات العينية خلال الفترة:']);
       donationHeaderRow.font = { bold: true, size: 12 };
 
+      // Every donation of the period is listed, also one whose details are not readable.
       inKindDonations.forEach((donation) => {
-        try {
-          const details = JSON.parse(donation.description);
-          const row = worksheet.addRow([
-            '',
-            details.item_name,
-            details.category,
-            details.quantity,
-            details.unit_value?.toFixed(3) || '0.000',
-            details.total_value?.toFixed(3) || '0.000',
-            conditionMap[details.condition] || details.condition || '-',
-            formatDateArabic(donation.transaction_date),
-            'تبرع',
-            donation.related_person_name || '-',
-          ]);
-          row.eachCell((cell) => {
-            cell.border = {
-              top: { style: 'thin' },
-              left: { style: 'thin' },
-              bottom: { style: 'thin' },
-              right: { style: 'thin' },
-            };
-          });
-        } catch (e) {
-          // Skip malformed JSON
-        }
+        const row = worksheet.addRow([
+          '',
+          donation.name,
+          donation.category,
+          donation.quantity ?? '-',
+          donation.unitValue === null ? '-' : money(donation.unitValue),
+          money(donation.totalValue),
+          conditionMap[donation.condition] || donation.condition || '-',
+          formatDateArabic(donation.date),
+          'تبرع',
+          donation.donor || '-',
+        ]);
+        row.eachCell((cell) => {
+          cell.border = {
+            top: { style: 'thin' },
+            left: { style: 'thin' },
+            bottom: { style: 'thin' },
+            right: { style: 'thin' },
+          };
+        });
       });
     }
 
@@ -239,7 +298,7 @@ async function generateInventoryRegister(event, { period }) {
       '',
       '',
       'القيمة الإجمالية:',
-      totalValue.toFixed(3),
+      money(totalValue),
       'د.ت',
     ]);
     totalRow.font = { bold: true };
@@ -285,36 +344,8 @@ async function generateFinancialSummary(event, { period }) {
     const orgName = nationalName?.value || 'الرابطة الوطنية للقرآن الكريم';
     const branch = branchName?.value || 'الفرع المحلي';
 
-    // Get summary data
-    const income = await db.allQuery(
-      `SELECT
-        CASE
-          WHEN category = 'التبرعات النقدية' THEN receipt_type
-          ELSE category
-        END as category,
-        SUM(amount) as total
-       FROM transactions
-       WHERE transaction_date BETWEEN ? AND ? AND type = 'INCOME' AND voided_at IS NULL
-         AND (category != 'التبرعات النقدية' OR receipt_type IS NOT NULL)
-       GROUP BY CASE
-         WHEN category = 'التبرعات النقدية' THEN receipt_type
-         ELSE category
-       END`,
-      [startDate, endDate],
-    );
-
-    const expenses = await db.allQuery(
-      `SELECT category, SUM(amount) as total
-       FROM transactions
-       WHERE transaction_date BETWEEN ? AND ? AND type = 'EXPENSE' AND voided_at IS NULL
-       GROUP BY category`,
-      [startDate, endDate],
-    );
-
-    const totalIncome = income.reduce((sum, r) => sum + r.total, 0);
-    const totalExpenses = expenses.reduce((sum, r) => sum + r.total, 0);
-    const startingBalance = await getStartingBalance(startDate);
-    const endingBalance = startingBalance + totalIncome - totalExpenses;
+    const { income, expenses, totalIncome, totalExpenses, inKindIncome, openingCash, closingCash } =
+      await getFinancialSummaryData({ startDate, endDate });
 
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ التقرير المالي',
@@ -358,13 +389,17 @@ async function generateFinancialSummary(event, { period }) {
 
     worksheet.addRow([
       'السيولة بتاريخ ' + formatDateArabic(startDate),
-      startingBalance.toFixed(3) + ' د.ت',
+      money(openingCash) + ' د.ت',
     ]);
-    worksheet.addRow(['مجموع المداخيل', totalIncome.toFixed(3) + ' د.ت']);
-    worksheet.addRow(['مجموع المصاريف', totalExpenses.toFixed(3) + ' د.ت']);
+    worksheet.addRow(['مجموع المداخيل', money(totalIncome) + ' د.ت']);
+    // Donated goods are income but not cash: say how much of the income they are.
+    if (inKindIncome > 0) {
+      worksheet.addRow(['منها تبرعات عينية (لا تدخل في السيولة)', money(inKindIncome) + ' د.ت']);
+    }
+    worksheet.addRow(['مجموع المصاريف', money(totalExpenses) + ' د.ت']);
     const endBalanceRow = worksheet.addRow([
       'السيولة بتاريخ ' + formatDateArabic(endDate),
-      endingBalance.toFixed(3) + ' د.ت',
+      money(closingCash) + ' د.ت',
     ]);
     endBalanceRow.font = { bold: true };
 
@@ -391,7 +426,7 @@ async function generateFinancialSummary(event, { period }) {
     incomeHeader.font = { bold: true, size: 12 };
 
     // Build income description text
-    const incomeTexts = income.map((item) => `${item.category} (${item.total.toFixed(3)} د.ت)`);
+    const incomeTexts = income.map((item) => `${item.label} (${money(item.total)} د.ت)`);
     const incomeDescription = worksheet.addRow([incomeTexts.join('، ')]);
     worksheet.mergeCells(incomeDescription.number, 1, incomeDescription.number, 3);
     incomeDescription.getCell(1).alignment = { wrapText: true, vertical: 'top' };
@@ -418,7 +453,7 @@ async function generateFinancialSummary(event, { period }) {
 
     // Expense rows
     expenses.forEach((item) => {
-      const row = worksheet.addRow([item.category, item.total.toFixed(3) + ' د.ت']);
+      const row = worksheet.addRow([item.label, money(item.total) + ' د.ت']);
       row.eachCell((cell) => {
         cell.border = {
           top: { style: 'thin' },
@@ -463,4 +498,6 @@ function registerFinancialExportHandlers() {
 
 module.exports = {
   registerFinancialExportHandlers,
+  getFinancialSummaryData,
+  getInventoryRegisterData,
 };
