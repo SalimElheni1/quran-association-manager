@@ -311,6 +311,18 @@ describe('a change to the fees of an age group', () => {
     });
   });
 
+  test('bills them again for a change of less than a cent', async () => {
+    ctx.today(2026, 10, 5);
+    ctx.branchFees(0, 0);
+    const group = await ctx.groupWithClass({ monthly_fee: 45.125 });
+    const student = await ctx.addStudent({ classIds: [group.classId] });
+    expect(rows(student)).toEqual([['MONTHLY', '2026-2027-10', 45.125, 'UNPAID']]);
+
+    await updateAgeGroup(group.ageGroupId, { monthly_fee: 45.13 });
+
+    expect(rows(student)).toEqual([['MONTHLY', '2026-2027-10', 45.13, 'UNPAID']]);
+  });
+
   test('switched to annual payment, its students keep the annual charge and lose the unpaid month', async () => {
     ctx.today(2026, 10, 5);
     ctx.branchFees(0, 0);

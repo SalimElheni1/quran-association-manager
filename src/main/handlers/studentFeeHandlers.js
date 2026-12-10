@@ -760,11 +760,12 @@ async function syncStudentCharges(studentId, academicYear) {
         academicYear,
         paymentFrequency,
       );
-      // Already billed as it would be now: left as it is.
+      // Already billed as it would be now: left as it is. Amounts are compared to the millime, so
+      // a fee change of less than a cent is billed too.
       const [existing] = existingCharges;
       const unchanged =
         existingCharges.length === 1 &&
-        roundCents(existing.amount) === roundCents(currentMonthFees.total) &&
+        toMillimes(existing.amount) === toMillimes(currentMonthFees.total) &&
         existing.payment_frequency === paymentFrequency &&
         (existing.related_class_id ?? null) === (currentMonthFees.relatedClassId ?? null) &&
         existing.description === description;
