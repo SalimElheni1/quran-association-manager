@@ -14,11 +14,13 @@ jest.mock('../src/db/db');
 jest.mock('../src/main/settingsManager');
 
 const ExcelJS = require('exceljs');
+const fs = require('fs');
 const {
   getExportHeaderData,
   fetchExportData,
   localizeData,
   generateXlsx,
+  generatePdf,
 } = require('../src/main/exportManager');
 const { getSetting } = require('../src/main/settingsManager');
 const { allQuery } = require('../src/db/db');
@@ -354,5 +356,50 @@ describe('exportManager', () => {
       ]);
       expect(mockWorkbook.xlsx.writeFile).toHaveBeenCalledWith(outputPath);
     });
+  });
+
+  // The real pdfmake. The installed app has no font files for it (no vfs_fonts, no
+  // @fontsource packages), which is why the export screen hides its PDF button.
+  describe('generatePdf', () => {
+    const columns = [{ header: 'الاسم', key: 'name' }];
+    const rows = [{ name: 'محمد الأمين' }];
+
+    // 'resolved', the rejection's error, or 'still pending' after 5 s.
+    const settle = (promise) => {
+      let timer;
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve('still pending after 5 s'), 5000);
+      });
+      const outcome = promise.then(
+        () => 'resolved',
+        (error) => error,
+      );
+      return Promise.race([outcome, timeout]).finally(() => clearTimeout(timer));
+    };
+
+    it('rejects with the reason when a font is missing, instead of never settling', async () => {
+      const outcome = await settle(generatePdf('Students Report', columns, rows, '/out.pdf', {}));
+
+      expect(outcome).toBeInstanceOf(Error);
+      expect(outcome.message).toMatch(
+        /^PDF generation failed: File 'Roboto-\w+\.ttf' not found in virtual file system$/,
+      );
+      expect(fs.writeFileSync).not.toHaveBeenCalled();
+    }, 10000);
+
+    it('writes the PDF file when its fonts are available', async () => {
+      const pdfMake = require('pdfmake/build/pdfmake');
+      pdfMake.addVirtualFileSystem(require('pdfmake/build/vfs_fonts'));
+      try {
+        const outcome = await settle(generatePdf('Students Report', columns, rows, '/out.pdf', {}));
+
+        expect(outcome).toBe('resolved');
+        expect(fs.writeFileSync).toHaveBeenCalledWith('/out.pdf', expect.any(Uint8Array));
+        const [, bytes] = fs.writeFileSync.mock.calls[0];
+        expect(Buffer.from(bytes).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      } finally {
+        pdfMake.addVirtualFileSystem(undefined);
+      }
+    }, 10000);
   });
 });

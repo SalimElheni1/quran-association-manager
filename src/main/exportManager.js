@@ -752,7 +752,9 @@ async function generatePdf(title, columns, data, outputPath, headerData) {
 
   docDefinition.content.push(table);
 
-  // Generate and save PDF
+  // Generate and save PDF. getStream() without a callback lays the document out at once, so a
+  // missing font or image throws here. getBuffer(callback) turns that error into an unhandled
+  // rejection and never calls back, which left the export waiting forever.
   return new Promise((resolve, reject) => {
     try {
       if (!pdfMake) {
@@ -760,38 +762,33 @@ async function generatePdf(title, columns, data, outputPath, headerData) {
       }
 
       // Create and generate PDF document
-      const pdfDoc = pdfMake.createPdf(docDefinition);
-      // Generate PDF buffer
-      pdfDoc.getBuffer((buffer, error) => {
+      const pdfDoc = pdfMake.createPdf(docDefinition).getStream();
+      const chunks = [];
+      pdfDoc.on('data', (chunk) => chunks.push(chunk));
+      pdfDoc.on('error', (error) => reject(new Error(`PDF generation failed: ${error.message}`)));
+      pdfDoc.on('end', () => {
+        const buffer = Buffer.concat(chunks);
+        if (buffer.length === 0) {
+          reject(new Error('PDF generation produced empty buffer'));
+          return;
+        }
+
         try {
-          if (error) {
-            console.error('PDF generation error:', error.message);
-            reject(new Error(`PDF generation failed: ${error.message}`));
-            return;
-          }
-
-          if (!buffer || buffer.length === 0) {
-            reject(new Error('PDF generation produced empty buffer'));
-            return;
-          }
-
-          try {
-            // Write PDF to file
-            fs.writeFileSync(outputPath, buffer);
-            console.log(`✓ PDF generated successfully: ${outputPath}`);
-            resolve();
-          } catch (writeError) {
-            console.error('PDF file write error:', writeError.message);
-            reject(new Error(`Failed to save PDF file: ${writeError.message}`));
-          }
-        } catch (callbackError) {
-          console.error('PDF generation callback error:', callbackError.message);
-          reject(new Error(`PDF generation callback error: ${callbackError.message}`));
+          // Write PDF to file
+          fs.writeFileSync(outputPath, buffer);
+          console.log(`✓ PDF generated successfully: ${outputPath}`);
+          resolve();
+        } catch (writeError) {
+          console.error('PDF file write error:', writeError.message);
+          reject(new Error(`Failed to save PDF file: ${writeError.message}`));
         }
       });
+      pdfDoc.end();
     } catch (error) {
-      console.error('PDF generation setup error:', error);
-      reject(new Error(`PDF generation failed: ${error.message}`));
+      // pdfmake throws plain strings ("File 'Roboto-Medium.ttf' not found in virtual file system").
+      const message = error instanceof Error ? error.message : String(error);
+      console.error('PDF generation setup error:', message);
+      reject(new Error(`PDF generation failed: ${message}`));
     }
   });
 }
