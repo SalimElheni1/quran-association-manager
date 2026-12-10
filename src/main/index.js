@@ -221,20 +221,27 @@ const AFTER_FIRST_FRAME =
   'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))';
 
 /**
- * Resolves once the window is on screen and has drawn its first frame, or 2 s after it was
- * shown: a page that cannot be seen (window minimised at once) gets no animation frames. A fixed
- * delay would be too short on a slow PC and wasted on a fast one.
+ * Resolves once the window is on screen and has drawn its first frame. A fixed delay would be
+ * too short on a slow PC and wasted on a fast one. Also resolves 2 s after the window was shown
+ * without drawing (a window minimised at once gets no animation frames), and 10 s after it was
+ * created if it is never shown ('ready-to-show' never came: a GPU problem, a window started
+ * hidden): the start-up maintenance must always run, the protected channels wait for it.
  * @param {BrowserWindow} window
  * @returns {Promise<void>}
  */
 const firstScreenDrawn = (window) =>
-  new Promise((resolve) => window.once('show', resolve)).then(() => {
+  new Promise((resolve) => {
     let timer;
-    const drawn = window.webContents.executeJavaScript(AFTER_FIRST_FRAME).catch(() => {});
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(resolve, 2000);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(done, 10000);
+    window.once('show', () => {
+      clearTimeout(timer);
+      timer = setTimeout(done, 2000);
+      window.webContents.executeJavaScript(AFTER_FIRST_FRAME).then(done, done);
     });
-    return Promise.race([drawn, timeout]).finally(() => clearTimeout(timer));
   });
 
 /**

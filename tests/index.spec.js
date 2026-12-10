@@ -162,6 +162,9 @@ describe('Main Process (index.js)', () => {
   };
 
   beforeEach(() => {
+    // initializeApp arms timers for the start-up maintenance: fake ones are dropped after each
+    // test instead of firing in a later one (setImmediate stays real for flush()).
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     jest.clearAllMocks();
     db.resetMocks();
     db.initializeDatabase.mockResolvedValue();
@@ -174,6 +177,10 @@ describe('Main Process (index.js)', () => {
     internalGetSettingsHandler.mockResolvedValue({ settings: null });
     feeChargeScheduler.onAppStartup.mockReset();
     mockWindow.webContents.executeJavaScript.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   describe('when the module loads', () => {
@@ -359,18 +366,34 @@ describe('Main Process (index.js)', () => {
       const settings = { auto_charge_generation_enabled: true };
       internalGetSettingsHandler.mockResolvedValue({ settings });
       mockWindow.webContents.executeJavaScript.mockReturnValueOnce(new Promise(() => {}));
-      jest.useFakeTimers();
-      try {
-        await initializeApp();
-        emitShow();
+      await initializeApp();
+      emitShow();
 
-        await jest.advanceTimersByTimeAsync(1999);
-        expect(feeChargeScheduler.onAppStartup).not.toHaveBeenCalled();
-        await jest.advanceTimersByTimeAsync(1);
-        expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledWith(settings);
-      } finally {
-        jest.useRealTimers();
-      }
+      await jest.advanceTimersByTimeAsync(1999);
+      expect(feeChargeScheduler.onAppStartup).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledWith(settings);
+
+      // Once only, whatever else happens later.
+      await jest.advanceTimersByTimeAsync(20000);
+      expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts them 10 s after the window was created if it is never shown', async () => {
+      const settings = { auto_charge_generation_enabled: true };
+      internalGetSettingsHandler.mockResolvedValue({ settings });
+      await initializeApp();
+      const [maintenanceDone] = holdProtectedChannelsUntil.mock.calls[0];
+      let released = false;
+      maintenanceDone.then(() => (released = true));
+
+      // 'ready-to-show' never comes (a GPU problem, a window started hidden): no 'show'.
+      await jest.advanceTimersByTimeAsync(9999);
+      expect(feeChargeScheduler.onAppStartup).not.toHaveBeenCalled();
+      expect(released).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledWith(settings);
+      expect(released).toBe(true);
     });
 
     it('still opens the window when the schedulers fail to start', async () => {
