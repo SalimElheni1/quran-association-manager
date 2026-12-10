@@ -96,6 +96,12 @@ function VoucherPrintModal({ show, transaction, onHide }) {
                   <td>{transaction.related_person_name}</td>
                 </tr>
               )}
+              {transaction.donor_cin && (
+                <tr>
+                  <th>رقم بطاقة التعريف:</th>
+                  <td>{transaction.donor_cin}</td>
+                </tr>
+              )}
               <tr>
                 <th>البيان:</th>
                 <td>{statement}</td>

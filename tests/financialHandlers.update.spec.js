@@ -11,6 +11,9 @@ jest.mock('../src/db/db');
 
 const db = require('../src/db/db');
 
+// The account lookup of an add or update (accounts.is_active).
+const ACTIVE_ACCOUNT = { is_active: 1 };
+
 describe('handleUpdateTransaction - balance sign on type change', () => {
   let handleUpdateTransaction;
 
@@ -25,6 +28,7 @@ describe('handleUpdateTransaction - balance sign on type change', () => {
     db.getQuery
       .mockResolvedValueOnce({ id: 1, account_id: 1, type: 'EXPENSE', amount: 100 })
       .mockResolvedValueOnce(undefined) // not a student fee payment
+      .mockResolvedValueOnce(ACTIVE_ACCOUNT)
       .mockResolvedValueOnce({ id: 1, account_id: 1, type: 'INCOME', amount: 100 });
 
     await handleUpdateTransaction(null, 1, {
@@ -60,6 +64,7 @@ describe('handleUpdateTransaction - balance sign on type change', () => {
     db.getQuery
       .mockResolvedValueOnce({ id: 1, account_id: 1, type: 'INCOME', amount: 100 })
       .mockResolvedValueOnce(undefined) // not a student fee payment
+      .mockResolvedValueOnce(ACTIVE_ACCOUNT)
       .mockResolvedValueOnce({ id: 1, account_id: 1, type: 'INCOME', amount: 100 });
 
     await handleUpdateTransaction(null, 1, {
@@ -79,7 +84,10 @@ describe('handleUpdateTransaction - balance sign on type change', () => {
   });
 
   it('should report a duplicate voucher number in Arabic', async () => {
-    db.getQuery.mockResolvedValueOnce({ id: 1, account_id: 1, type: 'INCOME', amount: 100 });
+    db.getQuery
+      .mockResolvedValueOnce({ id: 1, account_id: 1, type: 'INCOME', amount: 100 })
+      .mockResolvedValueOnce(undefined) // not a student fee payment
+      .mockResolvedValueOnce(ACTIVE_ACCOUNT);
     const duplicate = new Error(
       'UNIQUE constraint failed: transactions.voucher_number, transactions.type',
     );
@@ -102,6 +110,7 @@ describe('handleUpdateTransaction - balance sign on type change', () => {
 
 describe('transactions linked to a student fee payment', () => {
   let handlers;
+  // As the student fees tab records it.
   const feeTxn = {
     id: 7,
     account_id: 1,
@@ -109,7 +118,11 @@ describe('transactions linked to a student fee payment', () => {
     category: 'رسوم الطلاب',
     amount: 50,
     transaction_date: '2026-01-15',
+    payment_method: 'CASH',
+    voucher_number: 'R-1',
     receipt_type: 'fee_payment',
+    related_entity_type: 'Student',
+    related_entity_id: 4,
   };
   const edit = (changes) => ({
     type: 'INCOME',
@@ -117,7 +130,11 @@ describe('transactions linked to a student fee payment', () => {
     amount: 50,
     transaction_date: '2026-01-15',
     payment_method: 'CASH',
+    voucher_number: 'R-1',
     account_id: 1,
+    receipt_type: 'fee_payment',
+    related_entity_type: 'Student',
+    related_entity_id: 4,
     ...changes,
   });
 
@@ -139,6 +156,7 @@ describe('transactions linked to a student fee payment', () => {
     db.getQuery
       .mockResolvedValueOnce(feeTxn)
       .mockResolvedValueOnce({ id: 3 })
+      .mockResolvedValueOnce(ACTIVE_ACCOUNT)
       .mockResolvedValueOnce(feeTxn);
 
     await handlers.handleUpdateTransaction(null, 7, edit({ description: 'ملاحظة' }));
@@ -196,13 +214,26 @@ describe('voiding transactions', () => {
       [-40, 2],
     );
     expect(db.runQuery).toHaveBeenCalledWith(
-      'UPDATE transactions SET voided_at = ?, voided_by = ? WHERE id = ?',
+      'UPDATE transactions SET voided_at = ?, voided_by = ? WHERE id = ? AND voided_at IS NULL',
       [expect.any(String), null, 9],
     );
     expect(db.runQuery).not.toHaveBeenCalledWith(
       'DELETE FROM transactions WHERE id = ?',
       expect.anything(),
     );
+  });
+
+  it('leaves the balance alone when another call voided the transaction first', async () => {
+    const txn = { id: 9, account_id: 2, type: 'INCOME', amount: 40, category: 'تبرع' };
+    db.getQuery
+      .mockResolvedValueOnce(txn) // lookup
+      .mockResolvedValueOnce(undefined) // not a fee payment
+      .mockResolvedValueOnce(txn); // inside the transaction
+    db.runQuery.mockResolvedValueOnce({ changes: 0 }); // the row was voided meanwhile
+
+    await expect(handlers.handleDeleteTransaction(null, 9)).rejects.toThrow('ملغاة بالفعل');
+
+    expect(db.runQuery).toHaveBeenCalledTimes(1);
   });
 
   it('refuses to void a transaction twice or to edit a voided one', async () => {

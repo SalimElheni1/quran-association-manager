@@ -81,22 +81,25 @@ function TransactionModal({
         });
       }
       setFormData(merged);
-
-      // Set warning if an existing CASH transaction already exceeds 500 TND
-      if (
-        merged.category !== IN_KIND_CATEGORY &&
-        parseFloat(merged.amount) > 500 &&
-        merged.payment_method === 'CASH'
-      ) {
-        setAmountWarning('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي');
-      } else {
-        setAmountWarning('');
-      }
     } else {
       setFormData(initialData);
-      setAmountWarning('');
     }
+    // A stored amount and method are not refused (see breaksCashLimit).
+    setAmountWarning('');
   }, [transaction, show, isEditMode, defaultCategory]);
+
+  const sameAmount = (a, b) =>
+    Math.round(parseFloat(a) * 1000) === Math.round(parseFloat(b) * 1000);
+  // The cash limit applies to the amount and method being set: an edit that keeps the ones a
+  // transaction was recorded with (before the limit, or by the student fees tab) is not refused.
+  const breaksCashLimit = (amount, method) =>
+    parseFloat(amount) > 500 &&
+    method === 'CASH' &&
+    !(
+      isEditMode &&
+      sameAmount(amount, transaction.amount) &&
+      method === transaction.payment_method
+    );
 
   const isInKindDonation = formData.category === IN_KIND_CATEGORY;
   const isCashDonation = formData.category === 'التبرعات النقدية';
@@ -124,10 +127,10 @@ function TransactionModal({
 
     // Check 500 TND rule (only for monetary transactions)
     if ((name === 'amount' || name === 'payment_method') && !isInKindDonation) {
-      const amount = name === 'amount' ? parseFloat(value) : parseFloat(formData.amount);
+      const amount = name === 'amount' ? value : formData.amount;
       const method = name === 'payment_method' ? value : formData.payment_method;
 
-      if (amount > 500 && method === 'CASH') {
+      if (breaksCashLimit(amount, method)) {
         setAmountWarning('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي');
       } else {
         setAmountWarning('');
@@ -148,11 +151,7 @@ function TransactionModal({
     // Removed old student fee validation logic since those options no longer exist
 
     // Validate 500 TND rule (only for monetary transactions)
-    if (
-      !isInKindDonation &&
-      parseFloat(formData.amount) > 500 &&
-      formData.payment_method === 'CASH'
-    ) {
+    if (!isInKindDonation && breaksCashLimit(formData.amount, formData.payment_method)) {
       toast.error('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي');
       return;
     }
