@@ -4,17 +4,9 @@
  */
 
 const { ipcMain, dialog } = require('electron');
-const {
-  Document,
-  Paragraph,
-  Table,
-  TableRow,
-  TableCell,
-  WidthType,
-  AlignmentType,
-  Packer,
-  TextRun,
-} = require('docx');
+// docx is loaded on the first report, not at start-up.
+let docx;
+const docxLib = () => (docx ??= require('docx'));
 const fs = require('fs').promises;
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
@@ -159,6 +151,17 @@ async function generateFinancialReportWord(event, { period }) {
 
     // Create Word document
     console.log('[Word Export] Creating Word document...');
+    const {
+      Document,
+      Paragraph,
+      Table,
+      TableRow,
+      TableCell,
+      WidthType,
+      AlignmentType,
+      Packer,
+      TextRun,
+    } = docxLib();
     const doc = new Document({
       styles: {
         default: {

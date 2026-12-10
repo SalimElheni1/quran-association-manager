@@ -1,91 +1,103 @@
 const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
-const ExcelJS = require('exceljs');
-const docx = require('docx');
 const { allQuery } = require('../db/db');
 const { getSetting } = require('./settingsManager');
 
-// Initialize pdfmake with fonts
-let pdfMake;
+// The export libraries take ~100 ms to load: they are loaded on the first export, not at start-up.
+let ExcelJS;
+const excel = () => (ExcelJS ??= require('exceljs'));
+let docx;
+const docxLib = () => (docx ??= require('docx'));
+
+// pdfmake (~80 ms) is loaded, and its fonts configured, on the first PDF export.
+let pdfMakeModule; // undefined: not loaded yet, null: could not be loaded
 let arabicFontAvailable = false;
 
-console.log('=== Initializing pdfMake and fonts ===');
+function loadPdfMake() {
+  if (pdfMakeModule !== undefined) return pdfMakeModule;
+  let pdfMake;
 
-try {
-  pdfMake = require('pdfmake/build/pdfmake');
-  if (!pdfMake.fonts) pdfMake.fonts = {};
+  console.log('=== Initializing pdfMake and fonts ===');
 
-  const fonts = {
-    Roboto: {
-      normal: 'Roboto-Regular.ttf',
-      bold: 'Roboto-Medium.ttf',
-      italics: 'Roboto-Italic.ttf',
-      bolditalics: 'Roboto-MediumItalic.ttf',
-    },
-  };
-
-  // Try to load Arabic fonts with fallback chain
-  let arabicFontLoaded = false;
-
-  // Try Cairo fonts first
   try {
-    const cairoRegularPath =
-      require.resolve('@fontsource/cairo-play/files/cairo-play-arabic-400-normal.woff2');
-    const cairoBoldPath =
-      require.resolve('@fontsource/cairo-play/files/cairo-play-arabic-700-normal.woff2');
-    fonts.Arabic = {
-      normal: cairoRegularPath,
-      bold: cairoBoldPath,
-      italics: cairoRegularPath,
-      bolditalics: cairoBoldPath,
+    pdfMake = require('pdfmake/build/pdfmake');
+    if (!pdfMake.fonts) pdfMake.fonts = {};
+
+    const fonts = {
+      Roboto: {
+        normal: 'Roboto-Regular.ttf',
+        bold: 'Roboto-Medium.ttf',
+        italics: 'Roboto-Italic.ttf',
+        bolditalics: 'Roboto-MediumItalic.ttf',
+      },
     };
-    arabicFontLoaded = true;
-    console.log('✓ Cairo Arabic fonts configured');
-  } catch (cairoError) {
-    // Fallback to Amiri
+
+    // Try to load Arabic fonts with fallback chain
+    let arabicFontLoaded = false;
+
+    // Try Cairo fonts first
     try {
-      const amiriRegularPath =
-        require.resolve('@fontsource/amiri/files/amiri-latin-400-normal.woff2');
-      const amiriBoldPath = require.resolve('@fontsource/amiri/files/amiri-latin-700-normal.woff2');
+      const cairoRegularPath =
+        require.resolve('@fontsource/cairo-play/files/cairo-play-arabic-400-normal.woff2');
+      const cairoBoldPath =
+        require.resolve('@fontsource/cairo-play/files/cairo-play-arabic-700-normal.woff2');
       fonts.Arabic = {
-        normal: amiriRegularPath,
-        bold: amiriBoldPath,
-        italics: amiriRegularPath,
-        bolditalics: amiriBoldPath,
+        normal: cairoRegularPath,
+        bold: cairoBoldPath,
+        italics: cairoRegularPath,
+        bolditalics: cairoBoldPath,
       };
       arabicFontLoaded = true;
-      console.log('✓ Amiri fonts configured (fallback)');
-    } catch (amiriError) {
-      // Fallback to Noto Sans Arabic
+      console.log('✓ Cairo Arabic fonts configured');
+    } catch (cairoError) {
+      // Fallback to Amiri
       try {
-        const notoRegularPath =
-          require.resolve('@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff2');
-        const notoBoldPath =
-          require.resolve('@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-700-normal.woff2');
+        const amiriRegularPath =
+          require.resolve('@fontsource/amiri/files/amiri-latin-400-normal.woff2');
+        const amiriBoldPath =
+          require.resolve('@fontsource/amiri/files/amiri-latin-700-normal.woff2');
         fonts.Arabic = {
-          normal: notoRegularPath,
-          bold: notoBoldPath,
-          italics: notoRegularPath,
-          bolditalics: notoBoldPath,
+          normal: amiriRegularPath,
+          bold: amiriBoldPath,
+          italics: amiriRegularPath,
+          bolditalics: amiriBoldPath,
         };
         arabicFontLoaded = true;
-        console.log('✓ Noto Sans Arabic fonts configured (fallback)');
-      } catch (notoError) {
-        console.warn('✗ No Arabic fonts available, using Roboto only');
-        arabicFontAvailable = false;
+        console.log('✓ Amiri fonts configured (fallback)');
+      } catch (amiriError) {
+        // Fallback to Noto Sans Arabic
+        try {
+          const notoRegularPath =
+            require.resolve('@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff2');
+          const notoBoldPath =
+            require.resolve('@fontsource/noto-sans-arabic/files/noto-sans-arabic-arabic-700-normal.woff2');
+          fonts.Arabic = {
+            normal: notoRegularPath,
+            bold: notoBoldPath,
+            italics: notoRegularPath,
+            bolditalics: notoBoldPath,
+          };
+          arabicFontLoaded = true;
+          console.log('✓ Noto Sans Arabic fonts configured (fallback)');
+        } catch (notoError) {
+          console.warn('✗ No Arabic fonts available, using Roboto only');
+          arabicFontAvailable = false;
+        }
       }
     }
+
+    // Use pdfMake.setFonts() with filesystem paths (correct approach for Node.js/Electron)
+    pdfMake.setFonts(fonts);
+    arabicFontAvailable = arabicFontLoaded;
+
+    console.log(`PDF font initialization complete. Arabic fonts available: ${arabicFontAvailable}`);
+  } catch (error) {
+    console.warn('pdfmake not available:', error.message);
+    pdfMake = null;
   }
-
-  // Use pdfMake.setFonts() with filesystem paths (correct approach for Node.js/Electron)
-  pdfMake.setFonts(fonts);
-  arabicFontAvailable = arabicFontLoaded;
-
-  console.log(`PDF font initialization complete. Arabic fonts available: ${arabicFontAvailable}`);
-} catch (error) {
-  console.warn('pdfmake not available:', error.message);
-  pdfMake = null;
+  pdfMakeModule = pdfMake;
+  return pdfMakeModule;
 }
 
 /**
@@ -607,6 +619,7 @@ function localizeData(data) {
 
 // --- PDF Generation ---
 async function generatePdf(title, columns, data, outputPath, headerData) {
+  const pdfMake = loadPdfMake();
   const localizedData = localizeData(data);
 
   const fontToUse = pdfMake && pdfMake.fonts && pdfMake.fonts.Arabic ? 'Arabic' : 'Roboto';
@@ -786,7 +799,7 @@ async function generatePdf(title, columns, data, outputPath, headerData) {
 // --- Excel (XLSX) Generation ---
 async function generateXlsx(columns, data, outputPath, sheetName = 'Exported Data') {
   const localizedData = localizeData(data);
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new (excel().Workbook)();
   const worksheet = workbook.addWorksheet(sheetName);
   worksheet.views = [{ rightToLeft: true }];
 
@@ -845,7 +858,7 @@ async function generateDocx(title, columns, data, outputPath, headerData) {
     ImageRun,
     Header,
     BorderStyle,
-  } = docx;
+  } = docxLib();
   const localizedData = localizeData(data);
 
   const titleMap = {
@@ -1076,7 +1089,7 @@ async function generateDocx(title, columns, data, outputPath, headerData) {
 // --- Excel (XLSX) Template Generation ---
 async function generateExcelTemplate(outputPath, options = {}) {
   const { sheetName: singleSheetName, returnDefsOnly = false, importType } = options;
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new (excel().Workbook)();
   const warningMessage =
     '⚠️ الرجاء عدم تعديل عناوين الأعمدة أو هيكل الملف، قم فقط بإضافة بيانات الصفوف.';
 
@@ -1584,7 +1597,7 @@ async function generateExcelTemplate(outputPath, options = {}) {
 
 // --- Dev Data Generation ---
 async function generateDevExcelTemplate(outputPath) {
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new (excel().Workbook)();
   const warningMessage =
     '⚠️ This is a development template. Do not use in production. Do not modify headers.';
 

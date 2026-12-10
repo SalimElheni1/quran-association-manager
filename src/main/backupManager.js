@@ -4,7 +4,9 @@ const path = require('path');
 const crypto = require('crypto');
 const util = require('util');
 const Store = require('electron-store');
-const PizZip = require('pizzip');
+// pizzip is loaded on the first backup, not at start-up.
+let PizZip;
+const pizzip = () => (PizZip ??= require('pizzip'));
 const { allQuery } = require('../db/db');
 const { log, error: logError, warn: logWarn } = require('./logger');
 const { getDbSalt, getDbKey } = require('./keyManager');
@@ -223,7 +225,7 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
     const saltFileContent = Buffer.from(JSON.stringify(saltConfig, null, 2));
     const signature = generateSignature(sqlDump, signingKey);
 
-    const zip = new PizZip();
+    const zip = new (pizzip())();
     zip.file('backup.sql', sqlDump);
     zip.file('salt.json', saltFileContent);
     zip.file('signature.txt', signature);
