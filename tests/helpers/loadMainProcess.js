@@ -21,6 +21,7 @@ const electron = {
     getPath: (name) => (name === 'userData' ? userData : path.join(userData, name)),
     getAppPath: () => path.join(__dirname, '..', '..'),
     getVersion: () => '0.0.0-test',
+    requestSingleInstanceLock: () => true,
     whenReady: () => new Promise(noop),
     on: noop,
     once: noop,

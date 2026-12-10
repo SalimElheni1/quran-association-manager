@@ -28,6 +28,7 @@ const mockApp = {
   getPath: jest.fn((name) => `/mock/path/${name}`),
   getAppPath: jest.fn(() => path.resolve('/mock/app/path')),
   quit: jest.fn(),
+  requestSingleInstanceLock: jest.fn(() => true),
   whenReady: jest.fn().mockResolvedValue(),
   on: jest.fn(),
 };

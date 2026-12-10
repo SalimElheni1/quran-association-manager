@@ -77,6 +77,7 @@ const mockApp = {
   getPath: jest.fn((name) => `/mock/path/${name}`),
   getAppPath: jest.fn(() => path.resolve('/mock/app/path')),
   quit: jest.fn(),
+  requestSingleInstanceLock: jest.fn(() => true),
   // Never resolves: the tests call initializeApp themselves.
   whenReady: jest.fn(() => new Promise(() => {})),
   on: jest.fn(),
@@ -133,6 +134,7 @@ describe('Main Process (index.js)', () => {
   let firstListenerOrder;
   let logoutListener;
   let willQuitListener;
+  let secondInstanceListener;
 
   beforeAll(() => {
     ({ initializeApp } = require('../src/main/index'));
@@ -141,6 +143,9 @@ describe('Main Process (index.js)', () => {
     firstListenerOrder = ipcMain.on.mock.invocationCallOrder[0];
     logoutListener = ipcMain.on.mock.calls.find(([channel]) => channel === 'logout');
     willQuitListener = mockApp.on.mock.calls.find(([event]) => event === 'will-quit')[1];
+    secondInstanceListener = mockApp.on.mock.calls.find(
+      ([event]) => event === 'second-instance',
+    )?.[1];
   });
 
   const handler = (channel) => ipcMain.handle.mock.calls.find(([name]) => name === channel)?.[1];
@@ -395,6 +400,27 @@ describe('Main Process (index.js)', () => {
       onLoad();
       expect(mockWindow.webContents.send).toHaveBeenCalledWith('force-logout');
       expect(Store.store.delete).toHaveBeenCalledWith('force-relogin-after-restart');
+    });
+  });
+
+  describe('one instance at a time', () => {
+    it('a second launch quits without starting, leaving the database to the first', () => {
+      mockApp.requestSingleInstanceLock.mockReturnValueOnce(false);
+
+      jest.isolateModules(() => require('../src/main/index'));
+
+      expect(mockApp.quit).toHaveBeenCalled();
+      expect(mockApp.whenReady).not.toHaveBeenCalled();
+    });
+
+    it('the running app brings its window back when it is launched again', () => {
+      const window = { isMinimized: jest.fn(() => true), restore: jest.fn(), focus: jest.fn() };
+      mockBrowserWindow.getAllWindows.mockReturnValueOnce([window]);
+
+      secondInstanceListener();
+
+      expect(window.restore).toHaveBeenCalled();
+      expect(window.focus).toHaveBeenCalled();
     });
   });
 

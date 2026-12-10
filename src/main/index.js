@@ -64,6 +64,21 @@ if (isE2E) {
   };
 }
 
+// One app per data directory: a second launch would open the same database alongside this one
+// (migrations, fee catch-up and schedulers twice). It brings this window back and quits instead.
+// After the E2E block, so each test run, with its own userData, has its own lock.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+}
+
 // =================================================================================
 // PRODUCTION CRASH LOGGER
 // =================================================================================
@@ -461,7 +476,9 @@ const initializeApp = async () => {
 };
 
 // This is the main entry point for the application
-app.whenReady().then(initializeApp);
+if (isFirstInstance) {
+  app.whenReady().then(initializeApp);
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
@@ -481,6 +498,7 @@ ipcMain.on('logout', (event) => {
 
 // Gracefully close the database and stop schedulers when the app is about to quit
 app.on('will-quit', async () => {
+  if (!isFirstInstance) return; // a second launch opened nothing (and shares the log file)
   log('App is quitting, stopping schedulers and closing database.');
   try {
     // Stop automated schedulers
