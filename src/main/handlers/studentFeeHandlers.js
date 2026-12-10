@@ -117,6 +117,27 @@ async function resolveFeeAcademicYear(academicYear) {
   return academicYear;
 }
 
+/**
+ * The academic year a fee channel of the window bills: only the current one (empty means it).
+ * The current year moves on by itself at its start month, so the window never needs another
+ * one, and billing it would charge today's students for a year they were never billed for.
+ * The scheduler calls the generators directly, as it bills next month ahead, possibly under
+ * the next academic year.
+ * @param {string|null|undefined} academicYear
+ * @returns {Promise<string>}
+ */
+async function resolveCurrentFeeAcademicYear(academicYear) {
+  const currentYear = await getConfiguredAcademicYear();
+  if (academicYear === null || academicYear === undefined || academicYear === '') {
+    return currentYear;
+  }
+  if (!isValidAcademicYear(academicYear)) throw new Error(INVALID_ACADEMIC_YEAR_MESSAGE);
+  if (academicYear !== currentYear) {
+    throw new Error(`لا تُولَّد الرسوم إلا للسنة الدراسية الحالية (${currentYear}).`);
+  }
+  return academicYear;
+}
+
 const INVALID_MONTH_MESSAGE = 'الشهر غير صالح: يجب أن يكون عدداً صحيحاً من 1 إلى 12.';
 
 /**
@@ -2280,12 +2301,12 @@ function registerStudentFeeHandlers() {
     ),
   );
 
-  // Charge generation handlers. A wrong year or month is refused with its own message, before
-  // the generic one a failure gets.
+  // Charge generation handlers. A wrong year (any but the current one) or month is refused with
+  // its own message, before the generic one a failure gets.
   ipcMain.handle(
     'student-fees:generateAnnualCharges',
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(async (_, requestedYear) => {
-      const academicYear = await resolveFeeAcademicYear(requestedYear);
+      const academicYear = await resolveCurrentFeeAcademicYear(requestedYear);
       try {
         const result = await generateAnnualFeeCharges(academicYear);
         return {
@@ -2303,7 +2324,7 @@ function registerStudentFeeHandlers() {
   ipcMain.handle(
     'student-fees:generateMonthlyCharges',
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(async (_, data) => {
-      const academicYear = await resolveFeeAcademicYear(data?.academicYear);
+      const academicYear = await resolveCurrentFeeAcademicYear(data?.academicYear);
       const month = toBillingMonthNumber(data?.month);
       try {
         const result = await generateMonthlyFeeCharges(academicYear, month, { force: true });
@@ -2338,8 +2359,7 @@ function registerStudentFeeHandlers() {
     'student-fees:generateAllCharges',
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(
       async (_, requestedYear, force = false) => {
-        // Left empty in the form: the current academic year.
-        const academicYear = await resolveFeeAcademicYear(requestedYear);
+        const academicYear = await resolveCurrentFeeAcademicYear(requestedYear);
         try {
           log('[generateAllCharges] Starting charge generation for academic year:', academicYear);
           return await db.withTransaction(async () => {
@@ -2373,7 +2393,7 @@ function registerStudentFeeHandlers() {
     'student-fees:refreshStudentCharges',
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(
       async (event, { studentId, academicYear: requestedYear }) => {
-        const academicYear = await resolveFeeAcademicYear(requestedYear);
+        const academicYear = await resolveCurrentFeeAcademicYear(requestedYear);
         try {
           const result = await refreshStudentCharges(
             studentId,
@@ -2393,7 +2413,7 @@ function registerStudentFeeHandlers() {
     'student-fees:refreshAllStudentCharges',
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(
       async (event, { academicYear: requestedYear }) => {
-        const academicYear = await resolveFeeAcademicYear(requestedYear);
+        const academicYear = await resolveCurrentFeeAcademicYear(requestedYear);
         try {
           const result = await refreshAllStudentCharges(academicYear, getUserIdForEvent(event));
           return result;

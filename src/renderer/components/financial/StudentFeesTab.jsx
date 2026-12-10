@@ -21,7 +21,7 @@ import ImportModal from '@renderer/components/modals/ImportModal';
 import VoucherPrintModal from '@renderer/components/financial/VoucherPrintModal';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { useAcademicYear } from '@renderer/hooks/useAcademicYear';
-import { getAcademicYearString, isValidAcademicYear } from '@renderer/utils/academicYear';
+import { getAcademicYearString } from '@renderer/utils/academicYear';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
@@ -68,7 +68,6 @@ const StudentFeesTab = () => {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showGenerateFeesModal, setShowGenerateFeesModal] = useState(false);
-  const [generateAcademicYear, setGenerateAcademicYear] = useState(getAcademicYearString());
   const [forceGeneration, setForceGeneration] = useState(false);
   const [isGeneratingFees, setIsGeneratingFees] = useState(false);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
@@ -107,7 +106,6 @@ const StudentFeesTab = () => {
   useEffect(() => {
     if (!academicYearLoaded) return;
     setAcademicYear(configuredYear);
-    setGenerateAcademicYear(configuredYear);
     setPaymentYear(configuredYear);
     loadStudents(configuredYear);
   }, [configuredYear, academicYearLoaded]);
@@ -408,19 +406,14 @@ const StudentFeesTab = () => {
     setShowGenerateFeesModal(true);
   };
 
-  // The year typed in «توليد الرسوم»: "YYYY-YYYY" (consecutive years), or empty for the current one.
-  const generateYearInvalid =
-    generateAcademicYear.trim() !== '' && !isValidAcademicYear(generateAcademicYear.trim());
-
   const handleConfirmGenerateFees = async () => {
-    if (generateYearInvalid) return;
     try {
       setIsGeneratingFees(true);
       setShowGenerateFeesModal(false);
 
-      // Empty: the main process bills the current academic year.
+      // Only the current academic year is billed; the main process refuses any other.
       const result = await window.electronAPI.studentFeesGenerateAllCharges(
-        generateAcademicYear.trim(),
+        configuredYear,
         forceGeneration,
       );
 
@@ -1209,23 +1202,15 @@ const StudentFeesTab = () => {
         </Modal.Header>
         <Modal.Body>
           <Alert variant="info">
-            سيتم توليد الرسوم السنوية والشهرية للطلاب المسجلين للسنة الدراسية المحددة.
+            سيتم توليد الرسوم السنوية والشهرية للطلاب المسجلين للسنة الدراسية الحالية.
           </Alert>
           <Form>
             <Form.Group className="mb-3">
               <Form.Label>السنة الدراسية</Form.Label>
-              <Form.Control
-                type="text"
-                value={generateAcademicYear}
-                onChange={(e) => setGenerateAcademicYear(e.target.value)}
-                placeholder="مثال: 2024-2025"
-                isInvalid={generateYearInvalid}
-              />
-              <Form.Control.Feedback type="invalid">
-                اكتب السنة الدراسية بالشكل 2025-2026 (سنتان متتاليتان).
-              </Form.Control.Feedback>
+              <Form.Control type="text" value={configuredYear} readOnly />
               <Form.Text className="text-muted">
-                اتركه فارغاً لاستخدام السنة الدراسية الحالية ({configuredYear}).
+                تُولَّد الرسوم للسنة الدراسية الحالية فقط، وتنتقل السنة الدراسية تلقائياً في شهر
+                بدايتها المحدد في الإعدادات.
               </Form.Text>
             </Form.Group>
             <Form.Group className="mb-3">
@@ -1245,11 +1230,7 @@ const StudentFeesTab = () => {
           <Button variant="secondary" onClick={() => setShowGenerateFeesModal(false)}>
             إلغاء
           </Button>
-          <Button
-            variant="success"
-            onClick={handleConfirmGenerateFees}
-            disabled={generateYearInvalid}
-          >
+          <Button variant="success" onClick={handleConfirmGenerateFees}>
             توليد الرسوم
           </Button>
         </Modal.Footer>

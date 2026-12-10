@@ -1,7 +1,7 @@
 // The fee tools of the fees screen: «إعادة ضبط الرسوم» brings this academic year's unpaid charges
 // in line with the fee settings without deleting what it cannot bill again, and every charge
 // generator takes the academic year as "YYYY-YYYY" (two consecutive years) or empty for the
-// current one, refusing anything else.
+// current one, refusing anything else. From the window, only the current year can be billed.
 
 const { useFeeWorld } = require('./helpers/feeWorld');
 const {
@@ -15,6 +15,7 @@ const ctx = useFeeWorld();
 
 const INVALID_YEAR =
   'السنة الدراسية غير صالحة: اكتبها بالشكل 2025-2026 (سنتان متتاليتان)، أو اتركها فارغة للسنة الحالية.';
+const NOT_CURRENT_YEAR = 'لا تُولَّد الرسوم إلا للسنة الدراسية الحالية (2026-2027).';
 const INVALID_MONTH = 'الشهر غير صالح: يجب أن يكون عدداً صحيحاً من 1 إلى 12.';
 const INVALID_INPUT = 'بيانات غير صالحة.';
 
@@ -259,6 +260,29 @@ describe('the academic year of the charge generators', () => {
       }
 
       expect(chargeRows(studentId)).toEqual(before);
+    },
+  );
+
+  // The current year moves on by itself at its start month: billing another one from the
+  // window would charge today's students for a year they were never billed for.
+  test.each(['2025-2026', '2024-2025', '2027-2028'])(
+    'another academic year (%s) cannot be billed from the window',
+    async (year) => {
+      const { studentId } = await decemberStudent();
+      const before = ctx.all('SELECT * FROM student_fee_charges ORDER BY id');
+
+      for (const call of [
+        () => ctx.invoke('student-fees:generateAllCharges', year, false),
+        () => ctx.invoke('student-fees:generateAllCharges', year, true),
+        () => ctx.invoke('student-fees:generateAnnualCharges', year),
+        () => ctx.invoke('student-fees:generateMonthlyCharges', { academicYear: year, month: 12 }),
+        () => ctx.invoke('student-fees:refreshStudentCharges', { studentId, academicYear: year }),
+        () => ctx.invoke('student-fees:refreshAllStudentCharges', { academicYear: year }),
+      ]) {
+        expect(await ctx.rejectionMessage(call())).toBe(NOT_CURRENT_YEAR);
+      }
+
+      expect(ctx.all('SELECT * FROM student_fee_charges ORDER BY id')).toEqual(before);
     },
   );
 

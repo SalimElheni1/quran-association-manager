@@ -1,7 +1,6 @@
 import {
   getAcademicYearString,
   getAcademicYearStringFor,
-  isValidAcademicYear,
 } from '../../../src/renderer/utils/academicYear';
 
 describe('academicYear util', () => {
@@ -27,19 +26,6 @@ describe('academicYear util', () => {
       expect(getAcademicYearStringFor(new Date(2026, 8, 15), 10)).toBe('2025-2026'); // Sep
       expect(getAcademicYearStringFor(new Date(2026, 9, 1), 10)).toBe('2026-2027'); // Oct
       expect(getAcademicYearStringFor(new Date(2026, 0, 1), 1)).toBe('2026-2027'); // Jan
-    });
-  });
-
-  describe('isValidAcademicYear(value)', () => {
-    it('accepts two consecutive years', () => {
-      expect(isValidAcademicYear('2026-2027')).toBe(true);
-      expect(isValidAcademicYear('1999-2000')).toBe(true);
-    });
-
-    it('refuses any other form', () => {
-      ['', '2026', '2026-2028', '2027-2026', '2026/2027', ' 2026-2027', 'ALL', '26-27'].forEach(
-        (value) => expect(isValidAcademicYear(value)).toBe(false),
-      );
     });
   });
 
