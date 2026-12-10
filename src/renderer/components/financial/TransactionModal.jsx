@@ -4,6 +4,20 @@ import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
 import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
 
+const IN_KIND_CATEGORY = 'التبرعات العينية';
+
+const CONDITION_LABELS = { New: 'جديد', Good: 'جيد', Fair: 'مقبول', Poor: 'رديء' };
+
+/** The item details an in-kind donation stores as JSON in its description, or null. */
+function parseInKindDetails(description) {
+  try {
+    const details = JSON.parse(description);
+    return details && typeof details === 'object' && !Array.isArray(details) ? details : null;
+  } catch {
+    return null;
+  }
+}
+
 function TransactionModal({
   show,
   onHide,
@@ -61,11 +75,25 @@ function TransactionModal({
           ? toDateInputValue(transaction.transaction_date)
           : initialData.transaction_date,
       };
+      // An in-kind donation's item is shown as it was recorded (read-only).
+      const details =
+        transaction.category === IN_KIND_CATEGORY
+          ? parseInKindDetails(transaction.description)
+          : null;
+      if (details) {
+        Object.assign(merged, {
+          item_name: details.item_name ?? '',
+          item_category: details.category ?? '',
+          quantity: details.quantity ?? '',
+          unit_value: details.unit_value ?? '',
+          condition_status: details.condition ?? '',
+        });
+      }
       setFormData(merged);
 
       // Set warning if an existing CASH transaction already exceeds 500 TND
       if (
-        merged.category !== 'التبرعات العينية' &&
+        merged.category !== IN_KIND_CATEGORY &&
         parseFloat(merged.amount) > 500 &&
         merged.payment_method === 'CASH'
       ) {
@@ -79,12 +107,16 @@ function TransactionModal({
     }
   }, [transaction, show, isEditMode, defaultCategory]);
 
-  const isInKindDonation = formData.category === 'التبرعات العينية';
+  const isInKindDonation = formData.category === IN_KIND_CATEGORY;
   const isCashDonation = formData.category === 'التبرعات النقدية';
+  // What an in-kind donation shares with its inventory item is not edited here.
+  const isInKindEdit = isEditMode && isInKindDonation;
+  const storedDetails = isInKindEdit ? parseInKindDetails(transaction.description) : null;
 
   const getTitle = () => {
     if (customTitle) return customTitle;
     if (isEditMode) {
+      if (isInKindDonation) return 'تعديل تبرع عيني';
       return type === 'INCOME' ? 'تعديل مدخول' : 'تعديل مصروف';
     } else {
       if (type === 'INCOME') {
@@ -137,6 +169,13 @@ function TransactionModal({
     let dataToSave = { ...formData };
 
     if (isInKindDonation) {
+      // Goods, not money paid: no payment method (the select is hidden for them).
+      dataToSave.payment_method = null;
+      dataToSave.check_number = null;
+    }
+
+    // An edited in-kind donation keeps its stored details and amount (they match its item).
+    if (isInKindDonation && !isEditMode) {
       // Build structured description for in-kind donation
       const inKindDetails = {
         item_name: formData.item_name,
@@ -271,7 +310,7 @@ function TransactionModal({
             </Row>
           )}
 
-          {formData.payment_method === 'CHECK' && (
+          {!isInKindDonation && formData.payment_method === 'CHECK' && (
             <Row>
               <Form.Group as={Col} className="mb-3">
                 <Form.Label>
@@ -288,7 +327,90 @@ function TransactionModal({
             </Row>
           )}
 
-          {isInKindDonation ? (
+          {isInKindEdit ? (
+            <>
+              <Form.Text as="p" className="text-muted mb-3">
+                تفاصيل الصنف ومبلغ التبرع مرتبطة بالصنف المسجّل في الجرد ولا تُعدَّل من هنا. لتعديل
+                الصنف استعمل تبويب «الجرد».
+              </Form.Text>
+              {storedDetails ? (
+                <>
+                  <Row>
+                    <Form.Group as={Col} md="6" className="mb-3">
+                      <Form.Label>اسم الصنف</Form.Label>
+                      <Form.Control
+                        type="text"
+                        name="item_name"
+                        value={formData.item_name || ''}
+                        readOnly
+                      />
+                    </Form.Group>
+                    <Form.Group as={Col} md="6" className="mb-3">
+                      <Form.Label>فئة الصنف</Form.Label>
+                      <Form.Control
+                        type="text"
+                        name="item_category"
+                        value={formData.item_category || ''}
+                        readOnly
+                      />
+                    </Form.Group>
+                  </Row>
+                  <Row>
+                    <Form.Group as={Col} md="4" className="mb-3">
+                      <Form.Label>الكمية</Form.Label>
+                      <Form.Control
+                        type="text"
+                        name="quantity"
+                        value={formData.quantity ?? ''}
+                        readOnly
+                      />
+                    </Form.Group>
+                    <Form.Group as={Col} md="4" className="mb-3">
+                      <Form.Label>قيمة الوحدة (تقديري)</Form.Label>
+                      <Form.Control
+                        type="text"
+                        name="unit_value"
+                        value={formData.unit_value ?? ''}
+                        readOnly
+                      />
+                    </Form.Group>
+                    <Form.Group as={Col} md="4" className="mb-3">
+                      <Form.Label>الحالة</Form.Label>
+                      <Form.Control
+                        type="text"
+                        name="condition_status"
+                        value={
+                          CONDITION_LABELS[formData.condition_status] ||
+                          formData.condition_status ||
+                          ''
+                        }
+                        readOnly
+                      />
+                    </Form.Group>
+                  </Row>
+                </>
+              ) : (
+                <Row>
+                  <Form.Group as={Col} className="mb-3">
+                    <Form.Label>الوصف</Form.Label>
+                    <Form.Control
+                      as="textarea"
+                      rows={2}
+                      name="description"
+                      value={formData.description || ''}
+                      onChange={handleChange}
+                    />
+                  </Form.Group>
+                </Row>
+              )}
+              <Row>
+                <Form.Group as={Col} md="6" className="mb-3">
+                  <Form.Label>المبلغ (دينار)</Form.Label>
+                  <Form.Control type="text" name="amount" value={formData.amount ?? ''} readOnly />
+                </Form.Group>
+              </Row>
+            </>
+          ) : isInKindDonation ? (
             <>
               <Row>
                 <Form.Group as={Col} md="6" className="mb-3">

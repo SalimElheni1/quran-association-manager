@@ -33,7 +33,7 @@ One row per movement of money.
 |---|---|
 | `type` | `INCOME` or `EXPENSE` |
 | `category` | A category name (`categories`, per type). Defaults: income «التبرعات النقدية», «التبرعات العينية», «مداخيل أخرى»; expenses «منح ومرتبات», «كراء وفواتير», «الفعاليات والتكوين والتنقلات», «المسابقات والجوائز», «لوازم مكتبية وصيانة», «نفقات متنوعة». |
-| `payment_method` | `CASH`, `CHECK` (`check_number`) or `TRANSFER` |
+| `payment_method` | `CASH`, `CHECK` (`check_number`) or `TRANSFER`; NULL for in-kind donations |
 | `voucher_number` | Unique among transactions that are not voided, typed by the user (required, except for in-kind donations); can be corrected when editing. Excel imports without one get `R-YYYY-NNNN` (income) / `P-YYYY-NNNN` (expense) from `voucherService.js`. |
 | `receipt_number`, `receipt_type` | Receipt from a receipt book, when one is used |
 | `account_id` | The account the money goes into or out of |
@@ -45,11 +45,15 @@ Rules:
 
 - **Cash limit:** an amount over 500 TND cannot be paid in cash; it must be a cheque or a
   transfer (enforced on add and update).
-- **In-kind donations** (category «التبرعات العينية»): recorded from the inventory tab, the
-  renderer saves an `INCOME` transaction (item details as JSON in `description`) and then an
-  inventory item (`acquisition_source` «تبرع»). These are two separate calls, not one
-  transaction. Recorded from the income page, only the transaction is saved. A clashing voucher
-  number on an in-kind donation is made unique (`INK-…`) instead of rejected.
+- **In-kind donations** (category «التبرعات العينية»): recorded from the inventory tab with
+  `inventory:add-in-kind`, which saves the `INCOME` transaction (item details as JSON in
+  `description`) and the inventory item (`acquisition_source` «تبرع») in one transaction. They
+  are goods, not money paid: no payment method (stored NULL), and neither the cash limit nor
+  `requires_dual_signature` applies. Nothing links the item to the transaction afterwards, so
+  `transactions:update` refuses an edit that changes the amount, type or category of an in-kind
+  donation, or the item details in its description (or makes another transaction in-kind); its
+  date, voucher number and donor stay editable. A clashing voucher number on an in-kind donation
+  is made unique (`INK-…`) instead of rejected.
 - **Void, not delete (migration 061):** deleting a transaction voids it (`voided_at` /
   `voided_by`). It stays in history marked «ملغاة» («عرض الملغاة» on the income and expense
   lists), its amount is taken back out of the account balance, and it no longer counts in totals,

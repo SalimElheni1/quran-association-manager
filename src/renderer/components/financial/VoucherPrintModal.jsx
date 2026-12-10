@@ -36,6 +36,13 @@ function VoucherPrintModal({ show, transaction, onHide }) {
     CHECK: 'شيك',
     TRANSFER: 'تحويل بنكي',
   };
+  // An in-kind donation is goods: it has no payment method.
+  const paymentMethodLabel =
+    transaction.category === 'التبرعات العينية'
+      ? 'تبرع عيني'
+      : paymentMethodLabels[transaction.payment_method?.toUpperCase()] ||
+        transaction.payment_method ||
+        'غير محدد';
 
   return (
     <Modal show={show} onHide={onHide} size="lg" centered>
@@ -65,11 +72,7 @@ function VoucherPrintModal({ show, transaction, onHide }) {
               </tr>
               <tr>
                 <th>طريقة الدفع:</th>
-                <td>
-                  {paymentMethodLabels[transaction.payment_method?.toUpperCase()] ||
-                    transaction.payment_method ||
-                    'غير محدد'}
-                </td>
+                <td>{paymentMethodLabel}</td>
               </tr>
               {transaction.check_number && (
                 <tr>
