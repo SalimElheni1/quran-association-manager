@@ -275,6 +275,22 @@ async function runHandler(channel, handler, event, args) {
   }
 }
 
+// The window opens before the start-up maintenance (the fee catch-up, the schedulers) has run.
+// Protected channels wait for it, so no screen reads or changes data half-way through it; the
+// login screen's public channels do not wait.
+let startupMaintenance = Promise.resolve();
+
+/**
+ * Holds every protected channel until `promise` settles (fulfilled or rejected).
+ * @param {Promise} promise
+ */
+function holdProtectedChannelsUntil(promise) {
+  startupMaintenance = Promise.resolve(promise).then(
+    () => {},
+    () => {},
+  );
+}
+
 /**
  * Wraps a handle registration with authentication + authorization + sender + argument checks.
  */
@@ -287,6 +303,9 @@ function wrapHandle(channel, handler, policy) {
       if (!argsAreValid(channel, args)) throw new Error(ERRORS.INVALID_INPUT);
       return runHandler(channel, handler, event, args);
     }
+
+    // Before the session checks, so they see the session as it is when the handler runs.
+    await startupMaintenance;
 
     const session = senderSession(event);
     if (!session) throw new Error(ERRORS.AUTH_REQUIRED);
@@ -362,6 +381,7 @@ module.exports = {
   CHANNEL_ROLES,
   ROLES,
   installIpcGuard,
+  holdProtectedChannelsUntil,
   getPolicy,
   isAllowedSender,
   wrapHandle,

@@ -5,6 +5,7 @@ const {
   CHANNEL_ROLES,
   ROLES,
   installIpcGuard,
+  holdProtectedChannelsUntil,
   getPolicy,
   isAllowedSender,
 } = require('../src/main/ipcSecurity');
@@ -242,6 +243,60 @@ describe('ipcSecurity', () => {
 
       expect(result).toEqual([1, 2, 3]);
       expect(handler).toHaveBeenCalledWith(event, { status: 'active' });
+    });
+  });
+
+  // index.js opens the window before the fee catch-up and the schedulers start; protected
+  // channels wait for them so no screen reads charges while they are being added.
+  describe('start-up maintenance', () => {
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const loggedIn = () =>
+      sessionManager.createSession(
+        { id: 1 },
+        { id: 10, username: 'admin', roles: ['Superadmin'] },
+        null,
+      );
+
+    afterEach(() => holdProtectedChannelsUntil(Promise.resolve()));
+
+    it('holds protected channels until it has finished', async () => {
+      const ipcMain = makeGuard();
+      const handler = jest.fn().mockResolvedValue('charges');
+      ipcMain.handle('student-fees:getAll', handler);
+      loggedIn();
+      let finish;
+      holdProtectedChannelsUntil(new Promise((resolve) => (finish = resolve)));
+
+      const call = ipcMain.handlers.get('student-fees:getAll')(makeEvent(1));
+      await flush();
+      expect(handler).not.toHaveBeenCalled();
+
+      finish();
+      await expect(call).resolves.toBe('charges');
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the login screen through while it runs', async () => {
+      const ipcMain = makeGuard();
+      const handler = jest.fn().mockResolvedValue({ needsSetup: false });
+      ipcMain.handle('get-initial-credentials', handler);
+      holdProtectedChannelsUntil(new Promise(() => {}));
+
+      await expect(ipcMain.handlers.get('get-initial-credentials')(makeEvent(1))).resolves.toEqual({
+        needsSetup: false,
+      });
+    });
+
+    it('releases protected channels when it fails', async () => {
+      const ipcMain = makeGuard();
+      const handler = jest.fn().mockResolvedValue([]);
+      ipcMain.handle('students:get', handler);
+      loggedIn();
+      const failed = Promise.reject(new Error('catch-up failed'));
+      failed.catch(() => {}); // index.js logs it; here it only must not hold the channels
+      holdProtectedChannelsUntil(failed);
+
+      await expect(ipcMain.handlers.get('students:get')(makeEvent(1))).resolves.toEqual([]);
     });
   });
 

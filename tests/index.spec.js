@@ -12,7 +12,10 @@ jest.mock('electron-store', () => {
   Store.store = store;
   return Store;
 });
-jest.mock('../src/main/ipcSecurity', () => ({ installIpcGuard: jest.fn() }));
+jest.mock('../src/main/ipcSecurity', () => ({
+  installIpcGuard: jest.fn(),
+  holdProtectedChannelsUntil: jest.fn(),
+}));
 jest.mock('../src/main/authMiddleware', () => ({
   requireRoles: jest.fn(() => (handler) => handler),
 }));
@@ -91,6 +94,8 @@ const mockWindow = {
     send: jest.fn(),
     on: jest.fn(),
     setWindowOpenHandler: jest.fn(),
+    // The page's animation frames (index.js waits for the first screen to be drawn).
+    executeJavaScript: jest.fn(() => Promise.resolve()),
   },
 };
 const mockBrowserWindow = jest.fn(() => mockWindow);
@@ -113,7 +118,7 @@ const { ipcMain, dialog } = require('electron');
 const Store = require('electron-store');
 const db = require('../src/db/db');
 const logger = require('../src/main/logger');
-const { installIpcGuard } = require('../src/main/ipcSecurity');
+const { installIpcGuard, holdProtectedChannelsUntil } = require('../src/main/ipcSecurity');
 const { recomputeAccountBalances } = require('../src/main/handlers/financialHandlers');
 const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
 const backupManager = require('../src/main/backupManager');
@@ -139,6 +144,17 @@ describe('Main Process (index.js)', () => {
   });
 
   const handler = (channel) => ipcMain.handle.mock.calls.find(([name]) => name === channel)?.[1];
+  // Lets every pending promise callback run.
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  // The window appears on screen and draws its first frame (the start-up maintenance starts).
+  const emitShow = () =>
+    mockWindow.once.mock.calls
+      .filter(([event]) => event === 'show')
+      .forEach(([, listener]) => listener());
+  const showWindow = async () => {
+    emitShow();
+    await flush();
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -151,6 +167,8 @@ describe('Main Process (index.js)', () => {
     Store.store.has.mockReturnValue(false);
     recomputeAccountBalances.mockResolvedValue({ accounts: [] });
     internalGetSettingsHandler.mockResolvedValue({ settings: null });
+    feeChargeScheduler.onAppStartup.mockReset();
+    mockWindow.webContents.executeJavaScript.mockReset().mockResolvedValue(undefined);
   });
 
   describe('when the module loads', () => {
@@ -281,19 +299,87 @@ describe('Main Process (index.js)', () => {
       internalGetSettingsHandler.mockResolvedValue({ settings });
 
       await initializeApp();
+      await showWindow();
 
       expect(backupManager.startScheduler).toHaveBeenCalledWith(settings);
       expect(feeChargeScheduler.startScheduler).toHaveBeenCalledWith(settings);
       expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledWith(settings);
     });
 
+    it('opens the window first and bills missed charges once it has drawn its first screen', async () => {
+      const settings = { auto_charge_generation_enabled: true };
+      internalGetSettingsHandler.mockResolvedValue({ settings });
+      let finishCatchUp;
+      feeChargeScheduler.onAppStartup.mockReturnValueOnce(
+        new Promise((resolve) => (finishCatchUp = resolve)),
+      );
+      let drawFirstFrame;
+      mockWindow.webContents.executeJavaScript.mockReturnValueOnce(
+        new Promise((resolve) => (drawFirstFrame = resolve)),
+      );
+
+      const starting = initializeApp();
+      await flush();
+
+      // The window and the IPC handlers are there before any start-up maintenance.
+      expect(mockBrowserWindow).toHaveBeenCalled();
+      expect(handler('get-is-packaged')).toBeDefined();
+      expect(feeChargeScheduler.onAppStartup).not.toHaveBeenCalled();
+      await starting;
+
+      // On screen, first frame not drawn yet: still nothing.
+      await showWindow();
+      expect(mockWindow.webContents.executeJavaScript).toHaveBeenCalledWith(
+        expect.stringContaining('requestAnimationFrame'),
+      );
+      expect(internalGetSettingsHandler).not.toHaveBeenCalled();
+
+      drawFirstFrame();
+      await flush();
+      expect(feeChargeScheduler.startScheduler).toHaveBeenCalledWith(settings);
+      expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledWith(settings);
+
+      // Protected channels wait for the catch-up to finish.
+      expect(holdProtectedChannelsUntil).toHaveBeenCalledTimes(1);
+      let released = false;
+      holdProtectedChannelsUntil.mock.calls[0][0].then(() => (released = true));
+      await flush();
+      expect(released).toBe(false);
+      finishCatchUp();
+      await flush();
+      expect(released).toBe(true);
+    });
+
+    it('starts them 2 s after the window is shown if it draws nothing (minimised)', async () => {
+      const settings = { auto_charge_generation_enabled: true };
+      internalGetSettingsHandler.mockResolvedValue({ settings });
+      mockWindow.webContents.executeJavaScript.mockReturnValueOnce(new Promise(() => {}));
+      jest.useFakeTimers();
+      try {
+        await initializeApp();
+        emitShow();
+
+        await jest.advanceTimersByTimeAsync(1999);
+        expect(feeChargeScheduler.onAppStartup).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(1);
+        expect(feeChargeScheduler.onAppStartup).toHaveBeenCalledWith(settings);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('still opens the window when the schedulers fail to start', async () => {
       internalGetSettingsHandler.mockRejectedValue(new Error('settings unreadable'));
 
       await initializeApp();
+      await showWindow();
 
       expect(backupManager.startScheduler).not.toHaveBeenCalled();
       expect(mockBrowserWindow).toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(
+        'Failed to start automated schedulers:',
+        expect.objectContaining({ message: 'settings unreadable' }),
+      );
       expect(mockApp.quit).not.toHaveBeenCalled();
     });
 

@@ -90,7 +90,7 @@ const db = require('../db/db');
 const { refreshSettings } = require('./settingsManager');
 const { requireRoles } = require('./authMiddleware');
 const sessionManager = require('./sessionManager');
-const { installIpcGuard } = require('./ipcSecurity');
+const { installIpcGuard, holdProtectedChannelsUntil } = require('./ipcSecurity');
 const { IMAGE_EXTENSIONS, isSafeRelativePath, findImageFile } = require('./imagePaths');
 const {
   registerFinancialHandlers,
@@ -200,6 +200,56 @@ const createWindow = () => {
   return mainWindow;
 };
 
+// Settles in the page once its first frame has been drawn: the second animation frame only runs
+// after the first one was.
+const AFTER_FIRST_FRAME =
+  'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))';
+
+/**
+ * Resolves once the window is on screen and has drawn its first frame, or 2 s after it was
+ * shown: a page that cannot be seen (window minimised at once) gets no animation frames. A fixed
+ * delay would be too short on a slow PC and wasted on a fast one.
+ * @param {BrowserWindow} window
+ * @returns {Promise<void>}
+ */
+const firstScreenDrawn = (window) =>
+  new Promise((resolve) => window.once('show', resolve)).then(() => {
+    let timer;
+    const drawn = window.webContents.executeJavaScript(AFTER_FIRST_FRAME).catch(() => {});
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(resolve, 2000);
+    });
+    return Promise.race([drawn, timeout]).finally(() => clearTimeout(timer));
+  });
+
+/**
+ * Starts the backup and fee charge schedulers with the saved settings and bills the charges
+ * missed while the app was closed. Never rejects: a failure here must not stop the app.
+ */
+const runStartupMaintenance = async () => {
+  try {
+    log('Loading settings and starting automated schedulers...');
+    const { internalGetSettingsHandler } = require('./handlers/settingsHandlers');
+    const { settings } = await internalGetSettingsHandler();
+
+    if (settings) {
+      // Start backup scheduler
+      backupManager.startScheduler(settings);
+
+      // Start fee charge scheduler
+      startFeeChargeScheduler(settings);
+      // Run startup check for missing charges (handles offline app scenario)
+      await onFeeChargeStartup(settings);
+      log('Automated schedulers started successfully.');
+    } else {
+      log('No settings found, schedulers will start when settings are configured.');
+    }
+  } catch (error) {
+    logError('Failed to start automated schedulers:', error);
+    // Don't fail app startup for scheduler issues
+  }
+};
+
 /**
  * Main application initialization logic.
  * This function is exported for testing purposes.
@@ -269,36 +319,15 @@ const initializeApp = async () => {
     }
     // =============================================================================
 
-    // =============================================================================
-    // START AUTOMATED SCHEDULERS
-    // =============================================================================
-    // Start backup and fee charge schedulers with current settings
-    try {
-      log('Loading settings and starting automated schedulers...');
-      const { internalGetSettingsHandler } = require('./handlers/settingsHandlers');
-      const { settings } = await internalGetSettingsHandler();
-
-      if (settings) {
-        // Start backup scheduler
-        backupManager.startScheduler(settings);
-
-        // Start fee charge scheduler
-        startFeeChargeScheduler(settings);
-        // Run startup check for missing charges (handles offline app scenario)
-        await onFeeChargeStartup(settings);
-        log('Automated schedulers started successfully.');
-      } else {
-        log('No settings found, schedulers will start when settings are configured.');
-      }
-    } catch (error) {
-      logError('Failed to start automated schedulers:', error);
-      // Don't fail app startup for scheduler issues
-    }
-    // =============================================================================
-
     Menu.setApplicationMenu(null);
 
     const mainWindow = createWindow();
+
+    // The schedulers and the fee catch-up start once the window has drawn its first screen: the
+    // catch-up keeps the main process busy (it bills every student), and the window is not
+    // drawn while it is. Until it has finished, protected IPC channels wait for it, so no screen
+    // reads charges half-way through; the login screen does not wait.
+    holdProtectedChannelsUntil(firstScreenDrawn(mainWindow).then(runStartupMaintenance));
 
     // Register a custom protocol to safely serve images from the app's data directory.
     // This prevents exposing the entire filesystem to the renderer process.
