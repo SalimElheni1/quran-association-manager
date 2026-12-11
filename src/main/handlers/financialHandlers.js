@@ -967,4 +967,5 @@ module.exports = {
   handleExportFinancialReportPDF,
   handleExportFinancialReportExcel,
   recomputeAccountBalances,
+  validate500TndRule,
 };

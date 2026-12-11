@@ -82,6 +82,11 @@ const studentPaymentValidationSchema = Joi.object({
     otherwise: Joi.string().allow(null, ''),
   }),
   receipt_number: Joi.string().allow(null, ''),
+  account_id: Joi.number().integer().positive().allow(null).messages({
+    'number.base': 'الحساب المالي غير صالح',
+  }),
+  // 'YYYY-MM-DD'; the day itself (real, not after today) is checked where it is recorded.
+  payment_date: Joi.string().allow(null, ''),
 }).unknown(true);
 
 const classValidationSchema = Joi.object({
