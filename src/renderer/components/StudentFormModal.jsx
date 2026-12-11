@@ -264,7 +264,7 @@ function StudentFormModal({ show, handleClose, onSave, student }) {
                 )}
               </Form.Group>
             </Row>
-            {(ageCategory === 'teen' || ageCategory === 'adult') && (
+            {ageCategory === 'adult' && (
               <Row>
                 <Form.Group as={Col} md="6" className="mb-3" controlId="formStudentNationalId">
                   <Form.Label>رقم الهوية الوطنية (CIN)</Form.Label>
