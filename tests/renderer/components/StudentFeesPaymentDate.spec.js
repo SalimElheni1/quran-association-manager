@@ -8,9 +8,11 @@ jest.mock('react-bootstrap', () => jest.requireActual('react-bootstrap'));
 jest.mock('@renderer/hooks/usePermissions', () => ({
   usePermissions: () => ({ hasPermission: () => true }),
 }));
-jest.mock('@renderer/hooks/useAcademicYear', () => ({
-  useAcademicYear: () => ({ startMonth: 9, academicYear: '2026-2027', loaded: true }),
-}));
+jest.mock('@renderer/hooks/useAcademicYear', () => {
+  const year = { startMonth: 9, academicYear: '2026-2027', loaded: true };
+  const reload = async () => year;
+  return { useAcademicYear: () => ({ ...year, reload }) };
+});
 
 const student = {
   id: 7,

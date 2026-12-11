@@ -75,11 +75,10 @@ async function addInKindDonation(page, donation) {
 function formatCurrencyTN(page, value) {
   return page.evaluate(
     (v) =>
-      new Intl.NumberFormat('ar-TN', {
-        style: 'currency',
-        currency: 'TND',
+      `${new Intl.NumberFormat('ar-TN', {
         minimumFractionDigits: 3,
-      }).format(v),
+        maximumFractionDigits: 3,
+      }).format(v)} د.ت`,
     value,
   );
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Table, Button, Spinner, Badge } from 'react-bootstrap';
 import TablePagination from '@renderer/components/common/TablePagination';
+import { formatTND } from '@renderer/utils/money';
 import EditIcon from '@renderer/components/icons/EditIcon';
 import TrashIcon from '@renderer/components/icons/TrashIcon';
 import PrintIcon from '@renderer/components/icons/PrintIcon';
@@ -16,14 +17,6 @@ function TransactionTable({
   onPageChange,
   onPageSizeChange,
 }) {
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('ar-TN', {
-      style: 'currency',
-      currency: 'TND',
-      minimumFractionDigits: 3,
-    }).format(amount);
-  };
-
   const formatDate = (date) => {
     return new Date(date).toLocaleDateString('ar-TN');
   };
@@ -74,8 +67,30 @@ function TransactionTable({
     );
   }
 
+  // Show pagination only if pagination data is provided and there are more than 0 total items
+  // (also under an empty page, so the user can always move back to rows that exist).
+  const pager = pagination && pagination.total > 0 && (
+    <TablePagination
+      currentPage={pagination.page}
+      totalPages={pagination.totalPages}
+      totalItems={pagination.total}
+      pageSize={pagination.limit}
+      onPageChange={onPageChange}
+      onPageSizeChange={(newPageSize, newPage) => {
+        if (onPageSizeChange) {
+          onPageSizeChange(newPageSize, newPage);
+        }
+      }}
+    />
+  );
+
   if (transactions.length === 0) {
-    return <div className="text-center p-4 text-muted">لا توجد عمليات مالية</div>;
+    return (
+      <>
+        <div className="text-center p-4 text-muted">لا توجد عمليات مالية</div>
+        {pager}
+      </>
+    );
   }
 
   const isIncomeTable = transactions.length > 0 && transactions[0].type === 'INCOME';
@@ -110,7 +125,7 @@ function TransactionTable({
             </td>
             {!compact && <td>{getTranslatedIncomeType(transaction)}</td>}
             <td className={transaction.type === 'INCOME' ? 'text-success' : 'text-danger'}>
-              {formatCurrency(transaction.amount)}
+              {formatTND(transaction.amount)} د.ت
             </td>
             {!compact && <td>{getPaymentMethodBadge(transaction.payment_method)}</td>}
             {!compact && (
@@ -162,21 +177,7 @@ function TransactionTable({
     <>
       {tableComponent}
 
-      {/* Show pagination only if pagination data is provided and there are more than 0 total items */}
-      {pagination && pagination.total > 0 && (
-        <TablePagination
-          currentPage={pagination.page}
-          totalPages={pagination.totalPages}
-          totalItems={pagination.total}
-          pageSize={pagination.limit}
-          onPageChange={onPageChange}
-          onPageSizeChange={(newPageSize, newPage) => {
-            if (onPageSizeChange) {
-              onPageSizeChange(newPageSize, newPage);
-            }
-          }}
-        />
-      )}
+      {pager}
     </>
   );
 }

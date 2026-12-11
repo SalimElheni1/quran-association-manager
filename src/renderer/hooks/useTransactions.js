@@ -6,17 +6,20 @@ import { error as logError } from '@renderer/utils/logger';
  * @param {Object} filters - Filter criteria for transactions
  * @param {number} filters.page - Page number (optional, enables pagination)
  * @param {number} filters.limit - Items per page (optional, enables pagination)
- * @returns {Object} - transactions, loading, refresh function, pagination data
+ * @returns {Object} - transactions, loading, error (true when the list could not be loaded),
+ *   refresh function, pagination data
  */
 export function useTransactions(filters = {}) {
   const [transactions, setTransactions] = useState([]);
   const [pagination, setPagination] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   const fetchTransactions = useCallback(async () => {
     setLoading(true);
     try {
       const data = await window.electronAPI.getTransactions(filters);
+      setError(false);
 
       // Check if pagination is enabled
       if (data && typeof data === 'object' && data.transactions) {
@@ -36,6 +39,7 @@ export function useTransactions(filters = {}) {
       logError('Error fetching transactions:', err);
       setTransactions([]);
       setPagination(null);
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -59,6 +63,7 @@ export function useTransactions(filters = {}) {
     transactions,
     pagination,
     loading,
+    error,
     refresh: fetchTransactions,
   };
 }

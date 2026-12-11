@@ -23,7 +23,14 @@ export function useAcademicYear() {
           academicYear: result.academicYear,
           loaded: true,
         };
-        setInfo(next);
+        // Unchanged values keep the same state, so periodic re-checks do not re-render.
+        setInfo((current) =>
+          current.loaded &&
+          current.startMonth === next.startMonth &&
+          current.academicYear === next.academicYear
+            ? current
+            : next,
+        );
         return next;
       }
     } catch (err) {

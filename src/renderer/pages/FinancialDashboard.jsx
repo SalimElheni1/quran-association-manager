@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Row, Col, Spinner, Button } from 'react-bootstrap';
+import { Row, Col, Spinner, Button, Alert } from 'react-bootstrap';
 import SummaryCard from '@renderer/components/financial/SummaryCard';
 import CategoryChart from '@renderer/components/financial/CategoryChart';
 import PeriodSelector, { getPresetPeriod } from '@renderer/components/financial/PeriodSelector';
@@ -19,7 +19,7 @@ function FinancialDashboard() {
   const [period, setPeriod] = useState(() => getPresetPeriod('month'));
   const [showExportModal, setShowExportModal] = useState(false);
 
-  const { summary, loading, refresh } = useFinancialSummary(period);
+  const { summary, loading, error, refresh } = useFinancialSummary(period);
   const { startMonth: academicYearStartMonth } = useAcademicYear();
 
   const latest = useRef({ preset, period, refresh, academicYearStartMonth });
@@ -105,6 +105,13 @@ function FinancialDashboard() {
         <div className="text-center py-5">
           <Spinner animation="border" variant="primary" />
         </div>
+      ) : error ? (
+        <Alert variant="danger" className="d-flex justify-content-between align-items-center">
+          <span>تعذر تحميل الملخص المالي. حاول مرة أخرى.</span>
+          <Button variant="outline-danger" size="sm" onClick={() => refresh()}>
+            إعادة المحاولة
+          </Button>
+        </Alert>
       ) : (
         <>
           <Row>

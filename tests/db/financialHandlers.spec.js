@@ -459,6 +459,60 @@ describe('financial summary', () => {
     expect(summary.incomeByCategory).toEqual([{ category: 'تبرع', total: 150, count: 2 }]);
     expect(summary.expensesByCategory).toEqual([{ category: 'كراء', total: 40, count: 1 }]);
   });
+
+  test('a cash donation saved with an empty receipt type is counted as «تبرع»', async () => {
+    const typed = await ctx.invoke('transactions:add', income({ voucher_number: 'V-1' }));
+    const untyped = await ctx.invoke(
+      'transactions:add',
+      income({ voucher_number: 'V-2', amount: 30 }),
+    );
+    ctx.run("UPDATE transactions SET receipt_type = 'تبرع' WHERE id = ?", [typed.id]);
+    ctx.run("UPDATE transactions SET receipt_type = '' WHERE id = ?", [untyped.id]);
+
+    const summary = await ctx.invoke('financial:get-summary', OCTOBER);
+
+    expect(summary.incomeByCategory).toEqual([{ category: 'تبرع', total: 130, count: 2 }]);
+  });
+
+  test('a summary that cannot be read fails instead of showing zeros', async () => {
+    ctx.expectErrorLogs();
+    await ctx.invoke('transactions:add', income());
+    ctx.run('ALTER TABLE student_payments RENAME TO student_payments_unreadable');
+
+    expect(await ctx.rejectionMessage(ctx.invoke('financial:get-summary', OCTOBER))).toContain(
+      'تعذر تحميل الملخص المالي',
+    );
+  });
+});
+
+describe('transactions: list', () => {
+  const novemberTenth = { voucher_number: 'V-2', transaction_date: '2026-11-10' };
+
+  test('a date filter with only a start date keeps what comes from that day on', async () => {
+    await ctx.invoke('transactions:add', income({ voucher_number: 'V-1' }));
+    const later = await ctx.invoke('transactions:add', income(novemberTenth));
+
+    expect(await listedIds({ startDate: '2026-11-01' })).toEqual([later.id]);
+  });
+
+  test('a date filter with only an end date keeps what came until that day', async () => {
+    const earlier = await ctx.invoke('transactions:add', income({ voucher_number: 'V-1' }));
+    await ctx.invoke('transactions:add', income(novemberTenth));
+
+    expect(await listedIds({ endDate: '2026-10-31' })).toEqual([earlier.id]);
+  });
+
+  test('a list that cannot be read fails instead of looking empty', async () => {
+    ctx.expectErrorLogs();
+    await ctx.invoke('transactions:add', income());
+    ctx.run('ALTER TABLE accounts RENAME TO accounts_unreadable');
+
+    expect(
+      await ctx.rejectionMessage(
+        ctx.invoke('transactions:get', { type: 'INCOME', page: 1, limit: 25 }),
+      ),
+    ).toContain('تعذر تحميل العمليات المالية');
+  });
 });
 
 describe('fee payments in the ledger', () => {
