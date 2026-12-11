@@ -1080,7 +1080,13 @@ function generateImportPassword() {
   return Array.from(crypto.randomBytes(10), (byte) => alphabet[byte % alphabet.length]).join('');
 }
 
-async function importExcelData(filePath, selectedSheets) {
+/**
+ * Imports the selected sheets of an Excel file, row by row.
+ * @param {string} filePath
+ * @param {string[]} selectedSheets
+ * @param {{userId?: number|null}} [context] - who imports: passed to each row processor
+ */
+async function importExcelData(filePath, selectedSheets, context = {}) {
   log(`Starting import with path: ${filePath} and sheets: ${JSON.stringify(selectedSheets)}`);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile(filePath);
@@ -1152,7 +1158,7 @@ async function importExcelData(filePath, selectedSheets) {
       if (!row.hasValues) continue;
       processedRows++;
       try {
-        const result = await processor(row, headerRow);
+        const result = await processor(row, headerRow, context);
         if (result.success) {
           results.successCount++;
           if (result.newUser) results.newUsers.push(result.newUser);
@@ -1971,13 +1977,22 @@ const CLASS_STATUS_MAP = {
   completed: 'completed',
 };
 
-async function processStudentFeesRow(row, headerRow) {
+/**
+ * A row of the «رسوم الطلاب» sheet: a paper receipt recorded as a fee payment on its own day,
+ * by the importing user, with the rules of the payment screen. The optional columns may be
+ * missing.
+ * @param {object} row - ExcelJS row
+ * @param {object} headerRow - ExcelJS header row
+ * @param {{userId?: number|null}} [context] - who imports
+ * @returns {Promise<{success: boolean, message?: string}>}
+ */
+async function processStudentFeesRow(row, headerRow, { userId = null } = {}) {
+  const { cellValue, importDay, importAmount } = require('./utils/importValues');
   try {
     // Helper function to get and trim cell values, preserving leading zeros for receipt numbers
     const getTrimmedCellValue = (headerText, preserveLeadingZeros = false) => {
-      const cell = row.getCell(getColumnIndex(headerRow, headerText));
-      if (!cell || !cell.value) return null;
-      const value = cell.value;
+      const value = cellValue(getCellValueByHeader(headerRow, row, headerText));
+      if (value === null || value === undefined || value === '') return null;
       if (preserveLeadingZeros && typeof value === 'number') {
         return String(value).padStart(3, '0');
       }
@@ -2002,10 +2017,13 @@ async function processStudentFeesRow(row, headerRow) {
       SPECIAL: 'SPECIAL',
     };
 
+    // A date cell or an amount cell is read as typed (05/10/2026, 12,500), not as text.
+    const rawAmount = cellValue(getCellValueByHeader(headerRow, row, 'المبلغ'));
+    const rawPaymentDate = cellValue(getCellValueByHeader(headerRow, row, 'تاريخ الدفع'));
     const data = {
       student_matricule: getTrimmedCellValue('رقم التعريفي'),
-      amount: getTrimmedCellValue('المبلغ'),
-      payment_date: getTrimmedCellValue('تاريخ الدفع'),
+      amount: importAmount(rawAmount),
+      payment_date: importDay(rawPaymentDate),
       payment_method: getTrimmedCellValue('طريقة الدفع'),
       payment_type: getTrimmedCellValue('نوع الدفعة'),
       class_matricule: getTrimmedCellValue('رقم تعريفي الفصل'),
@@ -2019,14 +2037,20 @@ async function processStudentFeesRow(row, headerRow) {
     if (!data.student_matricule) {
       return { success: false, message: 'رقم التعريفي للطالب مطلوب.' };
     }
-    if (!data.amount || isNaN(parseFloat(data.amount)) || parseFloat(data.amount) <= 0) {
+    if (data.amount === null || data.amount <= 0) {
       return {
         success: false,
-        message: `المبلغ غير صالح: "${data.amount}". يجب أن يكون رقماً موجباً.`,
+        message: `المبلغ غير صالح: "${rawAmount ?? ''}". يجب أن يكون رقماً موجباً.`,
       };
     }
-    if (!data.payment_date) {
+    if (rawPaymentDate === null || rawPaymentDate === undefined || rawPaymentDate === '') {
       return { success: false, message: 'تاريخ الدفع مطلوب.' };
+    }
+    if (!data.payment_date) {
+      return {
+        success: false,
+        message: `تاريخ الدفع «${rawPaymentDate}» غير صالح: اكتبه سنة-شهر-يوم (2026-10-05) أو يوم/شهر/سنة (05/10/2026).`,
+      };
     }
     if (!data.payment_method) {
       return { success: false, message: 'طريقة الدفع مطلوبة.' };
@@ -2071,7 +2095,7 @@ async function processStudentFeesRow(row, headerRow) {
     }
 
     if (!data.receipt_number) {
-      const year = new Date(data.payment_date).getFullYear();
+      const year = data.payment_date.slice(0, 4);
       const lastPayment = await getQuery(
         'SELECT receipt_number FROM student_payments WHERE receipt_number LIKE ? ORDER BY id DESC LIMIT 1',
         [`RCP-${year}-%`],
@@ -2095,7 +2119,8 @@ async function processStudentFeesRow(row, headerRow) {
     // Record the payment using the existing handler
     const paymentDetails = {
       student_id: student.id,
-      amount: parseFloat(data.amount),
+      amount: data.amount,
+      payment_date: data.payment_date,
       payment_method: mappedPaymentMethod,
       payment_type: mappedPaymentType,
       // Without a year, the payment goes to the current (configured) academic year.
@@ -2106,11 +2131,14 @@ async function processStudentFeesRow(row, headerRow) {
       class_id: classId, // This will be stored in the class_id column
     };
 
-    // Use the existing recordStudentPayment function
-    await require('./handlers/studentFeeHandlers').recordStudentPayment(
-      { sender: { userId: 1 } }, // Mock event with userId
-      paymentDetails,
-    );
+    try {
+      await require('./handlers/studentFeeHandlers').recordStudentPayment(null, paymentDetails, {
+        userId,
+      });
+    } catch (error) {
+      // The payment screen's refusal (cash limit, date, academic year...) is this row's reason.
+      return { success: false, message: error.message };
+    }
 
     return { success: true };
   } catch (error) {

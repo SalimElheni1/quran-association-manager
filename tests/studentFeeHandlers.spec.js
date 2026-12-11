@@ -701,7 +701,7 @@ describe('Student Fee Handlers', () => {
         expect.arrayContaining([2]), // account_id = 2
       );
       expect(db.runQuery).toHaveBeenCalledWith(
-        'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ?',
+        'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ? AND is_active = 1',
         [200, 2],
       );
     });
@@ -875,7 +875,7 @@ describe('Student Fee Handlers', () => {
       await recordStudentPayment(event, paymentDetails);
 
       expect(db.runQuery).toHaveBeenCalledWith(
-        'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ?',
+        'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ? AND is_active = 1',
         [paymentDetails.amount, 1],
       );
     });

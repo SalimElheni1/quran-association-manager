@@ -12,7 +12,11 @@ const { log, error: logError, warn: logWarn } = require('../logger');
 const { invalidDataError } = require('../utils/handlerData');
 const { studentPaymentValidationSchema } = require('../validationSchemas');
 const { toLocalISODate, toLocalISODateTime } = require('../utils/dates');
-const { INVALID_ACADEMIC_YEAR_MESSAGE, isValidAcademicYear } = require('../utils/academicYear');
+const {
+  INVALID_ACADEMIC_YEAR_MESSAGE,
+  isValidAcademicYear,
+  canonicalAcademicYear,
+} = require('../utils/academicYear');
 const { toMillimes, fromMillimes } = require('../utils');
 // Circular dependency broken: require('./settingsHandlers') moved to where it is needed
 
@@ -1439,14 +1443,70 @@ async function setStudentFeeGroup(studentId, ageGroupId) {
 }
 
 const INVALID_PAYMENT_AMOUNT_MESSAGE = 'المبلغ يجب أن يكون مليماً واحداً (0.001 د.ت) على الأقل.';
+const INVALID_PAYMENT_DATE_MESSAGE =
+  'تاريخ الدفع غير صالح: اكتبه سنة-شهر-يوم (2026-09-15)، ولا يمكن أن يكون بعد اليوم.';
+const INVALID_PAYMENT_ACCOUNT_MESSAGE = 'الحساب المالي المختار غير موجود أو غير نشط.';
+// «الخزينة», the account a payment goes to when none is chosen.
+const CASH_ACCOUNT_ID = 1;
 
 /**
- * Records a payment for a student.
- * @param {object} event The IPC event object.
- * @param {object} paymentDetails The details of the payment.
+ * The day a payment was received, 'YYYY-MM-DD': the given one (a real day, not after today),
+ * or today when none is given. A receipt written earlier is recorded on its own day.
+ * @param {string|null|undefined} paymentDate
+ * @returns {string}
+ */
+function resolvePaymentDay(paymentDate) {
+  const today = toLocalISODate();
+  if (paymentDate === null || paymentDate === undefined || paymentDate === '') return today;
+  const match =
+    typeof paymentDate === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(paymentDate) : null;
+  const isCalendarDay =
+    !!match &&
+    new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])).toISOString().slice(0, 10) ===
+      paymentDate;
+  if (!isCalendarDay || paymentDate > today) throw new Error(INVALID_PAYMENT_DATE_MESSAGE);
+  return paymentDate;
+}
+
+/**
+ * The academic year a payment settles: "YYYY-YYYY" (also typed "YYYY/YYYY"), or the current
+ * one when none is given. Anything else is refused: a year no charge has would turn the whole
+ * payment into credit, hidden from every year's history.
+ * @param {string|null|undefined} academicYear
+ * @returns {Promise<string>}
+ */
+async function resolvePaymentAcademicYear(academicYear) {
+  if (academicYear === null || academicYear === undefined || academicYear === '') {
+    return getConfiguredAcademicYear();
+  }
+  const year = canonicalAcademicYear(academicYear);
+  if (!year) throw new Error(INVALID_ACADEMIC_YEAR_MESSAGE);
+  return year;
+}
+
+// The order a payment settles a year's charges in: the annual charge, then the months in
+// calendar order from the academic year's start month (billing_month 'YYYY-YYYY-MM' does not
+// sort that way as text), then any other charge. Ties keep the query's order.
+function billingOrder(charges, startMonth) {
+  const rank = (charge) => {
+    if (charge.fee_type === 'ANNUAL') return 0;
+    const month = charge.fee_type === 'MONTHLY' && /-(\d{2})$/.exec(charge.billing_month || '');
+    return month ? 1 + ((Number(month[1]) - startMonth + 12) % 12) : 13;
+  };
+  return [...charges].sort(
+    (a, b) => String(a.academic_year).localeCompare(String(b.academic_year)) || rank(a) - rank(b),
+  );
+}
+
+/**
+ * Records a payment for a student, with the rules of any other income: the 500 TND cash limit
+ * (and a second signature above 500 TND), an active account, and the day it was received.
+ * @param {object} event The IPC event object (null when the Excel import records it).
+ * @param {object} paymentDetails The details of the payment, already validated.
+ * @param {{userId?: number|null}} [options] who records it, when there is no IPC event.
  * @returns {Promise<object>} The newly created student payment record.
  */
-async function recordStudentPayment(event, paymentDetails) {
+async function recordStudentPayment(event, paymentDetails, { userId } = {}) {
   const {
     student_id,
     amount,
@@ -1460,6 +1520,7 @@ async function recordStudentPayment(event, paymentDetails) {
     sponsor_name,
     sponsor_phone,
     account_id,
+    payment_date,
   } = paymentDetails;
 
   log(
@@ -1470,6 +1531,11 @@ async function recordStudentPayment(event, paymentDetails) {
   const amountMillimes = toMillimes(amount);
   if (amountMillimes <= 0) throw new Error(INVALID_PAYMENT_AMOUNT_MESSAGE);
   const paymentAmount = fromMillimes(amountMillimes);
+  // Tunisian law 2011-88 art. 37, as for any other income (financialHandlers).
+  require('./financialHandlers').validate500TndRule(paymentAmount, payment_method);
+  const paymentDay = resolvePaymentDay(payment_date);
+  const normalizedAcademicYear = await resolvePaymentAcademicYear(academic_year);
+  const createdByUserId = userId ?? getUserIdForEvent(event);
 
   try {
     log(`[PAYMENT_DB] Starting transaction...`);
@@ -1478,9 +1544,6 @@ async function recordStudentPayment(event, paymentDetails) {
 
       const payer = await db.getQuery('SELECT deleted_at FROM students WHERE id = ?', [student_id]);
       if (payer && payer.deleted_at) throw new Error('DELETED_STUDENT');
-
-      const normalizedAcademicYear =
-        normalizeAcademicYear(academic_year) || (await getConfiguredAcademicYear());
 
       // Validate receipt number uniqueness across all income tables
       if (receipt_number) {
@@ -1538,8 +1601,8 @@ async function recordStudentPayment(event, paymentDetails) {
           class_id,
           sponsor_name,
           sponsor_phone,
-          // Local time, like the linked transaction's date; CURRENT_TIMESTAMP would be UTC.
-          toLocalISODateTime(),
+          // The day received, at the local time it is recorded (CURRENT_TIMESTAMP would be UTC).
+          `${paymentDay} ${toLocalISODateTime().slice(11)}`,
         ],
       );
 
@@ -1582,15 +1645,17 @@ async function recordStudentPayment(event, paymentDetails) {
     `,
         [student_id, normalizedAcademicYear],
       );
+      const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
+      const chargesInBillingOrder = billingOrder(outstandingCharges, startMonth);
 
       // class_id-aware allocation: when a class is specified, satisfy that
       // class's charges first (oldest first), then fall back to remaining charges.
       const outstandingChargesSorted = class_id
         ? [
-            ...outstandingCharges.filter((c) => Number(c.related_class_id) === Number(class_id)),
-            ...outstandingCharges.filter((c) => Number(c.related_class_id) !== Number(class_id)),
+            ...chargesInBillingOrder.filter((c) => Number(c.related_class_id) === Number(class_id)),
+            ...chargesInBillingOrder.filter((c) => Number(c.related_class_id) !== Number(class_id)),
           ]
-        : outstandingCharges;
+        : chargesInBillingOrder;
 
       log(
         `[PAYMENT_CHARGES] Found ${outstandingCharges.length} outstanding charges to apply payment to`,
@@ -1716,8 +1781,8 @@ async function recordStudentPayment(event, paymentDetails) {
       `,
           [
             student_id,
-            toLocalISODate(), // charge_date
-            toLocalISODate(), // due_date (immediate)
+            paymentDay, // charge_date
+            paymentDay, // due_date (immediate)
             `رصيد زائد من دفعة سابقة (${creditAmount.toFixed(3)} د.ت)`,
             0, // amount (credit has no charge amount)
             creditAmount, // amount_paid (the credit amount)
@@ -1743,16 +1808,25 @@ async function recordStudentPayment(event, paymentDetails) {
       const paymentTypeAr = paymentTypeMap[payment_type] || payment_type || 'رسوم';
       const studentName = student ? student.name : 'الطالب';
       const transactionDescription = `دفعة رسوم من الطالب: ${studentName} - ${paymentTypeAr}`;
-      const targetAccountId = account_id ? parseInt(account_id, 10) : 1;
+      const targetAccountId = account_id ? Number(account_id) : CASH_ACCOUNT_ID;
+
+      // Income into an account that does not exist (or is closed) would be in no balance.
+      const { changes: accountsCredited } = await db.runQuery(
+        'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ? AND is_active = 1',
+        [paymentAmount, targetAccountId],
+      );
+      if (accountsCredited !== 1) {
+        throw Object.assign(new Error(INVALID_PAYMENT_ACCOUNT_MESSAGE), { userFacing: true });
+      }
 
       const transactionResult = await db.runQuery(
         `
-      INSERT INTO transactions (type, category, amount, transaction_date, description, payment_method, check_number, voucher_number, receipt_type, account_id, related_person_name, related_entity_type, related_entity_id, created_by_user_id)
-      VALUES ('INCOME', 'رسوم الطلاب', ?, ?, ?, ?, ?, ?, 'fee_payment', ?, ?, 'Student', ?, ?)
+      INSERT INTO transactions (type, category, amount, transaction_date, description, payment_method, check_number, voucher_number, receipt_type, account_id, related_person_name, related_entity_type, related_entity_id, created_by_user_id, requires_dual_signature)
+      VALUES ('INCOME', 'رسوم الطلاب', ?, ?, ?, ?, ?, ?, 'fee_payment', ?, ?, 'Student', ?, ?, ?)
     `,
         [
           paymentAmount,
-          toLocalISODate(),
+          paymentDay,
           transactionDescription,
           payment_method,
           check_number,
@@ -1760,15 +1834,11 @@ async function recordStudentPayment(event, paymentDetails) {
           targetAccountId,
           studentName,
           student_id,
-          getUserIdForEvent(event) || 1,
+          createdByUserId,
+          // Like any transaction above 500 TND (financialHandlers).
+          paymentAmount > 500 ? 1 : 0,
         ],
       );
-
-      // Update the account balance for this income (keeps accounts.current_balance in sync)
-      await db.runQuery('UPDATE accounts SET current_balance = current_balance + ? WHERE id = ?', [
-        paymentAmount,
-        targetAccountId,
-      ]);
 
       // Link the transaction to the payment
       await db.runQuery('UPDATE student_payments SET transaction_id = ? WHERE id = ?', [
@@ -1791,6 +1861,7 @@ async function recordStudentPayment(event, paymentDetails) {
   } catch (error) {
     process.stderr.write((error && error.stack ? error.stack : String(error)) + '\n');
     logError('Error in recordStudentPayment:', error);
+    if (error.userFacing) throw new Error(error.message);
     if (error.message === 'DUPLICATE_RECEIPT') {
       throw new Error('رقم الوصل الذي أدخلته موجود بالفعل. يرجى استخدام رقم وصل جديد.');
     }
@@ -2150,13 +2221,13 @@ function registerStudentFeeHandlers() {
     requireRoles(['Superadmin', 'Administrator', 'FinanceManager'])(
       async (event, paymentDetails) => {
         try {
-          // Validate payment details
-          await studentPaymentValidationSchema.validateAsync(paymentDetails, {
+          // Recorded as validated: amounts and ids sent as text are converted.
+          const validated = await studentPaymentValidationSchema.validateAsync(paymentDetails, {
             abortEarly: false,
             stripUnknown: false,
           });
 
-          return await recordStudentPayment(event, paymentDetails);
+          return await recordStudentPayment(event, validated);
         } catch (error) {
           if (error.isJoi) {
             throw invalidDataError(error);
