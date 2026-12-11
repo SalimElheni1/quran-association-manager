@@ -152,6 +152,15 @@ describe('feeChargeScheduler - when months are billed', () => {
 
       expect(billedMonths()).toEqual([['2026-2027', 9]]);
     });
+
+    it('bills the annual fee of the current academic year to students not billed yet', async () => {
+      jest.setSystemTime(new Date(2026, 8, 3, 8));
+
+      await checkAndGenerateCharges(settings);
+
+      expect(generateAnnualFeeCharges).toHaveBeenCalledWith('2026-2027');
+      expect(generateMonthlyFeeCharges).not.toHaveBeenCalled();
+    });
   });
 
   describe('at startup', () => {
@@ -165,17 +174,27 @@ describe('feeChargeScheduler - when months are billed', () => {
       expect(billedMonths()).toEqual([['2026-2027', 10]]);
     });
 
-    it('does not bill the annual fee twice in an academic year', async () => {
+    it('bills the annual fee at every start-up: students already billed are skipped one by one', async () => {
       jest.setSystemTime(new Date(2026, 9, 10, 8));
+      // Some students of the branch already have this year's annual charge.
       db.getQuery.mockResolvedValue({ count: 12 });
 
       await onAppStartup(settings);
 
-      expect(db.getQuery).toHaveBeenCalledWith(
-        'SELECT COUNT(*) as count FROM student_fee_charges WHERE fee_type = ? AND academic_year = ?',
-        ['ANNUAL', '2026-2027'],
+      expect(generateAnnualFeeCharges).toHaveBeenCalledWith('2026-2027');
+      expect(db.getQuery).not.toHaveBeenCalledWith(
+        expect.stringContaining('SELECT COUNT(*) as count FROM student_fee_charges'),
+        expect.anything(),
       );
+    });
+
+    it('bills nothing when automatic generation is off', async () => {
+      jest.setSystemTime(new Date(2026, 9, 26, 8));
+
+      await onAppStartup({ ...settings, auto_charge_generation_enabled: false });
+
       expect(generateAnnualFeeCharges).not.toHaveBeenCalled();
+      expect(generateMonthlyFeeCharges).not.toHaveBeenCalled();
     });
 
     it('also bills next month when started on or after the charge generation day', async () => {

@@ -66,7 +66,9 @@ describe('payment system per age group', () => {
     await ctx.invoke('student-fees:refreshStudentCharges', { studentId });
     await ctx.invoke('fee-charges:runManualCheck');
 
-    expect(ctx.billedMonths(studentId)).toEqual(['2026-2027-10']);
+    // October, still unpaid, went with the switch: the student pays the annual fee only.
+    expect(ctx.billedMonths(studentId)).toEqual([]);
+    expect(ctx.charges(studentId).map((c) => [c.fee_type, c.amount])).toEqual([['ANNUAL', 100]]);
   });
 });
 
