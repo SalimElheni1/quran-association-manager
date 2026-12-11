@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Table, Button, Spinner, Badge, Form, InputGroup, Tabs, Tab } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import StudentFormModal from '@renderer/components/StudentFormModal';
@@ -76,6 +76,9 @@ const studentsKidsFields = [
   { key: 'financial_assistance_notes', label: 'ملاحظات المساعدة المالية' },
 ];
 
+// How long typing must pause before the students list is searched.
+const SEARCH_DELAY_MS = 300;
+
 function StudentsPage() {
   const { hasPermission } = usePermissions();
   const [activeTab, setActiveTab] = useState('students');
@@ -88,6 +91,9 @@ function StudentsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  // The search sent to the database: the box's text once typing pauses, so a name typed letter by
+  // letter is one request, not one per letter.
+  const [searchQuery, setSearchQuery] = useState('');
   const [genderFilter, setGenderFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [feeCategoryFilter, setFeeCategoryFilter] = useState('all');
@@ -117,9 +123,14 @@ function StudentsPage() {
 
   // Reset to page 1 when filters change
   useEffect(() => {
+    const timer = setTimeout(() => setSearchQuery(searchTerm.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
     setCurrentPage(1);
   }, [
-    searchTerm,
+    searchQuery,
     genderFilter,
     statusFilter,
     feeCategoryFilter,
@@ -172,11 +183,15 @@ function StudentsPage() {
     setShowHizbFilterModal(false);
   };
 
+  // Only the latest request's answer is shown: an earlier one that comes back later is dropped.
+  const latestRequest = useRef(0);
+
   const fetchStudents = useCallback(async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
       const filters = {
-        searchTerm,
+        searchTerm: searchQuery,
         genderFilter,
         statusFilter,
         feeCategoryFilter,
@@ -189,6 +204,7 @@ function StudentsPage() {
         limit: pageSize,
       };
       const result = await window.electronAPI.getStudents(filters);
+      if (request !== latestRequest.current) return;
       if (result && result.students) {
         setStudents(result.students);
         setTotalStudents(result.total);
@@ -200,13 +216,14 @@ function StudentsPage() {
         setTotalPages(1);
       }
     } catch (err) {
+      if (request !== latestRequest.current) return;
       logError('Error fetching students:', err);
       toast.error('فشل تحميل بيانات الطلاب. يرجى المحاولة مرة أخرى.');
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   }, [
-    searchTerm,
+    searchQuery,
     genderFilter,
     statusFilter,
     feeCategoryFilter,
@@ -219,6 +236,8 @@ function StudentsPage() {
     pageSize,
   ]);
 
+  // The surahs and hizbs of the filters: loaded once each time the tab is shown, not with every
+  // search.
   useEffect(() => {
     const fetchFilterData = async () => {
       try {
@@ -234,8 +253,13 @@ function StudentsPage() {
     };
 
     if (activeTab === 'students') {
-      fetchStudents();
       fetchFilterData();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'students') {
+      fetchStudents();
     }
   }, [activeTab, fetchStudents]);
 
