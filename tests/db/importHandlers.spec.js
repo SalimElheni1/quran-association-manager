@@ -174,3 +174,46 @@ describe('import:excel: the users sheet (Superadmin)', () => {
     expect(rolesOf(ctx.user.id)).toEqual(['Superadmin']);
   });
 });
+
+describe('import:excel: the transactions sheet', () => {
+  const TRANSACTION_HEADERS = [
+    'النوع',
+    'الفئة',
+    'نوع الوصل',
+    'المبلغ',
+    'التاريخ',
+    'الوصف',
+    'طريقة الدفع',
+    'رقم الشيك',
+    'رقم الوصل',
+    'اسم الشخص',
+  ];
+
+  test('an imported income is numbered after the highest number of the year, whatever the type of the row holding it', async () => {
+    // I-2026-002 was an income corrected into an expense: it keeps its number.
+    ctx.run(
+      `INSERT INTO transactions
+         (matricule, type, category, amount, transaction_date, payment_method, voucher_number, account_id)
+       VALUES ('I-2026-001', 'INCOME', 'التبرعات النقدية', 10, '2026-10-01', 'CASH', 'V-1', 1),
+              ('I-2026-002', 'EXPENSE', 'نفقات متنوعة', 10, '2026-10-01', 'CASH', 'V-2', 1)`,
+    );
+    const file = await workbook('العمليات المالية', TRANSACTION_HEADERS, [
+      {
+        النوع: 'مدخول',
+        الفئة: 'التبرعات النقدية',
+        'نوع الوصل': 'تبرع',
+        المبلغ: 50,
+        التاريخ: '2026-10-05',
+        'طريقة الدفع': 'نقدي',
+        'رقم الوصل': 'IMP-1',
+      },
+    ]);
+
+    const result = await ctx.invoke('import:excel', file, ['العمليات المالية']);
+
+    expect(result.data).toMatchObject({ successCount: 1, errors: [] });
+    expect(ctx.get("SELECT matricule FROM transactions WHERE voucher_number = 'IMP-1'")).toEqual({
+      matricule: 'I-2026-003',
+    });
+  });
+});

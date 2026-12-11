@@ -55,6 +55,43 @@ async function generateMatricule(entityType) {
   }
 }
 
+/**
+ * The year a transaction is numbered in: that of its stored day ('YYYY-MM-DD'). A Date counts by
+ * its UTC day, as the handlers store it.
+ * @param {string|Date} transactionDate
+ * @returns {string}
+ */
+function transactionYear(transactionDate) {
+  if (transactionDate instanceof Date && !isNaN(transactionDate)) {
+    return String(transactionDate.getUTCFullYear());
+  }
+  const match = /^(\d{4})-\d{2}-\d{2}/.exec(String(transactionDate ?? '').trim());
+  if (!match) throw new Error('التاريخ غير صالح');
+  return match[1];
+}
+
+/**
+ * The next number of a transaction: I-YYYY-NNN for an income, E-YYYY-NNN for an expense. It
+ * follows the highest number the year's series already has, compared as numbers, whatever the
+ * type of the row holding it now (an income corrected into an expense keeps its I- number) and
+ * whatever order the rows were written in. Voided rows keep their number, so it is not reused.
+ * Call it inside the transaction that inserts the row.
+ * @param {('INCOME'|'EXPENSE')} type
+ * @param {string|Date} transactionDate - the stored day, 'YYYY-MM-DD'
+ * @returns {Promise<string>}
+ */
+async function generateTransactionMatricule(type, transactionDate) {
+  const prefix = `${type === 'INCOME' ? 'I' : 'E'}-${transactionYear(transactionDate)}-`;
+  const result = await getQuery(
+    `SELECT COALESCE(MAX(CAST(SUBSTR(matricule, ?) AS INTEGER)), 0) AS last_number
+     FROM transactions WHERE matricule LIKE ?`,
+    [prefix.length + 1, `${prefix}%`],
+  );
+  const next = (result?.last_number || 0) + 1;
+  return `${prefix}${String(next).padStart(3, '0')}`;
+}
+
 module.exports = {
   generateMatricule,
+  generateTransactionMatricule,
 };
