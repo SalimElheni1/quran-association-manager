@@ -13,6 +13,7 @@ const { invalidDataError } = require('../utils/handlerData');
 const { studentPaymentValidationSchema } = require('../validationSchemas');
 const { toLocalISODate, toLocalISODateTime } = require('../utils/dates');
 const { INVALID_ACADEMIC_YEAR_MESSAGE, isValidAcademicYear } = require('../utils/academicYear');
+const { toMillimes, fromMillimes } = require('../utils');
 // Circular dependency broken: require('./settingsHandlers') moved to where it is needed
 
 // ============================================
@@ -62,6 +63,25 @@ function releaseChargeRegenerationLock(studentId) {
  */
 function roundCents(amount) {
   return Math.round((Number(amount) || 0) * 100) / 100;
+}
+
+/**
+ * Whether anything is paid on a charge, to the millime: a float residue such as 8.9e-16, left by
+ * reversals before they were rounded, is nothing.
+ * @param {number|null|undefined} amountPaid
+ * @returns {boolean}
+ */
+function hasPayment(amountPaid) {
+  return toMillimes(amountPaid) !== 0;
+}
+
+/**
+ * The SQL condition that nothing is paid on a charge, to the millime (see hasPayment).
+ * @param {string} [column='amount_paid'] The column, with its table alias if needed.
+ * @returns {string}
+ */
+function nothingPaidSql(column = 'amount_paid') {
+  return `ROUND(COALESCE(${column}, 0), 3) = 0`;
 }
 
 /**
@@ -309,7 +329,7 @@ async function rebillUnpaidAnnualCharge(studentId, academicYear) {
   const { changes } = await db.runQuery(
     `UPDATE student_fee_charges SET amount = ?
      WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
-       AND (amount_paid IS NULL OR amount_paid = 0) AND amount != ? AND cancelled_at IS NULL`,
+       AND ${nothingPaidSql()} AND amount != ? AND cancelled_at IS NULL`,
     [annualFee, studentId, academicYear, annualFee],
   );
   return changes || 0;
@@ -457,7 +477,7 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
         );
 
         if (existingCharge && !force) continue;
-        if (existingCharge && force && parseFloat(existingCharge.amount_paid || 0) > 0) {
+        if (existingCharge && force && hasPayment(existingCharge.amount_paid)) {
           log(
             `[FeeGen] Skipping force-regeneration for student ${student.id}: existing charge has payments recorded`,
           );
@@ -724,7 +744,7 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
 
         // Never delete charges with recorded payments - regeneration would lose
         // payment history and its student_payment_breakdown rows.
-        const hasPaidCharges = existingCurrent.some((c) => parseFloat(c.amount_paid || 0) > 0);
+        const hasPaidCharges = existingCurrent.some((c) => hasPayment(c.amount_paid));
 
         if (hasPaidCharges) {
           log(
@@ -914,9 +934,7 @@ async function refreshStudentCharges(studentId, academicYear = null, userId = nu
         // Never delete charges with recorded payments - regeneration would lose payment
         // history and its student_payment_breakdown rows - nor a cancelled charge, which a
         // restore of its student brings back.
-        const mustKeep = existingCharges.some(
-          (c) => parseFloat(c.amount_paid || 0) > 0 || c.cancelled_at,
-        );
+        const mustKeep = existingCharges.some((c) => hasPayment(c.amount_paid) || c.cancelled_at);
 
         const paymentFrequency = await getStudentPaymentFrequency(studentId);
         const monthNames = [
@@ -1491,6 +1509,8 @@ async function setStudentFeeGroup(studentId, ageGroupId) {
   return resolveStudentFeeGroup(studentId);
 }
 
+const INVALID_PAYMENT_AMOUNT_MESSAGE = 'المبلغ يجب أن يكون مليماً واحداً (0.001 د.ت) على الأقل.';
+
 /**
  * Records a payment for a student.
  * @param {object} event The IPC event object.
@@ -1516,6 +1536,11 @@ async function recordStudentPayment(event, paymentDetails) {
   log(
     `[PAYMENT_START] Recording payment for student ${student_id}, amount: ${amount}, method: ${payment_method}`,
   );
+
+  // Counted in whole millimes from here on, so splitting the payment leaves no residue.
+  const amountMillimes = toMillimes(amount);
+  if (amountMillimes <= 0) throw new Error(INVALID_PAYMENT_AMOUNT_MESSAGE);
+  const paymentAmount = fromMillimes(amountMillimes);
 
   try {
     log(`[PAYMENT_DB] Starting transaction...`);
@@ -1574,7 +1599,7 @@ async function recordStudentPayment(event, paymentDetails) {
     `,
         [
           student_id,
-          amount,
+          paymentAmount,
           payment_method,
           payment_type || 'رسوم الطلاب',
           normalizedAcademicYear,
@@ -1604,18 +1629,21 @@ async function recordStudentPayment(event, paymentDetails) {
       );
 
       log(`[PAYMENT_CREDIT] Found ${existingCreditCharges.length} credit charges`);
-      let remainingAmountToApply = amount;
+      // Cash still to apply, in millimes.
+      let remainingMillimes = amountMillimes;
 
-      // Track available credit (decremented as it is applied to charges)
-      const creditPool = existingCreditCharges.map((c) => ({ id: c.id, available: c.amount_paid }));
+      // Track available credit in millimes (decremented as it is applied to charges). A float
+      // residue stored as credit before amounts were counted in millimes is no credit.
+      const creditPool = existingCreditCharges.map((c) => ({
+        id: c.id,
+        available: toMillimes(c.amount_paid),
+      }));
 
       // 3. Apply payment to outstanding charges (FIFO), satisfying each charge
       //    from existing credit first, then from the new cash payment.
       //    Only charges of the payment's academic year are settled: arrears from earlier
       //    years are kept apart and paid with a payment recorded for that year.
-      log(
-        `[PAYMENT_CHARGES] Applying payment of ${remainingAmountToApply} to outstanding charges...`,
-      );
+      log(`[PAYMENT_CHARGES] Applying payment of ${paymentAmount} to outstanding charges...`);
       const outstandingCharges = await db.allQuery(
         `
       SELECT * FROM student_fee_charges
@@ -1640,12 +1668,15 @@ async function recordStudentPayment(event, paymentDetails) {
       );
 
       for (const charge of outstandingChargesSorted) {
-        if (remainingAmountToApply <= 0 && creditPool.every((c) => c.available <= 0)) break;
+        if (remainingMillimes <= 0 && creditPool.every((c) => c.available <= 0)) break;
 
-        const chargeBalance = roundCents(charge.amount - charge.amount_paid);
+        // In millimes: charges stored before amounts were rounded can carry a float residue.
+        const paidMillimes = toMillimes(charge.amount_paid);
+        const chargeMillimes = toMillimes(charge.amount);
+        const chargeBalance = chargeMillimes - paidMillimes;
         if (chargeBalance <= 0) continue;
 
-        let amountFromCredit = 0;
+        let fromCredit = 0;
         let chargeRemaining = chargeBalance;
 
         // 3a. Apply existing credit first (oldest credit first)
@@ -1661,7 +1692,7 @@ async function recordStudentPayment(event, paymentDetails) {
             SET amount_paid = ?
             WHERE id = ?
           `,
-              [roundCents(credit.available - creditToApply), credit.id],
+              [fromMillimes(credit.available - creditToApply), credit.id],
             );
             // Record the credit this payment used as a negative breakdown row on the credit
             // charge, so deleting or refunding the payment gives the credit back (the
@@ -1671,25 +1702,25 @@ async function recordStudentPayment(event, paymentDetails) {
             INSERT INTO student_payment_breakdown (student_payment_id, student_fee_charge_id, amount)
             VALUES (?, ?, ?)
           `,
-              [studentPaymentId, credit.id, -creditToApply],
+              [studentPaymentId, credit.id, -fromMillimes(creditToApply)],
             );
             credit.available -= creditToApply;
-            amountFromCredit += creditToApply;
+            fromCredit += creditToApply;
             chargeRemaining -= creditToApply;
             log(
-              `[PAYMENT_CREDIT] Applied ${creditToApply} of credit from charge ${credit.id} to charge ${charge.id}`,
+              `[PAYMENT_CREDIT] Applied ${fromMillimes(creditToApply)} of credit from charge ${credit.id} to charge ${charge.id}`,
             );
           }
         }
 
         // 3b. Apply the new cash payment to the charge remainder
-        const amountFromCash = Math.min(remainingAmountToApply, chargeRemaining);
-        const amountToApplyToCharge = amountFromCredit + amountFromCash;
+        const fromCash = Math.min(remainingMillimes, chargeRemaining);
+        const appliedToCharge = fromCredit + fromCash;
 
-        if (amountToApplyToCharge <= 0) continue;
+        if (appliedToCharge <= 0) continue;
 
         log(
-          `[PAYMENT_CHARGES] Applying ${amountToApplyToCharge} to charge ${charge.id} (${charge.description}) - balance was ${chargeBalance} (credit: ${amountFromCredit}, cash: ${amountFromCash})`,
+          `[PAYMENT_CHARGES] Applying ${fromMillimes(appliedToCharge)} to charge ${charge.id} (${charge.description}) - balance was ${fromMillimes(chargeBalance)} (credit: ${fromMillimes(fromCredit)}, cash: ${fromMillimes(fromCash)})`,
         );
 
         // Create a breakdown record for the total applied (credit + cash)
@@ -1698,13 +1729,12 @@ async function recordStudentPayment(event, paymentDetails) {
         INSERT INTO student_payment_breakdown (student_payment_id, student_fee_charge_id, amount)
         VALUES (?, ?, ?)
       `,
-          [studentPaymentId, charge.id, amountToApplyToCharge],
+          [studentPaymentId, charge.id, fromMillimes(appliedToCharge)],
         );
 
         // Update the charge record
-        const newAmountPaid = roundCents(charge.amount_paid + amountToApplyToCharge);
-        // Compared in cents: charges stored before amounts were rounded can carry a float residue.
-        const newStatus = newAmountPaid >= roundCents(charge.amount) ? 'PAID' : 'PARTIALLY_PAID';
+        const newPaidMillimes = paidMillimes + appliedToCharge;
+        const newStatus = newPaidMillimes >= chargeMillimes ? 'PAID' : 'PARTIALLY_PAID';
 
         await db.runQuery(
           `
@@ -1712,29 +1742,30 @@ async function recordStudentPayment(event, paymentDetails) {
         SET amount_paid = ?, status = ?
         WHERE id = ?
       `,
-          [newAmountPaid, newStatus, charge.id],
+          [fromMillimes(newPaidMillimes), newStatus, charge.id],
         );
 
-        remainingAmountToApply -= amountFromCash;
+        remainingMillimes -= fromCash;
         log(
-          `[PAYMENT_CHARGES] Charge ${charge.id} updated. New status: ${newStatus}, remaining cash to apply: ${remainingAmountToApply}`,
+          `[PAYMENT_CHARGES] Charge ${charge.id} updated. New status: ${newStatus}, remaining cash to apply: ${fromMillimes(remainingMillimes)}`,
         );
       }
 
-      // 2.5. Handle overpayment - store as credit for future charges
-      if (remainingAmountToApply > 0) {
+      // 2.5. Handle overpayment - store as credit for future charges (at least one millime)
+      if (remainingMillimes > 0) {
+        const creditAmount = fromMillimes(remainingMillimes);
         log(
-          `[PAYMENT_OVERPAYMENT] Student ${student_id} overpaid by ${remainingAmountToApply}. Storing as credit.`,
+          `[PAYMENT_OVERPAYMENT] Student ${student_id} overpaid by ${creditAmount}. Storing as credit.`,
         );
 
-        // Update the payment record to reflect the credit amount
+        // Update the payment record to reflect the credit amount (3 decimals, like the receipt)
         await db.runQuery(
           `
         UPDATE student_payments
         SET notes = COALESCE(notes, '') || ' | رصيد زائد: ' || ? || ' د.ت'
         WHERE id = ?
       `,
-          [remainingAmountToApply.toFixed(2), studentPaymentId],
+          [creditAmount.toFixed(3), studentPaymentId],
         );
 
         // Create a special "credit" charge that can be applied to future charges
@@ -1758,14 +1789,14 @@ async function recordStudentPayment(event, paymentDetails) {
             student_id,
             toLocalISODate(), // charge_date
             toLocalISODate(), // due_date (immediate)
-            `رصيد زائد من دفعة سابقة (${remainingAmountToApply.toFixed(2)} د.ت)`,
+            `رصيد زائد من دفعة سابقة (${creditAmount.toFixed(3)} د.ت)`,
             0, // amount (credit has no charge amount)
-            remainingAmountToApply, // amount_paid (the credit amount)
+            creditAmount, // amount_paid (the credit amount)
             normalizedAcademicYear,
             studentPaymentId,
           ],
         );
-        log(`[PAYMENT_OVERPAYMENT] Credit charge created for ${remainingAmountToApply}`);
+        log(`[PAYMENT_OVERPAYMENT] Credit charge created for ${creditAmount}`);
       }
 
       // 3. Create a corresponding transaction record
@@ -1791,7 +1822,7 @@ async function recordStudentPayment(event, paymentDetails) {
       VALUES ('INCOME', 'رسوم الطلاب', ?, ?, ?, ?, ?, ?, 'fee_payment', ?, ?, 'Student', ?, ?)
     `,
         [
-          amount,
+          paymentAmount,
           toLocalISODate(),
           transactionDescription,
           payment_method,
@@ -1806,7 +1837,7 @@ async function recordStudentPayment(event, paymentDetails) {
 
       // Update the account balance for this income (keeps accounts.current_balance in sync)
       await db.runQuery('UPDATE accounts SET current_balance = current_balance + ? WHERE id = ?', [
-        amount,
+        paymentAmount,
         targetAccountId,
       ]);
 
@@ -1863,6 +1894,18 @@ async function assertCreditNotUsed(paymentId) {
   if (used) throw new Error(CREDIT_USED_MESSAGE);
 }
 
+// Takes one breakdown row of a reversed payment off its charge (params: amount ×3, charge id).
+// What stays paid is rounded to the millime and the status follows from it, so a charge paid
+// in parts and voided in full is unpaid with 0 paid, not "partly paid" with 8.9e-16.
+const REVERSE_BREAKDOWN_SQL = `UPDATE student_fee_charges
+   SET amount_paid = MAX(ROUND(amount_paid - ?, 3), 0),
+       status = CASE
+         WHEN ROUND(amount_paid - ?, 3) >= ROUND(amount, 3) THEN 'PAID'
+         WHEN ROUND(amount_paid - ?, 3) > 0 THEN 'PARTIALLY_PAID'
+         ELSE 'UNPAID'
+       END
+   WHERE id = ?`;
+
 /**
  * Voids a student payment ("delete" in the UI), atomically. The payment and its transaction
  * stay in history marked voided; they no longer count anywhere. Reverses the charge
@@ -1887,17 +1930,12 @@ async function deleteStudentPayment(paymentId, userId = null) {
         [paymentId],
       );
       for (const breakdown of breakdowns) {
-        await db.runQuery(
-          `UPDATE student_fee_charges
-           SET amount_paid = MAX(amount_paid - ?, 0),
-               status = CASE
-                 WHEN amount_paid - ? >= amount THEN 'PAID'
-                 WHEN amount_paid - ? > 0 THEN 'PARTIALLY_PAID'
-                 ELSE 'UNPAID'
-               END
-           WHERE id = ?`,
-          [breakdown.amount, breakdown.amount, breakdown.amount, breakdown.student_fee_charge_id],
-        );
+        await db.runQuery(REVERSE_BREAKDOWN_SQL, [
+          breakdown.amount,
+          breakdown.amount,
+          breakdown.amount,
+          breakdown.student_fee_charge_id,
+        ]);
       }
 
       // 2. Remove the breakdown rows
@@ -1980,17 +2018,12 @@ async function refundStudentPayment(paymentId, userId = null) {
         [paymentId],
       );
       for (const breakdown of breakdowns) {
-        await db.runQuery(
-          `UPDATE student_fee_charges
-           SET amount_paid = MAX(amount_paid - ?, 0),
-               status = CASE
-                 WHEN amount_paid - ? >= amount THEN 'PAID'
-                 WHEN amount_paid - ? > 0 THEN 'PARTIALLY_PAID'
-                 ELSE 'UNPAID'
-               END
-           WHERE id = ?`,
-          [breakdown.amount, breakdown.amount, breakdown.amount, breakdown.student_fee_charge_id],
-        );
+        await db.runQuery(REVERSE_BREAKDOWN_SQL, [
+          breakdown.amount,
+          breakdown.amount,
+          breakdown.amount,
+          breakdown.student_fee_charge_id,
+        ]);
       }
 
       // 2. Remove the breakdown rows
@@ -2575,7 +2608,7 @@ async function removeUnpaidDuplicateCharges() {
     `DELETE FROM student_fee_charges
      WHERE fee_type IN ('MONTHLY', 'ANNUAL')
        AND cancelled_at IS NULL
-       AND COALESCE(amount_paid, 0) = 0
+       AND ${nothingPaidSql()}
        AND NOT EXISTS (
          SELECT 1 FROM student_payment_breakdown b
          WHERE b.student_fee_charge_id = student_fee_charges.id
@@ -2592,7 +2625,7 @@ async function removeUnpaidDuplicateCharges() {
                END
            AND (
              kept.id < student_fee_charges.id
-             OR COALESCE(kept.amount_paid, 0) != 0
+             OR NOT ${nothingPaidSql('kept.amount_paid')}
              OR EXISTS (
                SELECT 1 FROM student_payment_breakdown b WHERE b.student_fee_charge_id = kept.id
              )

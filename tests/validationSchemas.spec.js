@@ -104,6 +104,19 @@ describe('validationSchemas (real Joi)', () => {
       ).toBe('طريقة الدفع غير صالحة');
     });
 
+    it('takes the amount to the millime, never finer', () => {
+      [0.001, 12.345, 0.1 + 0.2].forEach((amount) =>
+        expect(
+          studentPaymentValidationSchema.validate({ ...payment, amount }).error,
+        ).toBeUndefined(),
+      );
+      [0.0001, 12.3456].forEach((amount) =>
+        expect(messageOf(studentPaymentValidationSchema, { ...payment, amount })).toBe(
+          'المبلغ لا يقبل أكثر من ثلاثة أرقام بعد الفاصلة (المليم).',
+        ),
+      );
+    });
+
     it('requires the check number for a check payment only', () => {
       expect(
         messageOf(studentPaymentValidationSchema, { ...payment, payment_method: 'CHECK' }),
