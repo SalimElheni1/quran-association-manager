@@ -464,13 +464,13 @@ describe('financial summary', () => {
 describe('fee payments in the ledger', () => {
   const FEE_LINKED = 'هذه العملية مرتبطة برسوم الطلاب';
 
-  async function studentWithPayment(amount) {
+  async function studentWithPayment(amount, paymentMethod = 'CASH') {
     ctx.setSettings({ annual_fee: Math.max(amount, 60), standard_monthly_fee: 0 });
     const studentId = await addStudent(ctx);
     const payment = await ctx.invoke('student-fees:recordPayment', {
       student_id: studentId,
       amount,
-      payment_method: 'CASH',
+      payment_method: paymentMethod,
       receipt_number: 'R-100',
     });
     return { studentId, payment };
@@ -518,7 +518,13 @@ describe('fee payments in the ledger', () => {
 
   test('the description of a fee payment can be corrected, even one paid over 500 in cash', async () => {
     ctx.quietLogs();
-    const { payment } = await studentWithPayment(600);
+    // Paid over 500 in cash before fee payments followed the cash rule: recorded by transfer,
+    // then made what an old payment looks like.
+    const { payment } = await studentWithPayment(600, 'TRANSFER');
+    ctx.run("UPDATE transactions SET payment_method = 'CASH' WHERE id = ?", [
+      payment.transaction_id,
+    ]);
+    ctx.run("UPDATE student_payments SET payment_method = 'CASH' WHERE id = ?", [payment.id]);
     const transaction = stored(payment.transaction_id);
 
     await ctx.invoke(
