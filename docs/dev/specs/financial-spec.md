@@ -178,3 +178,23 @@ Financial exports cover a period: the financial report (Excel, PDF or Word), the
 summary, the cash ledger, and the inventory ledger and register (`financial:export-*` and
 `financial-export:*` channels). The financial dashboard shows a period's totals,
 the monthly fees chart and the current academic year («السنة الدراسية الحالية»).
+
+The summary export, the Word report and the cash ledger take their figures from
+`services/reportFigures.js`, so that they agree with each other and with the dashboard
+(`financial:get-summary`) for the same period:
+
+- **Totals:** the period's non-voided transactions. Income keeps in-kind donations; the summary
+  and the Word report say how much of it they are («منها تبرعات عينية»).
+- **Cash («السيولة»):** the main account's `initial_balance` plus the income less the expenses
+  before the day, voided transactions and in-kind donations (goods, not money) left out. A
+  period closes with `opening + income − in-kind − expenses`, which is what the next period
+  opens with; the cash ledger lists the same transactions (all but in-kind donations).
+  `accounts.current_balance` is not involved.
+- **Lines:** a transaction is reported under the receipt type a person chose, else «تبرع» for a
+  cash donation without one (as on the dashboard), else its category; fee payments and refunds
+  under «رسوم الطلاب» / «استرجاع رسوم».
+- **Fees in the Word report:** a payment counts on the day of `payment_date`, which holds a time.
+- **Inventory:** quantities and values are read as numbers (the in-kind form stored them as
+  text), unit values are not rounded, and an item's value is its stored `total_value` (else
+  quantity × unit value). The register lists every in-kind donation of the period, also one
+  whose description is not the JSON of the in-kind forms. Money is formatted `#,##0.000`.

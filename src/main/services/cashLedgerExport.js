@@ -5,18 +5,48 @@ const excel = () => (ExcelJS ??= require('exceljs'));
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
 
-async function getStartingBalance(startDate) {
-  const cumulative = await db.getQuery(
-    `SELECT 
-      SUM(CASE WHEN type = 'INCOME' THEN amount ELSE 0 END) as total_income,
-      SUM(CASE WHEN type = 'EXPENSE' THEN amount ELSE 0 END) as total_expense
-     FROM transactions 
-     WHERE transaction_date < ? AND voided_at IS NULL`,
-    [startDate],
+const { cashBefore, reportLabel, IN_KIND_CATEGORY } = require('./reportFigures');
+const { roundCurrency } = require('../utils');
+
+// Amounts in dinars with their millimes.
+const MONEY_FORMAT = '#,##0.000';
+
+/**
+ * The cash ledger of a period: the cash at its start, one row per day, label and direction
+ * (with the running cash after it), and the cash at its end. In-kind donations are goods: they
+ * are neither rows nor part of the cash, so a month closes with what the next one opens with.
+ * @param {{startDate: string, endDate: string}} period
+ * @returns {Promise<{openingCash: number, rows: Array<{date: string, label: string,
+ *   type: string, amount: number, balance: number, vouchers: string[]}>, closingCash: number}>}
+ */
+async function getCashLedgerData({ startDate, endDate }) {
+  const transactions = await db.allQuery(
+    `SELECT * FROM transactions
+     WHERE transaction_date BETWEEN ? AND ? AND category IS NOT ? AND voided_at IS NULL
+     ORDER BY transaction_date ASC, id ASC`,
+    [startDate, endDate, IN_KIND_CATEGORY],
   );
-  const account = await db.getQuery('SELECT initial_balance FROM accounts WHERE id = 1');
-  const initialBalance = account?.initial_balance || 0;
-  return initialBalance + (cumulative.total_income || 0) - (cumulative.total_expense || 0);
+  const openingCash = await cashBefore(startDate);
+
+  const groups = new Map();
+  for (const t of transactions) {
+    const label = localizeLibelle(reportLabel(t));
+    const key = `${t.transaction_date}|${label}|${t.type}`;
+    if (!groups.has(key)) {
+      groups.set(key, { date: t.transaction_date, label, type: t.type, amount: 0, vouchers: [] });
+    }
+    const group = groups.get(key);
+    group.amount = roundCurrency(group.amount + (Number(t.amount) || 0));
+    const reference = t.voucher_number || t.receipt_number || t.check_number;
+    if (reference) group.vouchers.push(reference);
+  }
+
+  let balance = openingCash;
+  const rows = [...groups.values()].map((group) => {
+    balance = roundCurrency(balance + (group.type === 'INCOME' ? group.amount : -group.amount));
+    return { ...group, balance };
+  });
+  return { openingCash, rows, closingCash: balance };
 }
 
 function formatDateDDMMYYYY(dateStr) {
@@ -39,6 +69,7 @@ function localizeLibelle(text) {
     Expense: 'مصروف',
     Salary: 'راتب',
     'Student Fee': 'رسم طالب',
+    fee_payment: 'رسوم الطلاب',
     'التبرعات النقدية': 'التبرعات النقدية',
     'التبرعات العينية': 'التبرعات العينية',
     'رواتب ومكافآت': 'رواتب ومكافآت',
@@ -55,11 +86,11 @@ function localizeLibelle(text) {
 async function generateCashLedgerReport(event, { period }) {
   try {
     const { startDate, endDate } = period;
-    const transactions = await db.allQuery(
-      `SELECT * FROM transactions WHERE transaction_date BETWEEN ? AND ? AND category != 'التبرعات العينية' AND voided_at IS NULL ORDER BY transaction_date ASC, id ASC`,
-      [startDate, endDate],
-    );
-    const startingBalance = await getStartingBalance(startDate);
+    const {
+      openingCash: startingBalance,
+      rows: ledgerRows,
+      closingCash,
+    } = await getCashLedgerData(period);
 
     const arabicMonths = [
       'جانفي',
@@ -157,7 +188,7 @@ async function generateCashLedgerReport(event, { period }) {
         bottom: { style: 'thin' },
         right: { style: 'thin' },
       };
-      row.getCell('G').numFmt = '#,##0';
+      row.getCell('G').numFmt = MONEY_FORMAT;
       row.getCell('G').alignment = { horizontal: 'right' };
       row.getCell('F').font = { name: 'Traditional Arabic', size: 12, bold: false };
       row.getCell('G').font = { name: 'Traditional Arabic', size: 12, bold: true };
@@ -185,33 +216,10 @@ async function generateCashLedgerReport(event, { period }) {
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
 
-    // Group transactions
-    const groupedTransactions = transactions.reduce((acc, t) => {
-      const libelle = localizeLibelle(t.receipt_type || t.category || t.description);
-      const key = `${t.transaction_date}|${libelle}|${t.type}`;
-      if (!acc[key]) {
-        acc[key] = {
-          date: t.transaction_date,
-          libelle: libelle,
-          type: t.type,
-          amount: 0,
-          vouchers: [],
-        };
-      }
-      acc[key].amount += t.amount || 0;
-      const reference = t.voucher_number || t.receipt_number || t.check_number;
-      if (reference) {
-        acc[key].vouchers.push(reference);
-      }
-      return acc;
-    }, {});
-
     // Data rows
-    let runningBalance = startingBalance;
     let rowNumber = 1;
-    Object.values(groupedTransactions).forEach((group, index) => {
+    ledgerRows.forEach((group) => {
       const isIncome = group.type === 'INCOME';
-      runningBalance += isIncome ? group.amount : -group.amount;
 
       let voucherText = '-';
       if (group.vouchers.length > 0) {
@@ -231,19 +239,13 @@ async function generateCashLedgerReport(event, { period }) {
         }
       }
 
-      if (index < 10) {
-        console.log(
-          `Row ${index + 1}: Type=${group.type}, Libelle=${group.libelle}, Vouchers=${group.vouchers.join(', ')}`,
-        );
-      }
-
       const row = worksheet.addRow([
         rowNumber++,
         formatDateDDMMYYYY(group.date),
-        group.libelle,
+        group.label,
         isIncome ? group.amount : '',
         !isIncome ? group.amount : '',
-        runningBalance,
+        group.balance,
         voucherText,
       ]);
 
@@ -264,7 +266,7 @@ async function generateCashLedgerReport(event, { period }) {
           cell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
         } else if (colNum >= 4 && colNum <= 6) {
           // Income, Expense, Balance
-          cell.numFmt = '#,##0';
+          cell.numFmt = MONEY_FORMAT;
           cell.alignment = { horizontal: 'right', vertical: 'middle' };
         }
       });
@@ -286,13 +288,13 @@ async function generateCashLedgerReport(event, { period }) {
 
     const closeCashRow = worksheet.getRow(closingRowIndex + 1);
     closeCashRow.getCell('F').value = 'السيولة';
-    closeCashRow.getCell('G').value = runningBalance;
+    closeCashRow.getCell('G').value = closingCash;
     const closeBankRow = worksheet.getRow(closingRowIndex + 2);
     closeBankRow.getCell('F').value = 'الرصيد البنكي';
     closeBankRow.getCell('G').value = 0;
     const closeTotalRow = worksheet.getRow(closingRowIndex + 3);
     closeTotalRow.getCell('F').value = 'المجموع';
-    closeTotalRow.getCell('G').value = runningBalance;
+    closeTotalRow.getCell('G').value = closingCash;
 
     [closeCashRow, closeBankRow, closeTotalRow].forEach((row) => {
       row.getCell('F').border = {
@@ -307,7 +309,7 @@ async function generateCashLedgerReport(event, { period }) {
         bottom: { style: 'thin' },
         right: { style: 'thin' },
       };
-      row.getCell('G').numFmt = '#,##0';
+      row.getCell('G').numFmt = MONEY_FORMAT;
       row.getCell('G').alignment = { horizontal: 'right' };
       row.getCell('F').font = { name: 'Traditional Arabic', size: 12, bold: false };
       row.getCell('G').font = { name: 'Traditional Arabic', size: 12, bold: true };
@@ -332,4 +334,4 @@ async function generateCashLedgerReport(event, { period }) {
   }
 }
 
-module.exports = { generateCashLedgerReport };
+module.exports = { generateCashLedgerReport, getCashLedgerData };
