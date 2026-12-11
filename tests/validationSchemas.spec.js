@@ -296,6 +296,16 @@ describe('validationSchemas (real Joi)', () => {
       ).toBeUndefined();
     });
 
+    it('requires a payment method except for in-kind donations, which are goods', () => {
+      const withoutMethod = omit(transaction, 'payment_method');
+      expect(messageOf(transactionValidationSchema, withoutMethod)).toBe('طريقة الدفع مطلوبة');
+      const inKind = { ...withoutMethod, category: 'التبرعات العينية', amount: 600 };
+      expect(transactionValidationSchema.validate(inKind).error).toBeUndefined();
+      expect(
+        transactionValidationSchema.validate({ ...inKind, payment_method: null }).error,
+      ).toBeUndefined();
+    });
+
     it('requires the check number for a check payment', () => {
       expect(
         messageOf(transactionValidationSchema, { ...transaction, payment_method: 'CHECK' }),

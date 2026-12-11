@@ -247,10 +247,18 @@ const transactionValidationSchema = Joi.object({
     'any.required': 'التاريخ مطلوب',
   }),
   description: Joi.string().allow(null, ''),
-  payment_method: Joi.string().valid('CASH', 'CHECK', 'TRANSFER').required().messages({
-    'any.only': 'طريقة الدفع غير صالحة',
-    'any.required': 'طريقة الدفع مطلوبة',
-  }),
+  // In-kind donations are goods, not money paid: they have no payment method.
+  payment_method: Joi.string()
+    .valid('CASH', 'CHECK', 'TRANSFER')
+    .when('category', {
+      is: 'التبرعات العينية',
+      then: Joi.string().allow(null, ''),
+      otherwise: Joi.string().required(),
+    })
+    .messages({
+      'any.only': 'طريقة الدفع غير صالحة',
+      'any.required': 'طريقة الدفع مطلوبة',
+    }),
   // In-kind donations don't need a voucher number (the form marks it optional).
   voucher_number: Joi.string().when('category', {
     is: 'التبرعات العينية',
