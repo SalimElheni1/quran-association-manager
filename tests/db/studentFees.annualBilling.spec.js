@@ -6,6 +6,7 @@
 
 const { useFeeWorld } = require('./helpers/feeWorld');
 const { addClass } = require('./helpers/fixtures');
+const { rebillLaterMonthsForAllStudents } = require('../../src/main/handlers/studentFeeHandlers');
 const scheduler = require('../../src/main/feeChargeScheduler');
 const { internalGetSettingsHandler } = require('../../src/main/handlers/settingsHandlers');
 
@@ -283,7 +284,7 @@ describe('a student who comes back', () => {
 });
 
 describe('a change to the fees of an age group', () => {
-  test('bills its students again at the new fees, except what is paid', async () => {
+  test('bills the unpaid annual fee again; the new monthly fee applies from the next month', async () => {
     ctx.today(2026, 10, 5);
     ctx.branchFees(0, 0);
     const group = await ctx.groupWithClass({ annual_fee: 100, monthly_fee: 30 });
@@ -302,25 +303,73 @@ describe('a change to the fees of an age group', () => {
       ],
       owing: [
         ['ANNUAL', null, 120, 'UNPAID'],
-        ['MONTHLY', '2026-2027-10', 40, 'UNPAID'],
+        ['MONTHLY', '2026-2027-10', 30, 'UNPAID'],
       ],
       elsewhere: [
         ['ANNUAL', null, 100, 'UNPAID'],
         ['MONTHLY', '2026-2027-10', 30, 'UNPAID'],
       ],
     });
+
+    // Refreshing the student or the start of the next month leaves October as it was billed.
+    await ctx.invoke('student-fees:refreshStudentCharges', { studentId: owing });
+    ctx.today(2026, 11, 3);
+    await startup();
+    expect(rows(owing)).toEqual([
+      ['ANNUAL', null, 120, 'UNPAID'],
+      ['MONTHLY', '2026-2027-10', 30, 'UNPAID'],
+      ['MONTHLY', '2026-2027-11', 40, 'UNPAID'],
+    ]);
   });
 
-  test('bills them again for a change of less than a cent', async () => {
+  test('a month billed in advance is billed again at the new fee, even by less than a cent', async () => {
     ctx.today(2026, 10, 5);
     ctx.branchFees(0, 0);
     const group = await ctx.groupWithClass({ monthly_fee: 45.125 });
     const student = await ctx.addStudent({ classIds: [group.classId] });
-    expect(rows(student)).toEqual([['MONTHLY', '2026-2027-10', 45.125, 'UNPAID']]);
+    // From the generation day (25), November is billed in advance.
+    ctx.today(2026, 10, 26);
+    await ctx.invoke('fee-charges:runManualCheck');
+    expect(rows(student)).toEqual([
+      ['MONTHLY', '2026-2027-10', 45.125, 'UNPAID'],
+      ['MONTHLY', '2026-2027-11', 45.125, 'UNPAID'],
+    ]);
 
     await updateAgeGroup(group.ageGroupId, { monthly_fee: 45.13 });
 
-    expect(rows(student)).toEqual([['MONTHLY', '2026-2027-10', 45.13, 'UNPAID']]);
+    expect(rows(student)).toEqual([
+      ['MONTHLY', '2026-2027-10', 45.125, 'UNPAID'],
+      ['MONTHLY', '2026-2027-11', 45.13, 'UNPAID'],
+    ]);
+  });
+
+  test('«إعادة ضبط الرسوم» bills the unpaid current month at the new fee', async () => {
+    ctx.today(2026, 10, 5);
+    ctx.branchFees(0, 0);
+    const group = await ctx.groupWithClass({ monthly_fee: 30 });
+    const student = await ctx.addStudent({ classIds: [group.classId] });
+    await updateAgeGroup(group.ageGroupId, { monthly_fee: 40 });
+    expect(rows(student)).toEqual([['MONTHLY', '2026-2027-10', 30, 'UNPAID']]);
+
+    await ctx.invoke('student-fees:resetCharges');
+
+    expect(rows(student)).toEqual([['MONTHLY', '2026-2027-10', 40, 'UNPAID']]);
+  });
+
+  test('a new branch monthly fee bills the months billed in advance again, not the current one', async () => {
+    ctx.today(2026, 10, 26);
+    ctx.branchFees(0, 30);
+    const group = await ctx.groupWithClass({ annual_fee: null, monthly_fee: null });
+    const student = await ctx.addStudent({ classIds: [group.classId] });
+    await ctx.invoke('fee-charges:runManualCheck');
+
+    ctx.branchFees(0, 35);
+    await rebillLaterMonthsForAllStudents();
+
+    expect(rows(student)).toEqual([
+      ['MONTHLY', '2026-2027-10', 30, 'UNPAID'],
+      ['MONTHLY', '2026-2027-11', 35, 'UNPAID'],
+    ]);
   });
 
   test('switched to annual payment, its students keep the annual charge and lose the unpaid month', async () => {
@@ -381,7 +430,7 @@ describe('a special class of another age group', () => {
     });
   });
 
-  test('a student billed from it before the fix is billed right at the next refresh', async () => {
+  test('a student billed from it before the fix: a refresh removes the annual charge not owed', async () => {
     ctx.today(2026, 10, 5);
     ctx.branchFees(0, 20);
     const own = await ctx.groupWithClass({ monthly_fee: 20 });
@@ -405,7 +454,8 @@ describe('a special class of another age group', () => {
 
     await ctx.invoke('student-fees:refreshStudentCharges', { studentId: s });
 
-    expect(rows(s)).toEqual([['MONTHLY', '2026-2027-10', 35, 'UNPAID']]);
+    // The month keeps what it was billed: «إعادة ضبط الرسوم» bills it right (next test).
+    expect(rows(s)).toEqual([['MONTHLY', '2026-2027-10', 55, 'UNPAID']]);
   });
 
   test('«إعادة ضبط الرسوم» bills such students right and says how many charges went', async () => {

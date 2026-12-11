@@ -240,6 +240,13 @@ function registerSettingsHandlers(refreshSettings) {
           const feesActuallyChanged =
             oldAnnualFee !== newAnnualFee || oldMonthlyFee !== newMonthlyFee;
 
+          // A new monthly fee applies from the next month: months already billed in advance are
+          // billed again; the current month keeps what it was billed.
+          if (oldMonthlyFee !== newMonthlyFee) {
+            const { rebillLaterMonthsForAllStudents } = require('./studentFeeHandlers');
+            await rebillLaterMonthsForAllStudents();
+          }
+
           if (feesBeingSetNow && (isFirstTimeSetup || feesActuallyChanged)) {
             if (isFirstTimeSetup || newSettings.auto_charge_generation_enabled) {
               log(
@@ -468,8 +475,10 @@ function registerSettingsHandlers(refreshSettings) {
         ],
       );
 
-      // What the group's students pay changed: their current charges are billed again (the
-      // annual charge and the current month, unpaid ones only).
+      // What the group's students pay changed: their unpaid annual charge is billed again. A new
+      // monthly fee applies from the next month: the current month keeps what it was billed, and
+      // months billed in advance are billed again. A change of how the group pays (monthly or
+      // annually) bills the current month again too.
       if (
         previous &&
         (previous.payment_frequency !== validatedData.payment_frequency ||
@@ -477,7 +486,11 @@ function registerSettingsHandlers(refreshSettings) {
           previous.monthly_fee !== validatedData.monthly_fee)
       ) {
         const { triggerChargeRegenerationForAgeGroup } = require('./studentFeeHandlers');
-        await triggerChargeRegenerationForAgeGroup(id);
+        const paysDifferently = previous.payment_frequency !== validatedData.payment_frequency;
+        await triggerChargeRegenerationForAgeGroup(id, {
+          repriceCurrentMonth: paysDifferently,
+          rebillLaterMonths: true,
+        });
       }
 
       return { success: true, message: 'تم تحديث الفئة العمرية بنجاح.' };

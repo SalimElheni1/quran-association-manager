@@ -171,14 +171,15 @@ describe('voiding or refunding a charge paid in parts', () => {
     },
   );
 
-  test('in full lets the month be billed again when the fees change', async () => {
+  test('in full lets the month be billed again by the fee reset', async () => {
     const { studentId, payments } = await paidInThreeParts();
     for (const payment of payments) {
       await ctx.invoke('student-fees:deletePayment', { paymentId: payment.id });
     }
 
+    // A new fee applies from the next month; «إعادة ضبط الرسوم» bills the unpaid month again.
     ctx.branchFees(0, 12);
-    await ctx.invoke('student-fees:refreshStudentCharges', { studentId });
+    await ctx.invoke('student-fees:resetCharges');
 
     expect(monthOf(studentId, '2026-2027-10')).toEqual({
       amount: 11.16,
@@ -232,10 +233,10 @@ describe('a charge holding a float residue of a voided payment counts as unpaid'
   const billed = (studentId) =>
     ctx.charges(studentId).map((c) => [c.fee_type, c.billing_month, c.amount]);
 
-  test('refreshing the student bills both again at the new fees', async () => {
+  test('the fee reset bills both again at the new fees', async () => {
     const studentId = await residueStudent();
 
-    await ctx.invoke('student-fees:refreshStudentCharges', { studentId });
+    await ctx.invoke('student-fees:resetCharges');
 
     expect(billed(studentId)).toEqual([
       ['ANNUAL', null, 120],

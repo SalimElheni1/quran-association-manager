@@ -121,6 +121,13 @@ Billing rules:
   (`charge_generation_day`, default 25), under the academic year that month belongs to.
 - **Paid or partly paid charges are never changed.** Re-billing (a fee change, a new age group)
   only replaces charges with nothing paid on them.
+- **A new monthly fee applies from the next month.** When an age group's or the branch's monthly
+  fee changes, the current month (and earlier ones) keep the amount they were billed, even
+  unpaid; months already billed in advance are billed again at the new fee. A later refresh or
+  payment does not change that. The unpaid annual charge is billed again at the new annual fee.
+  The current month is billed again at the current fees only when the student's own situation
+  changes (classes, discount, fee category, status, chosen fee group), when the age group starts
+  paying differently (monthly or annually), or by «إعادة ضبط الرسوم».
 - **One charge per student and month, one annual charge per student and academic year**
   (cancelled ones included: restoring a deleted student brings them back). Charges are generated
   inside a transaction, transactions run one at a time, and the unique indexes

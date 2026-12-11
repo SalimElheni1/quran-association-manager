@@ -10,6 +10,7 @@ jest.mock('../src/main/logger');
 jest.mock('../src/main/feeChargeScheduler');
 jest.mock('../src/main/handlers/studentFeeHandlers', () => ({
   checkAndGenerateChargesForAllStudents: jest.fn(),
+  rebillLaterMonthsForAllStudents: jest.fn().mockResolvedValue(0),
 }));
 
 // Note: 'joi' is automatically mocked by the jest.config.js moduleNameMapper
