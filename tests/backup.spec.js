@@ -168,5 +168,46 @@ describe('Backup Manager', () => {
         expect(isBackupDue({ backup_frequency: 'monthly', backup_time: pastTime() })).toBe(false);
       });
     });
+
+    describe('at a fixed time: 29 September 2026, 14:00', () => {
+      const NOW = new Date(2026, 8, 29, 14, 0, 0);
+      const hoursAgo = (n) => new Date(NOW.getTime() - n * 60 * 60 * 1000).toISOString();
+      const due = (backup_frequency, backup_time, lastHoursAgo) => {
+        mockStore.get.mockReturnValue({ timestamp: hoursAgo(lastHoursAgo) });
+        return isBackupDue({ backup_frequency, backup_time });
+      };
+
+      beforeEach(() => jest.useFakeTimers({ now: NOW }));
+      afterEach(() => jest.useRealTimers());
+
+      describe("before today's backup time (18:00), a missed backup is caught up", () => {
+        it.each([
+          ['daily', 25, true],
+          ['daily', 20, false],
+          ['weekly', 24 * 7 + 1, true],
+          ['weekly', 24 * 6, false],
+          ['monthly', 24 * 30 + 1, true],
+          ['monthly', 24 * 29, false],
+          ['an unknown frequency', 24 * 365, false],
+        ])('%s, last backup %i hours ago: due %s', (frequency, lastHoursAgo, expected) => {
+          expect(due(frequency, '18:00', lastHoursAgo)).toBe(expected);
+        });
+      });
+
+      describe("after today's backup time (09:00), once a backup has run today", () => {
+        it.each([
+          ['daily', false],
+          ['weekly', false],
+          ['monthly', false],
+        ])('%s is not due again', (frequency, expected) => {
+          // The last backup ran at 10:00 today.
+          expect(due(frequency, '09:00', 4)).toBe(expected);
+        });
+      });
+
+      it('without a backup time, an unknown frequency is never due', () => {
+        expect(due('hourly', undefined, 24 * 365)).toBe(false);
+      });
+    });
   });
 });
