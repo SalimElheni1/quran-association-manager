@@ -64,6 +64,21 @@ if (isE2E) {
   };
 }
 
+// One app per data directory: a second launch would open the same database alongside this one
+// (migrations, fee catch-up and schedulers twice). It brings this window back and quits instead.
+// After the E2E block, so each test run, with its own userData, has its own lock.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+}
+
 // =================================================================================
 // PRODUCTION CRASH LOGGER
 // =================================================================================
@@ -90,7 +105,7 @@ const db = require('../db/db');
 const { refreshSettings } = require('./settingsManager');
 const { requireRoles } = require('./authMiddleware');
 const sessionManager = require('./sessionManager');
-const { installIpcGuard } = require('./ipcSecurity');
+const { installIpcGuard, holdProtectedChannelsUntil } = require('./ipcSecurity');
 const { IMAGE_EXTENSIONS, isSafeRelativePath, findImageFile } = require('./imagePaths');
 const {
   registerFinancialHandlers,
@@ -200,6 +215,63 @@ const createWindow = () => {
   return mainWindow;
 };
 
+// Settles in the page once its first frame has been drawn: the second animation frame only runs
+// after the first one was.
+const AFTER_FIRST_FRAME =
+  'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))';
+
+/**
+ * Resolves once the window is on screen and has drawn its first frame. A fixed delay would be
+ * too short on a slow PC and wasted on a fast one. Also resolves 2 s after the window was shown
+ * without drawing (a window minimised at once gets no animation frames), and 10 s after it was
+ * created if it is never shown ('ready-to-show' never came: a GPU problem, a window started
+ * hidden): the start-up maintenance must always run, the protected channels wait for it.
+ * @param {BrowserWindow} window
+ * @returns {Promise<void>}
+ */
+const firstScreenDrawn = (window) =>
+  new Promise((resolve) => {
+    let timer;
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    timer = setTimeout(done, 10000);
+    window.once('show', () => {
+      clearTimeout(timer);
+      timer = setTimeout(done, 2000);
+      window.webContents.executeJavaScript(AFTER_FIRST_FRAME).then(done, done);
+    });
+  });
+
+/**
+ * Starts the backup and fee charge schedulers with the saved settings and bills the charges
+ * missed while the app was closed. Never rejects: a failure here must not stop the app.
+ */
+const runStartupMaintenance = async () => {
+  try {
+    log('Loading settings and starting automated schedulers...');
+    const { internalGetSettingsHandler } = require('./handlers/settingsHandlers');
+    const { settings } = await internalGetSettingsHandler();
+
+    if (settings) {
+      // Start backup scheduler
+      backupManager.startScheduler(settings);
+
+      // Start fee charge scheduler
+      startFeeChargeScheduler(settings);
+      // Run startup check for missing charges (handles offline app scenario)
+      await onFeeChargeStartup(settings);
+      log('Automated schedulers started successfully.');
+    } else {
+      log('No settings found, schedulers will start when settings are configured.');
+    }
+  } catch (error) {
+    logError('Failed to start automated schedulers:', error);
+    // Don't fail app startup for scheduler issues
+  }
+};
+
 /**
  * Main application initialization logic.
  * This function is exported for testing purposes.
@@ -269,36 +341,15 @@ const initializeApp = async () => {
     }
     // =============================================================================
 
-    // =============================================================================
-    // START AUTOMATED SCHEDULERS
-    // =============================================================================
-    // Start backup and fee charge schedulers with current settings
-    try {
-      log('Loading settings and starting automated schedulers...');
-      const { internalGetSettingsHandler } = require('./handlers/settingsHandlers');
-      const { settings } = await internalGetSettingsHandler();
-
-      if (settings) {
-        // Start backup scheduler
-        backupManager.startScheduler(settings);
-
-        // Start fee charge scheduler
-        startFeeChargeScheduler(settings);
-        // Run startup check for missing charges (handles offline app scenario)
-        await onFeeChargeStartup(settings);
-        log('Automated schedulers started successfully.');
-      } else {
-        log('No settings found, schedulers will start when settings are configured.');
-      }
-    } catch (error) {
-      logError('Failed to start automated schedulers:', error);
-      // Don't fail app startup for scheduler issues
-    }
-    // =============================================================================
-
     Menu.setApplicationMenu(null);
 
     const mainWindow = createWindow();
+
+    // The schedulers and the fee catch-up start once the window has drawn its first screen: the
+    // catch-up keeps the main process busy (it bills every student), and the window is not
+    // drawn while it is. Until it has finished, protected IPC channels wait for it, so no screen
+    // reads charges half-way through; the login screen does not wait.
+    holdProtectedChannelsUntil(firstScreenDrawn(mainWindow).then(runStartupMaintenance));
 
     // Register a custom protocol to safely serve images from the app's data directory.
     // This prevents exposing the entire filesystem to the renderer process.
@@ -432,7 +483,9 @@ const initializeApp = async () => {
 };
 
 // This is the main entry point for the application
-app.whenReady().then(initializeApp);
+if (isFirstInstance) {
+  app.whenReady().then(initializeApp);
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
@@ -452,6 +505,7 @@ ipcMain.on('logout', (event) => {
 
 // Gracefully close the database and stop schedulers when the app is about to quit
 app.on('will-quit', async () => {
+  if (!isFirstInstance) return; // a second launch opened nothing (and shares the log file)
   log('App is quitting, stopping schedulers and closing database.');
   try {
     // Stop automated schedulers
