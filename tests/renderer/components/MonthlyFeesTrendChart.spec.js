@@ -3,6 +3,7 @@ import { render, waitFor } from '@testing-library/react';
 import MonthlyFeesTrendChart from '@renderer/components/dashboard/MonthlyFeesTrendChart';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { toLocalISODate } from '@renderer/utils/dates';
+import { formatTND } from '@renderer/utils/money';
 
 jest.mock('@renderer/hooks/usePermissions');
 // The shared setup mocks react-bootstrap without Card.Header/Spinner; ChartCard needs the real ones.
@@ -57,8 +58,8 @@ describe('MonthlyFeesTrendChart', () => {
 
     await waitFor(() => expect(barTitles(container)).toHaveLength(12));
     const titles = barTitles(container);
-    expect(titles[11]).toContain(': 120 ');
-    expect(titles.slice(0, 11).every((t) => t.includes(': 0 '))).toBe(true);
+    expect(titles[11]).toContain(`: ${formatTND(120)} `);
+    expect(titles.slice(0, 11).every((t) => t.includes(`: ${formatTND(0)} `))).toBe(true);
   });
 
   it('renders nothing and does not fetch without the financials permission', () => {

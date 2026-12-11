@@ -5,6 +5,7 @@ import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import ChartCard from '@renderer/components/dashboard/ChartCard';
 import { toLocalISODate } from '@renderer/utils/dates';
+import { formatTND } from '@renderer/utils/money';
 import { error as logError } from '@renderer/utils/logger';
 
 const MONTHS = [
@@ -148,7 +149,7 @@ function MonthlyFeesTrendChart() {
                 rx={2}
                 className="ftn-chart-bar"
               >
-                <title>{`${d.label}: ${d.total} د.ت`}</title>
+                <title>{`${d.label}: ${formatTND(d.total)} د.ت`}</title>
               </rect>
             );
           })}

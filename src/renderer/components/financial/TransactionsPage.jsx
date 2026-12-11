@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Button, Card } from 'react-bootstrap';
+import { Alert, Button, Card } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import TransactionTable from '@renderer/components/financial/TransactionTable';
 import ShowDeletedSwitch from '@renderer/components/common/ShowDeletedSwitch';
@@ -63,7 +63,14 @@ function TransactionsPage({ type }) {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printTransaction, setPrintTransaction] = useState(null);
 
-  const { transactions, pagination, loading, refresh } = useTransactions(filters);
+  const { transactions, pagination, loading, error, refresh } = useTransactions(filters);
+
+  // A page past the end (its last row voided, or fewer rows after a reload) moves to the last one.
+  useEffect(() => {
+    if (pagination && pagination.totalPages > 0 && filters.page > pagination.totalPages) {
+      setFilters((prev) => ({ ...prev, page: pagination.totalPages }));
+    }
+  }, [pagination, filters.page]);
 
   // Listen for import completion events and financial data changes to refresh data
   useEffect(() => {
@@ -182,18 +189,28 @@ function TransactionsPage({ type }) {
             />
           </div>
 
-          <TransactionTable
-            transactions={transactions}
-            loading={loading}
-            onEdit={filters.showVoided ? undefined : handleEdit}
-            onDelete={filters.showVoided ? undefined : handleDeleteRequest}
-            onPrint={handlePrint}
-            pagination={pagination}
-            onPageChange={(page) => setFilters((prev) => ({ ...prev, page }))}
-            onPageSizeChange={(pageSize, page) =>
-              setFilters((prev) => ({ ...prev, limit: pageSize, page }))
-            }
-          />
+          {error && (
+            <Alert variant="danger" className="d-flex justify-content-between align-items-center">
+              <span>تعذر تحميل العمليات المالية. حاول مرة أخرى.</span>
+              <Button variant="outline-danger" size="sm" onClick={() => refresh()}>
+                إعادة المحاولة
+              </Button>
+            </Alert>
+          )}
+          {!error && (
+            <TransactionTable
+              transactions={transactions}
+              loading={loading}
+              onEdit={filters.showVoided ? undefined : handleEdit}
+              onDelete={filters.showVoided ? undefined : handleDeleteRequest}
+              onPrint={handlePrint}
+              pagination={pagination}
+              onPageChange={(page) => setFilters((prev) => ({ ...prev, page }))}
+              onPageSizeChange={(pageSize, page) =>
+                setFilters((prev) => ({ ...prev, limit: pageSize, page }))
+              }
+            />
+          )}
         </Card.Body>
       </Card>
 

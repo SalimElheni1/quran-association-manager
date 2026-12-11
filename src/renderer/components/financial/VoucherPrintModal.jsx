@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Button } from 'react-bootstrap';
 import PrintIcon from '@renderer/components/icons/PrintIcon';
+import { formatTND } from '@renderer/utils/money';
 import {
   IN_KIND_CATEGORY,
   parseInKindDetails,
@@ -25,13 +26,6 @@ function VoucherPrintModal({ show, transaction, onHide }) {
     window.print();
   };
 
-  const formatAmount = (amount) => {
-    return new Intl.NumberFormat('ar-TN', {
-      minimumFractionDigits: 3,
-      maximumFractionDigits: 3,
-    }).format(amount);
-  };
-
   const formatDate = (date) => {
     return new Date(date).toLocaleDateString('ar-TN');
   };
@@ -51,7 +45,7 @@ function VoucherPrintModal({ show, transaction, onHide }) {
   // Its description holds the donated item as JSON: print it in words.
   const inKindItem = isInKind ? parseInKindDetails(transaction.description) : null;
   const statement = inKindItem
-    ? describeInKindItem(inKindItem, formatAmount)
+    ? describeInKindItem(inKindItem, formatTND)
     : transaction.description || transaction.notes || '-';
 
   return (
@@ -78,7 +72,7 @@ function VoucherPrintModal({ show, transaction, onHide }) {
               </tr>
               <tr>
                 <th>المبلغ:</th>
-                <td className="voucher-amount">{formatAmount(transaction.amount)} د.ت</td>
+                <td className="voucher-amount">{formatTND(transaction.amount)} د.ت</td>
               </tr>
               <tr>
                 <th>طريقة الدفع:</th>

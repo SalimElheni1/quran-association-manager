@@ -229,9 +229,14 @@ async function handleGetTransactions(event, filters) {
       sql += ' AND t.category = ?';
       params.push(category);
     }
-    if (startDate && endDate) {
-      sql += ' AND t.transaction_date BETWEEN ? AND ?';
-      params.push(startDate, endDate);
+    // Each bound applies on its own: «from» alone or «until» alone is a valid filter.
+    if (startDate) {
+      sql += ' AND t.transaction_date >= ?';
+      params.push(startDate);
+    }
+    if (endDate) {
+      sql += ' AND t.transaction_date <= ?';
+      params.push(endDate);
     }
     if (accountId) {
       sql += ' AND t.account_id = ?';
@@ -279,7 +284,8 @@ async function handleGetTransactions(event, filters) {
     }
   } catch (error) {
     logError('Error in handleGetTransactions:', error);
-    return [];
+    // An empty list would read as «no transactions»: let the screen show the failure.
+    throw new Error('تعذر تحميل العمليات المالية.');
   }
 }
 
@@ -690,11 +696,12 @@ async function handleGetFinancialSummary(_event, period) {
     const { startDate, endDate } = period;
 
     // Get income grouped by receipt_type only (regular transactions)
-    // Exclude legacy categories and student fee related transactions
+    // Exclude legacy categories and student fee related transactions.
+    // An empty receipt type counts as none (as in the reports): a cash donation is then «تبرع».
     const incomeSql = `
       SELECT
         CASE
-          WHEN receipt_type IS NOT NULL AND receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment' THEN receipt_type
+          WHEN NULLIF(receipt_type, '') IS NOT NULL AND receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment' THEN receipt_type
           WHEN category = 'التبرعات النقدية' THEN 'تبرع'
           ELSE category
         END as category,
@@ -707,7 +714,7 @@ async function handleGetFinancialSummary(_event, period) {
         AND (receipt_type IS NULL OR (receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment'))
       GROUP BY
         CASE
-          WHEN receipt_type IS NOT NULL AND receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment' THEN receipt_type
+          WHEN NULLIF(receipt_type, '') IS NOT NULL AND receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment' THEN receipt_type
           WHEN category = 'التبرعات النقدية' THEN 'تبرع'
           ELSE category
         END
@@ -771,15 +778,8 @@ async function handleGetFinancialSummary(_event, period) {
     };
   } catch (error) {
     logError('Error in handleGetFinancialSummary:', error);
-    return {
-      totalIncome: 0,
-      totalExpenses: 0,
-      balance: 0,
-      transactionCount: 0,
-      incomeByCategory: [],
-      expensesByCategory: [],
-      recentTransactions: [],
-    };
+    // Zero totals would read as a period without money: let the screen show the failure.
+    throw new Error('تعذر تحميل الملخص المالي.');
   }
 }
 

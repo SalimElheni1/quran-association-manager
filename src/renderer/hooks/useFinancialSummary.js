@@ -4,11 +4,13 @@ import { error as logError } from '@renderer/utils/logger';
 /**
  * Custom hook for financial summary data
  * @param {Object} period - Period with startDate and endDate
- * @returns {Object} - summary, loading, refresh function
+ * @returns {Object} - summary, loading, error (true when the summary could not be loaded),
+ *   refresh function
  */
 export function useFinancialSummary(period) {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   const fetchSummary = useCallback(async () => {
     if (!period || !period.startDate || !period.endDate) {
@@ -29,17 +31,12 @@ export function useFinancialSummary(period) {
         ...data,
         incomeByCategory: filteredIncomeByCategory,
       });
+      setError(false);
     } catch (err) {
       logError('Failed to fetch financial summary:', err);
-      setSummary({
-        totalIncome: 0,
-        totalExpenses: 0,
-        balance: 0,
-        transactionCount: 0,
-        incomeByCategory: [],
-        expensesByCategory: [],
-        recentTransactions: [],
-      });
+      // Zero totals would read as a period without money.
+      setSummary(null);
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -52,6 +49,7 @@ export function useFinancialSummary(period) {
   return {
     summary,
     loading,
+    error,
     refresh: fetchSummary,
   };
 }

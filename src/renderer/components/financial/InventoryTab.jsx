@@ -10,6 +10,7 @@ import { toast } from 'react-toastify';
 import { error as logError } from '@renderer/utils/logger';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
+import { formatTND } from '@renderer/utils/money';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import ImportIcon from '@renderer/components/icons/ImportIcon';
 import ShowDeletedSwitch from '@renderer/components/common/ShowDeletedSwitch';
@@ -201,8 +202,8 @@ function InventoryTab() {
         </td>
         <td>{item.category}</td>
         <td>{item.quantity}</td>
-        <td>{item.unit_value ? `${item.unit_value.toFixed(2)}` : 'غير محدد'}</td>
-        <td>{item.total_value ? `${item.total_value.toFixed(2)}` : 'غير محدد'}</td>
+        <td>{item.unit_value ? formatTND(item.unit_value) : 'غير محدد'}</td>
+        <td>{item.total_value ? formatTND(item.total_value) : 'غير محدد'}</td>
         <td>{item.acquisition_source || 'غير محدد'}</td>
         <td>
           {!canManageInventory ? null : item.deleted_at ? (

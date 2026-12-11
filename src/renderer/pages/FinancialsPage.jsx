@@ -67,7 +67,14 @@ function FinancialsPage() {
           الشؤون المالية
         </Card.Header>
         <Card.Body>
-          <Tabs activeKey={activeTab} onSelect={setActiveTab} id="financials-tabs" className="mb-3">
+          {/* A tab loads its data when first opened, not all seven at once. */}
+          <Tabs
+            activeKey={activeTab}
+            onSelect={setActiveTab}
+            id="financials-tabs"
+            className="mb-3"
+            mountOnEnter
+          >
             <Tab eventKey="dashboard" title="لوحة التحكم">
               <FinancialDashboard />
             </Tab>

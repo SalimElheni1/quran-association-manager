@@ -6,8 +6,9 @@ import { useCategories } from '@renderer/hooks/useCategories';
 function TransactionFilters({ type, filters, onChange }) {
   const { categories } = useCategories(type);
 
+  // Other filters change what the pages hold: start again from the first page.
   const handleChange = (field, value) => {
-    onChange({ ...filters, [field]: value });
+    onChange({ ...filters, [field]: value, page: 1 });
   };
 
   return (

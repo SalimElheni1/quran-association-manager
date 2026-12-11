@@ -1,5 +1,6 @@
 import React from 'react';
 import { Card } from 'react-bootstrap';
+import { formatTND } from '@renderer/utils/money';
 
 /**
  * CategoryChart - Display category breakdown as simple list
@@ -9,13 +10,6 @@ import { Card } from 'react-bootstrap';
  */
 function CategoryChart({ title, data = [], variant = 'primary' }) {
   const total = data.reduce((sum, item) => sum + (item.total || item.amount || 0), 0);
-
-  const formatAmount = (amount) => {
-    return new Intl.NumberFormat('ar-TN', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount || 0);
-  };
 
   const getPercentage = (amount) => {
     if (total === 0) return 0;
@@ -38,7 +32,7 @@ function CategoryChart({ title, data = [], variant = 'primary' }) {
                 <div key={index} className="category-item mb-3">
                   <div className="d-flex justify-content-between mb-1">
                     <span>{item.category}</span>
-                    <span className="fw-bold">{formatAmount(amount)} د.ت</span>
+                    <span className="fw-bold">{formatTND(amount)} د.ت</span>
                   </div>
                   <div className="progress" style={{ height: '8px' }}>
                     <div

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
+import { formatTND } from '@renderer/utils/money';
 
 const initialFormData = {
   item_name: '',
@@ -17,6 +18,7 @@ const initialFormData = {
 function InventoryFormModal({ show, onHide, onSave, item }) {
   const [formData, setFormData] = useState(initialFormData);
   const [categories, setCategories] = useState([]);
+  const [saving, setSaving] = useState(false);
 
   const isEditMode = item != null;
 
@@ -50,14 +52,22 @@ function InventoryFormModal({ show, onHide, onSave, item }) {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (e) => {
+  // The parent closes the dialog once the item is saved; a failed save keeps what was typed.
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onSave(formData);
-    onHide(); // Close modal on save
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onSave(formData);
+    } catch {
+      // The parent has already told the user why.
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <Modal show={show} onHide={onHide} centered size="lg" backdrop="static">
+    <Modal show={show} onHide={saving ? undefined : onHide} centered size="lg" backdrop="static">
       <Modal.Header closeButton>
         <Modal.Title>{isEditMode ? 'تعديل صنف' : 'إضافة صنف جديد'}</Modal.Title>
       </Modal.Header>
@@ -158,7 +168,7 @@ function InventoryFormModal({ show, onHide, onSave, item }) {
                 <Form.Label>القيمة الإجمالية</Form.Label>
                 <Form.Control
                   type="text"
-                  value={(formData.quantity * formData.unit_value).toFixed(3) + ' د.ت'}
+                  value={formatTND(formData.quantity * formData.unit_value) + ' د.ت'}
                   readOnly
                   disabled
                 />
@@ -217,8 +227,8 @@ function InventoryFormModal({ show, onHide, onSave, item }) {
           </Form.Group>
 
           <div className="d-grid">
-            <Button variant="primary" type="submit">
-              {isEditMode ? 'حفظ التعديلات' : 'إضافة الصنف'}
+            <Button variant="primary" type="submit" disabled={saving}>
+              {saving ? 'جاري الحفظ...' : isEditMode ? 'حفظ التعديلات' : 'إضافة الصنف'}
             </Button>
           </div>
         </Form>

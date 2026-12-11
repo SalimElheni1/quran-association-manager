@@ -48,7 +48,10 @@ const studentPaymentFields = [
 const StudentFeesTab = () => {
   const { hasPermission } = usePermissions();
   const [students, setStudents] = useState([]);
+  // `loading` covers the first load only (full spinner); later reloads keep the list, the page
+  // and any open dialog on screen and show `refreshing` instead.
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [feesConfigured, setFeesConfigured] = useState(true);
   const [showChargesModal, setShowChargesModal] = useState(false);
@@ -84,13 +87,19 @@ const StudentFeesTab = () => {
   // and the amount still owed for it.
   const [paymentYear, setPaymentYear] = useState(getAcademicYearString());
   const [paymentBalance, setPaymentBalance] = useState(0);
+  // Whether the payment dialog was opened for the current year (not an earlier year's arrears).
+  const [paymentForCurrentYear, setPaymentForCurrentYear] = useState(true);
   // Fee group of the student in the details dialog, for students in several age groups.
   const [feeGroup, setFeeGroup] = useState(null);
   const [feeGroupChoice, setFeeGroupChoice] = useState('');
   const [isSavingFeeGroup, setIsSavingFeeGroup] = useState(false);
   // The current academic year as the main process computes it from the configured start month,
   // so the list, balances and payments use the same year as the charges.
-  const { academicYear: configuredYear, loaded: academicYearLoaded } = useAcademicYear();
+  const {
+    academicYear: configuredYear,
+    loaded: academicYearLoaded,
+    reload: reloadAcademicYear,
+  } = useAcademicYear();
   const academicYearRef = useRef(academicYear);
   academicYearRef.current = academicYear;
 
@@ -109,9 +118,25 @@ const StudentFeesTab = () => {
   useEffect(() => {
     if (!academicYearLoaded) return;
     setAcademicYear(configuredYear);
-    setPaymentYear(configuredYear);
+    setCurrentPage(1);
     loadStudents(configuredYear);
   }, [configuredYear, academicYearLoaded]);
+
+  // A tab left open across the start of a new academic year moves on to it: re-check the
+  // configured year when the window comes back and every minute (as the financial dashboard does).
+  useEffect(() => {
+    const recheckYear = () => {
+      if (document.visibilityState !== 'hidden') reloadAcademicYear();
+    };
+    const timer = setInterval(recheckYear, 60 * 1000);
+    window.addEventListener('focus', recheckYear);
+    document.addEventListener('visibilitychange', recheckYear);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', recheckYear);
+      document.removeEventListener('visibilitychange', recheckYear);
+    };
+  }, [reloadAcademicYear]);
 
   useEffect(() => {
     checkFeesConfiguration();
@@ -246,15 +271,16 @@ const StudentFeesTab = () => {
 
   const loadStudents = async (year = academicYearRef.current) => {
     try {
-      setLoading(true);
+      setRefreshing(true);
       const studentsWithFees = await window.electronAPI.studentFeesGetAll(year);
       setStudents(studentsWithFees);
-      setCurrentPage(1);
+      setError(null);
     } catch (err) {
       console.error('[StudentFeesTab] Error loading students:', err);
-      setError('Failed to load students.');
+      setError('تعذر تحميل قائمة رسوم الطلاب. حاول مرة أخرى.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -264,6 +290,11 @@ const StudentFeesTab = () => {
   const indexOfFirstStudent = indexOfLastStudent - itemsPerPage;
   const currentStudents = filteredStudents.slice(indexOfFirstStudent, indexOfLastStudent);
   const totalPages = Math.ceil(filteredStudents.length / itemsPerPage);
+
+  // After a reload the list can be shorter: stay on the same page, or the last one that exists.
+  useEffect(() => {
+    if (currentPage > Math.max(totalPages, 1)) setCurrentPage(Math.max(totalPages, 1));
+  }, [currentPage, totalPages]);
 
   const handlePageChange = (page) => {
     setCurrentPage(page);
@@ -294,9 +325,9 @@ const StudentFeesTab = () => {
         parseInt(feeGroupChoice, 10),
       );
       toast.success('تم حفظ فئة الرسوم وتحديث رسوم السنة غير المدفوعة');
+      // The list reloads on this event.
       window.dispatchEvent(new Event('financial-data-changed'));
       await openChargesModal(selectedStudent);
-      loadStudents();
     } catch (err) {
       toast.error(err.message || 'فشل في حفظ فئة الرسوم');
     } finally {
@@ -307,8 +338,15 @@ const StudentFeesTab = () => {
   const openPaymentModal = async (student, year = academicYear, balance = student.balance) => {
     setSelectedStudent(student);
     setPaymentYear(year);
+    setPaymentForCurrentYear(year === academicYear);
     setPaymentBalance(balance);
     setPaymentDate(toLocalISODate(new Date()));
+    // A new form for each student: nothing typed for a previous one (then cancelled) is kept.
+    setPaymentAmount('');
+    setPaymentMethod('CASH');
+    setReceiptNumber('');
+    setCheckNumber('');
+    setNotes('');
     const history = await window.electronAPI.studentFeesGetPaymentHistory(student.id, year);
     setPaymentHistory(history);
     setShowPaymentModal(true);
@@ -323,6 +361,19 @@ const StudentFeesTab = () => {
 
     try {
       setIsSavingPayment(true);
+      // The academic year may have changed since the dialog opened (1 September passed): a
+      // payment for the current year then goes to the new one, after the user saw its balance.
+      if (paymentForCurrentYear) {
+        const latest = await reloadAcademicYear();
+        if (latest && latest.academicYear !== paymentYear) {
+          setPaymentYear(latest.academicYear);
+          await refreshPaymentHistory(selectedStudent, latest.academicYear);
+          toast.warn(
+            `بدأت سنة دراسية جديدة (${latest.academicYear}). راجع المبلغ المستحق ثم أعد تسجيل الدفعة.`,
+          );
+          return;
+        }
+      }
       const paymentDetails = {
         student_id: selectedStudent.id,
         amount: parseFloat(paymentAmount),
@@ -351,7 +402,7 @@ const StudentFeesTab = () => {
       setReceiptNumber('');
       setCheckNumber('');
       setNotes('');
-      loadStudents(); // Refresh the list
+      // The list reloads on the financial-data-changed event.
     } catch (err) {
       const errorMessage = err.message || 'فشل في تسجيل الدفعة. يرجى المحاولة مرة أخرى.';
       toast.error(errorMessage);
@@ -362,11 +413,11 @@ const StudentFeesTab = () => {
 
   // Reloads the payment dialog's history and balance for the year the dialog shows (the current
   // year, or an earlier year whose arrears are being paid).
-  const refreshPaymentHistory = async (student) => {
+  const refreshPaymentHistory = async (student, year = paymentYear) => {
     try {
       const [history, summary] = await Promise.all([
-        window.electronAPI.studentFeesGetPaymentHistory(student.id, paymentYear),
-        window.electronAPI.studentFeesGetBalanceSummary(student.id, paymentYear),
+        window.electronAPI.studentFeesGetPaymentHistory(student.id, year),
+        window.electronAPI.studentFeesGetBalanceSummary(student.id, year),
       ]);
       setPaymentHistory(history || []);
       if (summary && typeof summary.balance === 'number') setPaymentBalance(summary.balance);
@@ -395,10 +446,10 @@ const StudentFeesTab = () => {
         await window.electronAPI.studentFeesRefundPayment(payment.id);
         toast.success('تم استرجاع الدفعة بنجاح');
       }
+      // The list reloads on this event.
       window.dispatchEvent(new Event('financial-data-changed'));
       if (selectedStudent) {
         await refreshPaymentHistory(selectedStudent);
-        loadStudents(); // Refresh the list
       }
     } catch (err) {
       toast.error(err.message || 'فشلت العملية. يرجى المحاولة مرة أخرى.');
@@ -510,7 +561,8 @@ const StudentFeesTab = () => {
                     <ExportIcon className="ms-2" /> تصدير البيانات
                   </Button>
                 )}
-                <Button variant="primary" onClick={loadStudents}>
+                <Button variant="primary" onClick={() => loadStudents()} disabled={refreshing}>
+                  {refreshing && <Spinner animation="border" size="sm" className="ms-2" />}
                   تحديث
                 </Button>
               </div>
