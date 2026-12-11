@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0-beta.1] - 2026-12-11
+
+Fixes and speed-ups from the financial and performance review of December 2026
+(`docs/dev/review-2026-12.md`). The first start runs migrations 063–066: make a backup before
+installing.
+
+### Changed
+
+- **A new fee applies to what is billed next.** When an age group's or the branch's monthly fee
+  changes, the current month keeps the amount it was billed and the new fee applies from the next
+  month; months already billed in advance get the new fee if nothing was paid on them. An annual
+  charge already billed keeps its amount too. «إعادة ضبط الرسوم» still bills both at the new fees.
+- **Fee payments follow the rules of other income:** cash over 500 TND is refused, amounts over
+  500 TND are flagged for a second signature, the account must exist and be active, and the
+  academic year must be valid (`2025/2026` is accepted as `2025-2026`; a year typed as `2026` is
+  refused). The annual charge is settled first, then the months in calendar order.
+- A fee payment can carry the date of its receipt (not a future date). The Excel fee import keeps
+  each receipt's date and records the importing user.
+- The national ID (CIN) field is shown only for students aged 18 and over; a CIN already stored
+  for a younger student is kept.
+- Amounts are shown with 3 decimals (millimes) on the finance screens and in the cash and
+  inventory ledgers. The student fees tab still shows 2.
+
+### Fixed
+
+- **Fee tools no longer lose charges.** «إعادة ضبط الرسوم» no longer deletes unpaid charges it
+  cannot bill again; it only brings the current academic year's charges in line with the fee
+  settings. «توليد الرسوم» refuses an empty, malformed, past or future academic year, and charges
+  billed under a malformed year are removed.
+- **No more «0.00» credits.** Payments, voids and refunds count exact millimes: paying exactly
+  what is owed no longer leaves a phantom credit that blocked voiding earlier payments, and a fully
+  voided or refunded charge is unpaid again. Amounts finer than a millime are refused. Migration
+  064 repairs existing records.
+- **Every student is billed the annual fee**, even after an early registrant. The daily check
+  bills missing annual charges, and start-up respects "automatic generation" being off. Moving,
+  reactivating or restoring a student and changing an age group's fees now bill the same charges;
+  a special class no longer sets the student's standard fee.
+- **Databases created by versions 1.0.2-beta to 1.2.1 open again** («Incorrect password or
+  corrupt database»). They are converted to the current format, and the file as it was is kept
+  next to it.
+- **Reports agree with the dashboard.** The summary, the Word report and the cash ledger give the
+  same income and expense totals as the dashboard. Liquidity («السيولة») counts only money: in-kind
+  donations are part of the income, not of the cash. A month's cash ledger ends where the next one
+  begins. Fee rows have Arabic labels, and the inventory register lists in-kind donations entered
+  on the income form.
+- **In-kind donations:** donations worth more than 500 TND can be recorded, with no payment method
+  and no second signature. Editing one from the income list keeps its item, quantity, value and
+  amount, and its receipt names the item instead of printing raw data.
+- **Transactions:**
+  - new incomes can be saved again after an income was changed into an expense;
+  - fee payments edited from the income page keep their receipt number, method and student;
+    refunds can no longer be voided on their own;
+  - an older cash entry over 500 TND can have its description corrected;
+  - a transaction can no longer be booked to a non-existent account, and a double void no longer
+    reverses the balance twice;
+  - the donor's ID card number is saved and printed on the receipt.
+- **The transactions Excel import** follows the rules of the income and expense screens (date
+  cells, `05/10/2026`, decimal commas, the form's receipt types, in-kind donations, optional columns
+  left out). Each refused row is listed with its reason. An amount stored as text by an older import
+  no longer makes the account balance wrong at start-up.
+- **Finance screens:** the student fees refresh button works; the fee tab follows a new academic
+  year; lists keep their page and open dialogs on reload; date filters work with one bound; read
+  errors are shown instead of zero totals; cash donations with an empty receipt type count as
+  «تبرع»; the inventory form no longer saves twice.
+- Opening the app while it is already open brings its window back instead of starting a second
+  copy on the same data.
+- A PDF export no longer waits forever; it fails with the reason.
+
+### Performance
+
+- The app opens about a third faster: the Excel, Word, PDF and ZIP libraries load on first use,
+  and the login screen appears before the charges missed while the app was closed are billed.
+- Indexes on the lookups that read whole tables, and each query compiled once: the fee list,
+  monthly billing, voiding payments and the financial summaries are much faster with many students,
+  and resetting a year's charges takes a fraction of a second instead of several seconds.
+- The fees list loads with six queries instead of three per student (about 10 times faster with
+  2,000 students).
+- The students search waits for a pause in typing and no longer reloads the filter lists on every
+  keystroke.
+- Finance tabs load their data when first opened, and a payment reloads the fee list once instead
+  of twice.
+
 ## [1.4.2] - 2026-11-14
 
 Security and reliability fixes from the October 2026 review (`docs/dev/review-2026-10.md`).
