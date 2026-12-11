@@ -35,15 +35,14 @@ async function addExpense(page, { voucher, amount, category, day }) {
   await expectNoModal(page);
 }
 
-/** Formats an amount exactly like TransactionTable (Intl ar-TN, TND, 3 decimals). */
+/** Formats an amount exactly like TransactionTable (formatTND: ar-TN, 3 decimals, then د.ت). */
 function formatCurrency(page, value) {
   return page.evaluate(
     (v) =>
-      new Intl.NumberFormat('ar-TN', {
-        style: 'currency',
-        currency: 'TND',
+      `${new Intl.NumberFormat('ar-TN', {
         minimumFractionDigits: 3,
-      }).format(v),
+        maximumFractionDigits: 3,
+      }).format(v)} د.ت`,
     value,
   );
 }
