@@ -6,10 +6,10 @@
 //
 // Output: one line `LOADED_PACKAGES=<JSON array of package names>` on stdout.
 
-const fs = require('fs');
-const Module = require('module');
-const os = require('os');
-const path = require('path');
+const fs = require('node:fs');
+const Module = require('node:module');
+const os = require('node:os');
+const path = require('node:path');
 
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'qbm-startup-modules-'));
 const noop = () => {};
@@ -54,6 +54,7 @@ for (const file of Object.keys(require.cache)) {
     packages.add(match[1].replace('\\', '/'));
   }
 }
-process.stdout.write(`\nLOADED_PACKAGES=${JSON.stringify([...packages].sort())}\n`, () =>
-  process.exit(0),
+process.stdout.write(
+  `\nLOADED_PACKAGES=${JSON.stringify([...packages].sort((a, b) => a.localeCompare(b)))}\n`,
+  () => process.exit(0),
 );
