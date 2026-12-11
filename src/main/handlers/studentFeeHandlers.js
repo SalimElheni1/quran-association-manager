@@ -2314,7 +2314,8 @@ function registerStudentFeeHandlers() {
           // The age groups of each student's active classes: ENROLLED_FEE_GROUPS_SQL for all.
           const branchFees = await getBranchFees();
           const groupRows = await db.allQuery(
-            `SELECT cs.student_id, ag.id, ag.annual_fee, ag.monthly_fee, s.fee_age_group_id
+            `SELECT cs.student_id, ag.id, ag.annual_fee, ag.monthly_fee, s.fee_age_group_id,
+                    MAX(CASE WHEN c.fee_type = 'standard' THEN 1 ELSE 0 END) AS has_standard
              FROM classes c
              JOIN class_students cs ON c.id = cs.class_id
              JOIN age_groups ag ON ag.id = c.age_group_id
@@ -2351,8 +2352,12 @@ function registerStudentFeeHandlers() {
             totalPaid = Math.round(totalPaid * 100) / 100;
             totalCredit = Math.round(totalCredit * 100) / 100;
 
-            // resolveStudentFeeGroup's needsChoice: groups with different fees and none chosen.
-            const groups = (groupsByStudent.get(student.id) || []).map((row) => ({
+            // resolveStudentFeeGroup's needsChoice: the groups of the student's standard classes
+            // when there are any (a special class adds its own fee only), with different fees and
+            // none chosen.
+            const rows = groupsByStudent.get(student.id) || [];
+            const standardRows = rows.filter((row) => Number(row.has_standard) === 1);
+            const groups = (standardRows.length > 0 ? standardRows : rows).map((row) => ({
               id: row.id,
               annualFee: row.annual_fee ?? branchFees.annual,
               monthlyFee: row.monthly_fee ?? branchFees.monthly,
