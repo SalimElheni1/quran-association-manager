@@ -28,6 +28,7 @@ const mockApp = {
   getPath: jest.fn((name) => `/mock/path/${name}`),
   getAppPath: jest.fn(() => path.resolve('/mock/app/path')),
   quit: jest.fn(),
+  requestSingleInstanceLock: jest.fn(() => true),
   whenReady: jest.fn().mockResolvedValue(),
   on: jest.fn(),
 };
@@ -71,6 +72,9 @@ describe('safe-image protocol (SEC-009 hardening)', () => {
   let initializeApp;
 
   beforeEach(async () => {
+    // initializeApp arms timers for the start-up maintenance: fake ones are dropped after each
+    // test instead of firing once this file is done.
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     jest.clearAllMocks();
     mockApp.isPackaged = false;
     process.env.JWT_SECRET = 'test-secret';
@@ -79,6 +83,10 @@ describe('safe-image protocol (SEC-009 hardening)', () => {
     initializeApp = require('../src/main/index').initializeApp;
     await initializeApp();
     expect(protocolHandler).toBeDefined();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   const invoke = (url) =>
