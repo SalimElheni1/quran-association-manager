@@ -1,5 +1,7 @@
 const { dialog } = require('electron');
-const ExcelJS = require('exceljs');
+// exceljs is loaded on the first export, not at start-up.
+let ExcelJS;
+const excel = () => (ExcelJS ??= require('exceljs'));
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
 
@@ -84,7 +86,7 @@ async function generateCashLedgerReport(event, { period }) {
 
     if (!filePath) return { cancelled: true };
 
-    const workbook = new ExcelJS.Workbook();
+    const workbook = new (excel().Workbook)();
     const worksheet = workbook.addWorksheet(monthYear, {
       pageSetup: {
         paperSize: 9, // A4

@@ -1,9 +1,12 @@
 const fs = require('fs').promises;
 const fsSync = require('fs');
-const PizZip = require('pizzip');
+// pizzip and exceljs are loaded on first use, not at start-up.
+let PizZip;
+const pizzip = () => (PizZip ??= require('pizzip'));
 const path = require('path');
 const Store = require('electron-store');
-const ExcelJS = require('exceljs');
+let ExcelJS;
+const excel = () => (ExcelJS ??= require('exceljs'));
 const { log, error: logError, warn: logWarn } = require('./logger');
 const backupManager = require('./backupManager');
 const {
@@ -486,7 +489,7 @@ async function readBackupPackage(filePath, backupPassword, savedTransferKey) {
     throw new BackupFileError(WRONG_KEY_MESSAGE);
   }
 
-  const zip = new PizZip(zipBuffer);
+  const zip = new (pizzip())(zipBuffer);
   const sqlFile = zip.file('backup.sql');
   const configFile = zip.file('salt.json') || zip.file('config.json'); // config.json: legacy name
   if (!sqlFile || !configFile) {
@@ -1088,7 +1091,7 @@ function generateImportPassword() {
  */
 async function importExcelData(filePath, selectedSheets, context = {}) {
   log(`Starting import with path: ${filePath} and sheets: ${JSON.stringify(selectedSheets)}`);
-  const workbook = new ExcelJS.Workbook();
+  const workbook = new (excel().Workbook)();
   await workbook.xlsx.readFile(filePath);
   const results = { successCount: 0, errorCount: 0, errors: [], newUsers: [] };
 
