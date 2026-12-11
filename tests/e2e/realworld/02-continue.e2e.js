@@ -294,20 +294,30 @@ async function assertSidebarForRole(page, role) {
       'الإعدادات',
     );
   } else if (role === 'Administrator') {
+    // Everything but the users' accounts, which they only read (src/renderer/utils/permissions.js).
     expected.push(
       'شؤون الطلاب',
       'شؤون المعلمين',
       'الفصول الدراسية',
       'الحضور والغياب',
+      'الشؤون المالية',
       'إدارة المستخدمين',
+      'الإعدادات',
     );
-    notExpected.push('الشؤون المالية', 'الإعدادات');
   } else if (role === 'FinanceManager') {
-    expected.push('شؤون الطلاب', 'الشؤون المالية');
-    notExpected.push('شؤون المعلمين', 'الفصول الدراسية', 'الحضور والغياب', 'إدارة المستخدمين');
+    // Finances and attendance; students, teachers and classes read-only.
+    expected.push(
+      'شؤون الطلاب',
+      'شؤون المعلمين',
+      'الفصول الدراسية',
+      'الحضور والغياب',
+      'الشؤون المالية',
+    );
+    notExpected.push('إدارة المستخدمين', 'الإعدادات');
   } else if (role === 'SessionSupervisor') {
-    expected.push('شؤون الطلاب', 'الفصول الدراسية', 'الحضور والغياب');
-    notExpected.push('شؤون المعلمين', 'الشؤون المالية', 'إدارة المستخدمين');
+    // Attendance; students, teachers and classes read-only.
+    expected.push('شؤون الطلاب', 'شؤون المعلمين', 'الفصول الدراسية', 'الحضور والغياب');
+    notExpected.push('الشؤون المالية', 'إدارة المستخدمين', 'الإعدادات');
   }
   for (const label of expected) {
     await expect(page.locator('a.nav-link', { hasText: label })).toBeVisible();
