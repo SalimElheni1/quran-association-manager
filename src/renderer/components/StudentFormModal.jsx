@@ -162,6 +162,9 @@ function StudentFormModal({ show, handleClose, onSave, student }) {
       surahIds: selectedSurahIds,
       hizbIds: selectedHizbIds,
       fee_category: formData.fee_category || 'CAN_PAY',
+      // CIN only applies to adults (18+); don't keep a stale value for minors.
+      national_id:
+        ageCategory && ageCategory !== 'adult' ? null : formData.national_id || null,
       sponsor_name: formData.sponsor_name || null,
       sponsor_phone: formData.sponsor_phone || null,
       sponsor_cin: formData.sponsor_cin || null,
@@ -264,7 +267,7 @@ function StudentFormModal({ show, handleClose, onSave, student }) {
                 )}
               </Form.Group>
             </Row>
-            {(ageCategory === 'teen' || ageCategory === 'adult') && (
+            {ageCategory === 'adult' && (
               <Row>
                 <Form.Group as={Col} md="6" className="mb-3" controlId="formStudentNationalId">
                   <Form.Label>رقم الهوية الوطنية (CIN)</Form.Label>
