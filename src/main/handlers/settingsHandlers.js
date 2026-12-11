@@ -475,10 +475,10 @@ function registerSettingsHandlers(refreshSettings) {
         ],
       );
 
-      // What the group's students pay changed: their unpaid annual charge is billed again. A new
-      // monthly fee applies from the next month: the current month keeps what it was billed, and
-      // months billed in advance are billed again. A change of how the group pays (monthly or
-      // annually) bills the current month again too.
+      // What the group's students pay changed. New fees apply to what is billed next: the annual
+      // charge and the current month keep what they were billed, and months billed in advance
+      // are billed again. A change of how the group pays (monthly or annually) bills the annual
+      // charge and the current month again too.
       if (
         previous &&
         (previous.payment_frequency !== validatedData.payment_frequency ||
@@ -488,7 +488,7 @@ function registerSettingsHandlers(refreshSettings) {
         const { triggerChargeRegenerationForAgeGroup } = require('./studentFeeHandlers');
         const paysDifferently = previous.payment_frequency !== validatedData.payment_frequency;
         await triggerChargeRegenerationForAgeGroup(id, {
-          repriceCurrentMonth: paysDifferently,
+          repriceBilledCharges: paysDifferently,
           rebillLaterMonths: true,
         });
       }

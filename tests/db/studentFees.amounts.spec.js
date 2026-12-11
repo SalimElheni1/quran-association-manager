@@ -188,7 +188,7 @@ describe('voiding or refunding a charge paid in parts', () => {
     });
   });
 
-  test('in full lets the annual fee be billed again when the fees change', async () => {
+  test('in full lets the annual fee be billed again by the fee reset', async () => {
     ctx.today(2026, 10, 10);
     ctx.branchFees(100, 30);
     const { classId } = await ctx.groupWithClass({ payment_frequency: 'ANNUAL' });
@@ -205,8 +205,9 @@ describe('voiding or refunding a charge paid in parts', () => {
       await ctx.invoke('student-fees:deletePayment', { paymentId: payment.id });
     }
 
+    // New fees apply to what is billed next; «إعادة ضبط الرسوم» bills the unpaid charge again.
     ctx.branchFees(120, 30);
-    await ctx.invoke('student-fees:refreshStudentCharges', { studentId });
+    await ctx.invoke('student-fees:resetCharges');
 
     expect(
       ctx.charges(studentId).map((c) => [c.fee_type, c.amount, c.amount_paid, c.status]),

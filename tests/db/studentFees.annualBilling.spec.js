@@ -284,7 +284,7 @@ describe('a student who comes back', () => {
 });
 
 describe('a change to the fees of an age group', () => {
-  test('bills the unpaid annual fee again; the new monthly fee applies from the next month', async () => {
+  test('new fees apply to what is billed next; billed charges keep their amount', async () => {
     ctx.today(2026, 10, 5);
     ctx.branchFees(0, 0);
     const group = await ctx.groupWithClass({ annual_fee: 100, monthly_fee: 30 });
@@ -302,7 +302,7 @@ describe('a change to the fees of an age group', () => {
         ['MONTHLY', '2026-2027-10', 30, 'PAID'],
       ],
       owing: [
-        ['ANNUAL', null, 120, 'UNPAID'],
+        ['ANNUAL', null, 100, 'UNPAID'],
         ['MONTHLY', '2026-2027-10', 30, 'UNPAID'],
       ],
       elsewhere: [
@@ -316,8 +316,14 @@ describe('a change to the fees of an age group', () => {
     ctx.today(2026, 11, 3);
     await startup();
     expect(rows(owing)).toEqual([
-      ['ANNUAL', null, 120, 'UNPAID'],
+      ['ANNUAL', null, 100, 'UNPAID'],
       ['MONTHLY', '2026-2027-10', 30, 'UNPAID'],
+      ['MONTHLY', '2026-2027-11', 40, 'UNPAID'],
+    ]);
+    // A student who joins now is billed the new fees.
+    const newcomer = await ctx.addStudent({ classIds: [group.classId] });
+    expect(rows(newcomer)).toEqual([
+      ['ANNUAL', null, 120, 'UNPAID'],
       ['MONTHLY', '2026-2027-11', 40, 'UNPAID'],
     ]);
   });
@@ -430,7 +436,7 @@ describe('a special class of another age group', () => {
     });
   });
 
-  test('a student billed from it before the fix: a refresh removes the annual charge not owed', async () => {
+  test('a student billed from it before the fix keeps what was billed until the fee reset', async () => {
     ctx.today(2026, 10, 5);
     ctx.branchFees(0, 20);
     const own = await ctx.groupWithClass({ monthly_fee: 20 });
@@ -454,8 +460,11 @@ describe('a special class of another age group', () => {
 
     await ctx.invoke('student-fees:refreshStudentCharges', { studentId: s });
 
-    // The month keeps what it was billed: «إعادة ضبط الرسوم» bills it right (next test).
-    expect(rows(s)).toEqual([['MONTHLY', '2026-2027-10', 55, 'UNPAID']]);
+    // A refresh keeps what was billed: «إعادة ضبط الرسوم» bills it right (next test).
+    expect(rows(s)).toEqual([
+      ['MONTHLY', '2026-2027-10', 55, 'UNPAID'],
+      ['ANNUAL', null, 80, 'UNPAID'],
+    ]);
   });
 
   test('«إعادة ضبط الرسوم» bills such students right and says how many charges went', async () => {
