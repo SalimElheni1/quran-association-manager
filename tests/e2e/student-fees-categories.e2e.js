@@ -166,7 +166,12 @@ test.describe('student fee categories', () => {
       .click();
     await expect(modal(page).locator('.modal-title')).toHaveText('تأكيد إعادة ضبط الرسوم');
     await modal(page).getByRole('button', { name: 'تأكيد إعادة الضبط' }).click();
-    await expectToast(page, 'success', /تم إعادة ضبط الرسوم بنجاح \(تم حذف 2 رسم/);
+    // This year's unpaid month is billed again at the new fee; nothing is deleted.
+    await expectToast(
+      page,
+      'success',
+      /تم إعادة ضبط رسوم السنة الدراسية \d{4}-\d{4} بنجاح \(رسوم جديدة: 0، رسوم أُعيد احتسابها: 1\)/,
+    );
     await expectNoModal(page);
 
     const newFull = ANNUAL_FEE + newMonthly;

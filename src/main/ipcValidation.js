@@ -9,6 +9,7 @@
 // missing ones are undefined) but never more.
 
 const Joi = require('joi');
+const { isValidAcademicYear } = require('./utils/academicYear');
 
 // Record ids: a positive integer, or the same as a digit string (some forms send select values).
 const id = Joi.alternatives().try(
@@ -21,7 +22,14 @@ const payload = Joi.object().unknown(true);
 const requiredPayload = payload.required();
 // Optional filters/options objects; the renderer may also send nothing or null.
 const options = payload.allow(null);
+// The year a fee list or history is read for: it only filters, so it may be the year of any
+// stored charge or payment.
 const academicYear = Joi.string().max(20).allow(null, '');
+// The year charges are billed for (generation, refresh): "YYYY-YYYY" with consecutive years, or
+// empty for the current one. The fee functions apply the same rule (utils/academicYear.js).
+const feeAcademicYear = Joi.string()
+  .allow(null, '')
+  .custom((value, helpers) => (isValidAcademicYear(value) ? value : helpers.error('any.invalid')));
 // A calendar day as the attendance register stores it: YYYY-MM-DD, a day that exists.
 const calendarDay = Joi.string()
   .pattern(/^\d{4}-\d{2}-\d{2}$/)
@@ -230,14 +238,22 @@ const CHANNEL_ARG_SCHEMAS = {
     Joi.object({ studentId: requiredId, academicYear }).required(),
   ],
   'student-fees:getClassesWithSpecialFees': [requiredId],
-  'student-fees:generateAllCharges': [academicYear, Joi.boolean()],
-  'student-fees:generateAnnualCharges': [academicYear],
-  'student-fees:generateMonthlyCharges': [options],
-  'student-fees:refreshStudentCharges': [
-    Joi.object({ studentId: requiredId, academicYear }).unknown(true).required(),
+  'student-fees:generateAllCharges': [feeAcademicYear, Joi.boolean()],
+  'student-fees:generateAnnualCharges': [feeAcademicYear],
+  'student-fees:generateMonthlyCharges': [
+    Joi.object({
+      academicYear: feeAcademicYear,
+      month: Joi.number().integer().min(1).max(12).required(),
+    }).required(),
   ],
-  'student-fees:refreshAllStudentCharges': [options],
-  'student-fees:resetCharges': [academicYear],
+  'student-fees:refreshStudentCharges': [
+    Joi.object({ studentId: requiredId, academicYear: feeAcademicYear }).unknown(true).required(),
+  ],
+  'student-fees:refreshAllStudentCharges': [
+    Joi.object({ academicYear: feeAcademicYear }).unknown(true).required(),
+  ],
+  // Always the current academic year: no argument.
+  'student-fees:resetCharges': [],
   'receipt-books:get': [options],
   'receipt-books:get-active': [receiptType],
   'receipt-books:add': [requiredPayload],

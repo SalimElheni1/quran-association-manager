@@ -3,6 +3,7 @@ const {
   registerStudentFeeHandlers,
   triggerChargeRegenerationForStudent,
   calculateStudentMonthlyCharges,
+  getCurrentAcademicYear,
 } = require('../src/main/handlers/studentFeeHandlers');
 const db = require('../src/db/db');
 const { error: logError } = require('../src/main/logger');
@@ -35,9 +36,12 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
   // MISSING IPC HANDLER TESTS
   // ============================================
 
+  // The window bills the current academic year only (September start: no setting is mocked).
+  const academicYear = getCurrentAcademicYear();
+
   describe('student-fees:generateAllCharges', () => {
     const currentMonth = new Date().getMonth() + 1;
-    const billingMonth = `2024-2025-${String(currentMonth).padStart(2, '0')}`;
+    const billingMonth = `${academicYear}-${String(currentMonth).padStart(2, '0')}`;
 
     const mockBranch = ({ existingMonthly = null } = {}) => {
       db.getQuery.mockImplementation((sql, params) => {
@@ -58,7 +62,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     it('bills the annual fee and the current month only, in one transaction', async () => {
       mockBranch();
 
-      const result = await ipcMain.invoke('student-fees:generateAllCharges', '2024-2025');
+      const result = await ipcMain.invoke('student-fees:generateAllCharges', academicYear);
 
       expect(result).toEqual({ success: true, message: 'تم إنشاء جميع الرسوم بنجاح' });
       const inserts = db.runQuery.mock.calls.filter(([sql]) =>
@@ -69,9 +73,9 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
       expect(inserts[0][1]).toEqual([
         1,
         expect.any(String),
-        'رسوم سنوية - 2024-2025',
+        `رسوم سنوية - ${academicYear}`,
         100,
-        '2024-2025',
+        academicYear,
       ]);
       expect(inserts[1][0]).toContain("'MONTHLY'");
       expect(inserts[1][1][3]).toBe(50);
@@ -81,7 +85,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     it('passes a failure on to the renderer', async () => {
       db.withTransaction.mockRejectedValueOnce(new Error('Database error'));
 
-      await expect(ipcMain.invoke('student-fees:generateAllCharges', '2024-2025')).rejects.toThrow(
+      await expect(ipcMain.invoke('student-fees:generateAllCharges', academicYear)).rejects.toThrow(
         'Database error',
       );
     });
@@ -89,7 +93,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     it('replaces the unpaid charge of the current month when forced', async () => {
       mockBranch({ existingMonthly: { id: 12, amount_paid: 0 } });
 
-      await ipcMain.invoke('student-fees:generateAllCharges', '2024-2025', true);
+      await ipcMain.invoke('student-fees:generateAllCharges', academicYear, true);
 
       expect(db.runQuery).toHaveBeenCalledWith(
         'DELETE FROM student_fee_charges WHERE id = ?',
@@ -110,7 +114,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
         .mockResolvedValue([]); // fallback for any nested queries
 
       const result = await ipcMain.invoke('student-fees:refreshAllStudentCharges', {
-        academicYear: '2024-2025',
+        academicYear,
       });
 
       expect(result.success).toBe(true);
@@ -124,7 +128,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
       db.allQuery.mockResolvedValue([]); // no eligible students
 
       const result = await ipcMain.invoke('student-fees:refreshAllStudentCharges', {
-        academicYear: '2024-2025',
+        academicYear,
       });
 
       expect(result.success).toBe(true);
