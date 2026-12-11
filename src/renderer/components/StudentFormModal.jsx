@@ -162,9 +162,6 @@ function StudentFormModal({ show, handleClose, onSave, student }) {
       surahIds: selectedSurahIds,
       hizbIds: selectedHizbIds,
       fee_category: formData.fee_category || 'CAN_PAY',
-      // CIN only applies to adults (18+); don't keep a stale value for minors.
-      national_id:
-        ageCategory && ageCategory !== 'adult' ? null : formData.national_id || null,
       sponsor_name: formData.sponsor_name || null,
       sponsor_phone: formData.sponsor_phone || null,
       sponsor_cin: formData.sponsor_cin || null,
