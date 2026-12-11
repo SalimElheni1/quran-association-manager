@@ -1040,6 +1040,12 @@ describe('importManager - Extended Tests', () => {
       };
     });
 
+    // The active categories of the type, and no receipt or payment number used yet.
+    const mockCategories = (names) =>
+      allQuery.mockImplementation(async (sql) =>
+        sql.includes('FROM categories') ? names.map((name) => ({ name })) : [],
+      );
+
     it('should create an income transaction successfully', async () => {
       const rowData = {
         النوع: 'مدخول',
@@ -1050,25 +1056,29 @@ describe('importManager - Extended Tests', () => {
       };
       const mockRow = createMockRow(rowData);
 
-      // Mock valid categories and the shared transaction numbering
-      allQuery.mockResolvedValue([{ name: 'التبرعات النقدية' }]);
+      mockCategories(['التبرعات النقدية']);
+      // The account the import books to is in use.
+      getQuery.mockResolvedValue({ is_active: 1 });
+      runQuery.mockResolvedValue({ id: 1, changes: 1 });
       generateTransactionMatricule.mockResolvedValue('I-2024-001');
 
       const { processTransactionRow } = require('../src/main/importManager');
-      const result = await processTransactionRow(mockRow, mockHeaderRow);
+      const result = await processTransactionRow(mockRow, mockHeaderRow, { userId: 7 });
 
       expect(result.success).toBe(true);
       // Numbered like the transactions entered on the screens.
       expect(generateTransactionMatricule).toHaveBeenCalledWith('INCOME', '2024-01-01');
-      // The transaction and the account balance are written in one transaction.
-      expect(withTransaction).toHaveBeenCalledTimes(1);
-      // Check main insertion
+      expect(withTransaction).toHaveBeenCalled();
+      // Without a voucher number: the next receipt number of its type and year.
+      const { generateVoucherNumber } = require('../src/main/services/voucherService');
+      expect(generateVoucherNumber).toHaveBeenCalledWith('INCOME', '2024');
+      // Recorded by the screens' add function, by the importing user.
       expect(runQuery).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO transactions'),
-        expect.arrayContaining(['I-2024-001', 'INCOME', 100]),
+        expect.arrayContaining(['I-2024-001', 'INCOME', 100, 'V-2024-001', 7]),
       );
       // Check account balance update
-      expect(runQuery).toHaveBeenCalledWith(expect.stringContaining('UPDATE accounts'), [100]);
+      expect(runQuery).toHaveBeenCalledWith(expect.stringContaining('UPDATE accounts'), [100, 1]);
     });
 
     it('should fail if amount is > 500 and payment method is cash', async () => {
@@ -1081,7 +1091,7 @@ describe('importManager - Extended Tests', () => {
       };
       const mockRow = createMockRow(rowData);
 
-      allQuery.mockResolvedValue([{ name: 'التبرعات النقدية' }]);
+      mockCategories(['التبرعات النقدية']);
 
       const { processTransactionRow } = require('../src/main/importManager');
       const result = await processTransactionRow(mockRow, mockHeaderRow);
@@ -1101,7 +1111,7 @@ describe('importManager - Extended Tests', () => {
       const mockRow = createMockRow(rowData);
 
       // Mock valid categories for 'EXPENSE', which does not include 'التبرعات النقدية'
-      allQuery.mockResolvedValue([{ name: 'كراء وفواتير' }]);
+      mockCategories(['كراء وفواتير']);
 
       const { processTransactionRow } = require('../src/main/importManager');
       const result = await processTransactionRow(mockRow, mockHeaderRow);

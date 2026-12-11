@@ -1,3 +1,4 @@
+const fs = require('fs');
 const { useRealDb } = require('./helpers/realDb');
 const { addStudent } = require('./helpers/fixtures');
 const {
@@ -403,6 +404,36 @@ describe('transactions: void', () => {
     // The recompute the app runs at every start.
     await recomputeAccountBalances();
     expect(balance()).toBe(150);
+  });
+
+  test('the start-up recompute leaves out an amount stored as text it cannot read, with a warning, and never empties the balance', async () => {
+    // As older Excel imports stored them: '12.5' is read, '600,5' is not.
+    const insert = (type, amount, voucher) =>
+      ctx.run(
+        `INSERT INTO transactions (type, category, amount, transaction_date, payment_method, voucher_number, account_id)
+         VALUES (?, 'مداخيل أخرى', ?, '2026-10-05', 'CASH', ?, 1)`,
+        [type, amount, voucher],
+      ).lastInsertRowid;
+    insert('INCOME', 100, 'V-1');
+    const unreadable = insert('INCOME', '600,5', 'V-2');
+    insert('INCOME', '12.5', 'V-3');
+    insert('EXPENSE', 50, 'E-1');
+
+    // What the logger writes to its file (in the tests, as when packaged, warnings go only there).
+    const logged = [];
+    const logFile = jest
+      .spyOn(fs, 'appendFileSync')
+      .mockImplementation((_file, line) => logged.push(String(line)));
+    try {
+      await recomputeAccountBalances();
+    } finally {
+      logFile.mockRestore();
+    }
+
+    expect(balance()).toBe(62.5);
+    const warnings = logged.filter((line) => line.includes('[WARN]')).join('');
+    expect(warnings).toContain(`transaction ${unreadable} `);
+    expect(warnings).not.toContain('600,5');
   });
 });
 
