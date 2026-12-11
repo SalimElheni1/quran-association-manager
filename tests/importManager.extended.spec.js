@@ -60,7 +60,10 @@ const {
   allQuery,
 } = require('../src/db/db');
 
-const { generateMatricule } = require('../src/main/services/matriculeService');
+const {
+  generateMatricule,
+  generateTransactionMatricule,
+} = require('../src/main/services/matriculeService');
 const {
   validateDatabaseFile,
   replaceDatabase,
@@ -1047,14 +1050,16 @@ describe('importManager - Extended Tests', () => {
       };
       const mockRow = createMockRow(rowData);
 
-      // Mock valid categories and last transaction for matricule generation
+      // Mock valid categories and the shared transaction numbering
       allQuery.mockResolvedValue([{ name: 'التبرعات النقدية' }]);
-      getQuery.mockResolvedValue(null); // No previous transaction this year
+      generateTransactionMatricule.mockResolvedValue('I-2024-001');
 
       const { processTransactionRow } = require('../src/main/importManager');
       const result = await processTransactionRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
+      // Numbered like the transactions entered on the screens.
+      expect(generateTransactionMatricule).toHaveBeenCalledWith('INCOME', '2024-01-01');
       // The transaction and the account balance are written in one transaction.
       expect(withTransaction).toHaveBeenCalledTimes(1);
       // Check main insertion

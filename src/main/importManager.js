@@ -1724,20 +1724,6 @@ async function processTransactionRow(row, headerRow) {
       message: 'المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي.',
     };
 
-  // Generate matricule
-  const year = new Date(data.transaction_date).getFullYear();
-  const prefix = data.type === 'INCOME' ? 'I' : 'E';
-  const lastTransaction = await getQuery(
-    `SELECT matricule FROM transactions WHERE type = ? AND matricule LIKE ? ORDER BY id DESC LIMIT 1`,
-    [data.type, `${prefix}-${year}-%`],
-  );
-  let sequence = 1;
-  if (lastTransaction?.matricule) {
-    const lastSeq = parseInt(lastTransaction.matricule.split('-')[2]);
-    sequence = lastSeq + 1;
-  }
-  const matricule = `${prefix}-${year}-${sequence.toString().padStart(3, '0')}`;
-
   // Generate voucher number ONLY if not provided (user's request)
   if (!data.voucher_number) {
     const { generateVoucherNumber } = require('./services/voucherService');
@@ -1745,6 +1731,10 @@ async function processTransactionRow(row, headerRow) {
   }
 
   return withTransaction(async () => {
+    // Numbered like the transactions entered on the screens, in the transaction that inserts it.
+    const { generateTransactionMatricule } = require('./services/matriculeService');
+    const matricule = await generateTransactionMatricule(data.type, data.transaction_date);
+
     const sql = `INSERT INTO transactions (
       matricule, type, category, receipt_type, amount, transaction_date, description,
       payment_method, check_number, voucher_number, account_id, related_person_name,

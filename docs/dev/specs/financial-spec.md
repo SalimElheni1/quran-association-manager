@@ -36,15 +36,19 @@ One row per movement of money.
 | `payment_method` | `CASH`, `CHECK` (`check_number`) or `TRANSFER`; NULL for in-kind donations |
 | `voucher_number` | Unique among transactions that are not voided, typed by the user (required, except for in-kind donations); can be corrected when editing. Excel imports without one get `R-YYYY-NNNN` (income) / `P-YYYY-NNNN` (expense) from `voucherService.js`. |
 | `receipt_number`, `receipt_type` | Receipt from a receipt book, when one is used |
-| `account_id` | The account the money goes into or out of |
+| `account_id` | The account the money goes into or out of. It must exist and be active (`is_active`) when it is set; a transaction on an account deactivated since stays editable. |
 | `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…) |
+| `donor_cin` | The donor's (or payee's) national ID card number: 8 digits, optional (migration 065). Printed on the receipt; personal data, never logged. |
 | `requires_dual_signature` | Set for amounts over 500 TND |
-| `matricule`, `created_by_user_id` | Traceability |
+| `matricule` | `I-YYYY-NNN` (income) / `E-YYYY-NNN` (expense), from `matriculeService.generateTransactionMatricule` for the screens and the Excel import: the highest number the year's series has, compared as numbers, plus one, whatever the type of the row holding it now (an income corrected into an expense keeps its `I-` number). Voided rows keep theirs. Fee payments and refunds have none. |
+| `created_by_user_id` | Who recorded it |
 
 Rules:
 
 - **Cash limit:** an amount over 500 TND cannot be paid in cash; it must be a cheque or a
-  transfer (enforced on add and update).
+  transfer. Enforced on add, and on update when the amount or the method changes: a transaction
+  recorded in cash before the rule (or a fee payment, which has no limit) can still have its
+  other details corrected.
 - **In-kind donations** (category «التبرعات العينية»): recorded from the inventory tab with
   `inventory:add-in-kind`, which saves the `INCOME` transaction (item details as JSON in
   `description`) and the inventory item (`acquisition_source` «تبرع») in one transaction. They
@@ -53,11 +57,20 @@ Rules:
   `transactions:update` refuses an edit that changes the amount, type or category of an in-kind
   donation, or the item details in its description (or makes another transaction in-kind); its
   date, voucher number and donor stay editable. A clashing voucher number on an in-kind donation
-  is made unique (`INK-…`) instead of rejected.
+  is made unique (`INK-…`) instead of rejected. Migration 065 cleared the method, cheque number
+  and second-signature flag of the in-kind donations recorded before.
+- **Fee payments and refunds** (a payment's transaction is `student_payments.transaction_id`; a
+  refund is the `EXPENSE` «استرجاع رسوم» the fees tab records, which no column links to its
+  payment): `transactions:update` only changes their description, person name and ID card
+  number. Their type, category, amount, date, account, voucher (receipt) number, payment method,
+  cheque number, student (`related_entity_*`) and `receipt_type` are refused. Voiding a payment
+  from the ledger voids it the way the fees tab does; a refund cannot be voided on its own.
 - **Void, not delete (migration 061):** deleting a transaction voids it (`voided_at` /
   `voided_by`). It stays in history marked «ملغاة» («عرض الملغاة» on the income and expense
   lists), its amount is taken back out of the account balance, and it no longer counts in totals,
-  balances or reports. Its voucher number can be used again for the corrected entry.
+  balances or reports. Its voucher number can be used again for the corrected entry. The void
+  only applies to a row not voided yet (`WHERE voided_at IS NULL`): of two voids at once, one
+  takes the amount out of the balance and the other is refused as already voided.
 - **Accounts:** each transaction moves the account's `current_balance`. On startup every
   balance is recomputed from `initial_balance` and the transactions, so a drift cannot persist.
   A fresh database has one cash account, «الخزينة».

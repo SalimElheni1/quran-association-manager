@@ -127,6 +127,91 @@ describe('transactions: add', () => {
   });
 });
 
+describe('transactions: numbers', () => {
+  // A row as an older version, an import or a restore may have left it.
+  const insertIncome = (matricule, voucher) =>
+    ctx.run(
+      `INSERT INTO transactions
+         (matricule, type, category, amount, transaction_date, payment_method, voucher_number, account_id)
+       VALUES (?, 'INCOME', 'التبرعات النقدية', 1, '2026-10-01', 'CASH', ?, 1)`,
+      [matricule, voucher],
+    );
+
+  test('an income turned into an expense keeps its number, and the next income takes the following one', async () => {
+    await ctx.invoke('transactions:add', income({ voucher_number: 'V-1' }));
+    const corrected = await ctx.invoke('transactions:add', income({ voucher_number: 'V-2' }));
+    await ctx.invoke('transactions:update', corrected.id, expense({ voucher_number: 'V-2' }));
+
+    const next = await ctx.invoke('transactions:add', income({ voucher_number: 'V-3' }));
+    const nextExpense = await ctx.invoke('transactions:add', expense({ voucher_number: 'E-1' }));
+
+    expect(stored(corrected.id)).toMatchObject({ type: 'EXPENSE', matricule: 'I-2026-002' });
+    expect(stored(next.id).matricule).toBe('I-2026-003');
+    expect(stored(nextExpense.id).matricule).toBe('E-2026-001');
+  });
+
+  test('the next number follows the highest number of the year, not the last row written', async () => {
+    insertIncome('I-2026-999', 'OLD-1');
+    insertIncome('I-2026-1000', 'OLD-2');
+    insertIncome('I-2026-998', 'OLD-3'); // written last, numbered lower (a back-dated import)
+
+    const next = await ctx.invoke('transactions:add', income({ voucher_number: 'V-1' }));
+
+    expect(stored(next.id).matricule).toBe('I-2026-1001');
+  });
+});
+
+describe('transactions: the account', () => {
+  const UNKNOWN_ACCOUNT = 'الحساب المحدد غير موجود أو غير مفعّل.';
+  const CLOSED_ACCOUNT = 5;
+  beforeEach(() =>
+    ctx.run("INSERT INTO accounts (id, name, type, is_active) VALUES (?, 'حساب مغلق', 'BANK', 0)", [
+      CLOSED_ACCOUNT,
+    ]),
+  );
+
+  test('money cannot be booked to an account that does not exist or is closed', async () => {
+    ctx.expectErrorLogs();
+
+    await expect(ctx.invoke('transactions:add', income({ account_id: 999 }))).rejects.toThrow(
+      UNKNOWN_ACCOUNT,
+    );
+    await expect(
+      ctx.invoke('transactions:add', income({ account_id: CLOSED_ACCOUNT })),
+    ).rejects.toThrow(UNKNOWN_ACCOUNT);
+
+    expect(transactionCount()).toBe(0);
+  });
+
+  test('a transaction cannot be moved to an account that does not exist, and stays where it was', async () => {
+    ctx.expectErrorLogs();
+    const added = await ctx.invoke('transactions:add', income({ amount: 80 }));
+
+    await expect(
+      ctx.invoke('transactions:update', added.id, income({ amount: 80, account_id: 4242 })),
+    ).rejects.toThrow(UNKNOWN_ACCOUNT);
+    await expect(
+      ctx.invoke(
+        'transactions:update',
+        added.id,
+        income({ amount: 80, account_id: CLOSED_ACCOUNT }),
+      ),
+    ).rejects.toThrow(UNKNOWN_ACCOUNT);
+
+    expect(stored(added.id).account_id).toBe(CASH_ACCOUNT);
+    expect(balance()).toBe(80);
+  });
+
+  test('a transaction already on an account closed since can still be corrected', async () => {
+    const added = await ctx.invoke('transactions:add', income({ amount: 80 }));
+    ctx.run('UPDATE accounts SET is_active = 0 WHERE id = ?', [CASH_ACCOUNT]);
+
+    await ctx.invoke('transactions:update', added.id, income({ amount: 80, description: 'تصحيح' }));
+
+    expect(stored(added.id).description).toBe('تصحيح');
+  });
+});
+
 describe('transactions: voucher numbers', () => {
   const DUPLICATE = 'رقم الوصل موجود مسبقاً. الرجاء استخدام رقم آخر';
 
@@ -212,6 +297,29 @@ describe('transactions: update', () => {
     expect(stored(added.id).amount).toBe(100);
     expect(balance()).toBe(100);
   });
+
+  test('a cash transaction over 500 recorded earlier can be corrected while its amount and method stay', async () => {
+    ctx.expectErrorLogs();
+    // Recorded before the 500 rule, as older versions and the student fees tab allowed.
+    ctx.run(
+      `INSERT INTO transactions
+         (matricule, type, category, amount, transaction_date, payment_method, voucher_number, account_id)
+       VALUES ('I-2026-001', 'INCOME', 'التبرعات النقدية', 800, '2026-10-05', 'CASH', 'V-OLD', 1)`,
+    );
+    const { id } = ctx.get("SELECT id FROM transactions WHERE voucher_number = 'V-OLD'");
+
+    await ctx.invoke(
+      'transactions:update',
+      id,
+      income({ amount: 800, voucher_number: 'V-OLD', description: 'تصحيح' }),
+    );
+    expect(stored(id)).toMatchObject({ amount: 800, payment_method: 'CASH', description: 'تصحيح' });
+
+    await expect(
+      ctx.invoke('transactions:update', id, income({ amount: 900, voucher_number: 'V-OLD' })),
+    ).rejects.toThrow('المبالغ التي تتجاوز 500 دينار');
+    expect(stored(id).amount).toBe(800);
+  });
 });
 
 describe('transactions: void', () => {
@@ -248,6 +356,22 @@ describe('transactions: void', () => {
     ).rejects.toThrow('لا يمكن تعديل عملية ملغاة.');
     expect(balance()).toBe(0);
     expect(stored(added.id).amount).toBe(100);
+  });
+
+  test('two voids of the same transaction at once take its amount out of the balance once', async () => {
+    ctx.expectErrorLogs();
+    const added = await ctx.invoke('transactions:add', income({ amount: 70 }));
+
+    const results = await Promise.allSettled([
+      ctx.invoke('transactions:delete', added.id),
+      ctx.invoke('transactions:delete', added.id),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((result) => result.status === 'rejected').reason.message).toBe(
+      'هذه العملية ملغاة بالفعل.',
+    );
+    expect(balance()).toBe(0);
   });
 
   test('voided money is left out of the summary, the earliest date and the reconciled balance', async () => {
@@ -307,8 +431,10 @@ describe('financial summary', () => {
 });
 
 describe('fee payments in the ledger', () => {
+  const FEE_LINKED = 'هذه العملية مرتبطة برسوم الطلاب';
+
   async function studentWithPayment(amount) {
-    ctx.setSettings({ annual_fee: 60, standard_monthly_fee: 0 });
+    ctx.setSettings({ annual_fee: Math.max(amount, 60), standard_monthly_fee: 0 });
     const studentId = await addStudent(ctx);
     const payment = await ctx.invoke('student-fees:recordPayment', {
       student_id: studentId,
@@ -318,6 +444,90 @@ describe('fee payments in the ledger', () => {
     });
     return { studentId, payment };
   }
+
+  // What the edit form sends back for a stored transaction, with the given changes.
+  const ledgerEdit = (transaction, changes = {}) => ({
+    type: transaction.type,
+    category: transaction.category,
+    amount: transaction.amount,
+    transaction_date: transaction.transaction_date,
+    description: transaction.description,
+    payment_method: transaction.payment_method,
+    check_number: transaction.check_number,
+    voucher_number: transaction.voucher_number,
+    account_id: transaction.account_id,
+    related_person_name: transaction.related_person_name,
+    related_entity_type: transaction.related_entity_type,
+    related_entity_id: transaction.related_entity_id,
+    receipt_type: transaction.receipt_type,
+    ...changes,
+  });
+
+  test('the receipt number, method, student and receipt type of a fee payment stay as the fees tab recorded them', async () => {
+    ctx.expectErrorLogs();
+    ctx.quietLogs();
+    const { payment } = await studentWithPayment(60);
+    const transaction = stored(payment.transaction_id);
+
+    for (const change of [
+      { voucher_number: 'R-999' },
+      { payment_method: 'TRANSFER' },
+      { payment_method: 'CHECK', check_number: 'CH-1' },
+      { related_entity_id: transaction.related_entity_id + 1 },
+      { related_entity_type: '' },
+      { receipt_type: '' },
+    ]) {
+      await expect(
+        ctx.invoke('transactions:update', transaction.id, ledgerEdit(transaction, change)),
+      ).rejects.toThrow(FEE_LINKED);
+    }
+
+    expect(stored(transaction.id)).toEqual(transaction);
+  });
+
+  test('the description of a fee payment can be corrected, even one paid over 500 in cash', async () => {
+    ctx.quietLogs();
+    const { payment } = await studentWithPayment(600);
+    const transaction = stored(payment.transaction_id);
+
+    await ctx.invoke(
+      'transactions:update',
+      transaction.id,
+      ledgerEdit(transaction, { description: 'رسوم السنة كاملة', related_person_name: 'الولي' }),
+    );
+
+    expect(stored(transaction.id)).toMatchObject({
+      description: 'رسوم السنة كاملة',
+      related_person_name: 'الولي',
+      amount: 600,
+      payment_method: 'CASH',
+      voucher_number: 'R-100',
+    });
+    expect(balance()).toBe(600);
+  });
+
+  test('a fee refund stays linked to its payment: its receipt type cannot be cleared and it is not voided on its own', async () => {
+    ctx.expectErrorLogs();
+    ctx.quietLogs();
+    const { payment } = await studentWithPayment(60);
+    await ctx.invoke('student-fees:refundPayment', { paymentId: payment.id });
+    const refund = ctx.get("SELECT * FROM transactions WHERE category = 'استرجاع رسوم'");
+
+    await expect(
+      ctx.invoke(
+        'transactions:update',
+        refund.id,
+        ledgerEdit(refund, { voucher_number: 'RF-1', receipt_type: '' }),
+      ),
+    ).rejects.toThrow(FEE_LINKED);
+    expect(stored(refund.id)).toEqual(refund);
+
+    // A refund whose receipt type an earlier version let be cleared is still one.
+    ctx.run('UPDATE transactions SET receipt_type = NULL WHERE id = ?', [refund.id]);
+    await expect(ctx.invoke('transactions:delete', refund.id)).rejects.toThrow(FEE_LINKED);
+    expect(stored(refund.id).voided_at).toBeNull();
+    expect(balance()).toBe(0);
+  });
 
   test('a fee payment counts once in the summary, as student fees', async () => {
     ctx.quietLogs();
@@ -370,5 +580,29 @@ describe('fee payments in the ledger', () => {
       ),
     ).toEqual({ status: 'UNPAID', amount_paid: 0 });
     expect(balance()).toBe(0);
+  });
+});
+
+describe("transactions: the donor's ID card number", () => {
+  test('the ID card number given with a transaction is recorded, and can be corrected or removed', async () => {
+    const added = await ctx.invoke(
+      'transactions:add',
+      income({ related_person_name: 'فاعل خير', donor_cin: '01234567' }),
+    );
+    expect(stored(added.id).donor_cin).toBe('01234567');
+
+    await ctx.invoke('transactions:update', added.id, income({ donor_cin: '07654321' }));
+    expect(stored(added.id).donor_cin).toBe('07654321');
+
+    await ctx.invoke('transactions:update', added.id, income({ donor_cin: '' }));
+    expect(stored(added.id).donor_cin).toBeNull();
+  });
+
+  test('an ID card number that is not 8 digits is refused', async () => {
+    await expect(ctx.invoke('transactions:add', income({ donor_cin: '1234' }))).rejects.toThrow(
+      'رقم بطاقة التعريف الوطنية يجب أن يتكون من 8 أرقام.',
+    );
+
+    expect(transactionCount()).toBe(0);
   });
 });

@@ -300,7 +300,12 @@ const transactionValidationSchema = Joi.object({
   related_entity_id: Joi.number().integer().positive().allow(null),
   receipt_type: Joi.string().allow(null, ''),
   class_id: Joi.number().integer().positive().allow(null),
-  donor_cin: Joi.string().allow(null, ''),
+  donor_cin: Joi.string()
+    .pattern(/^\d{8}$/)
+    .allow(null, '')
+    .messages({
+      'string.pattern.base': 'رقم بطاقة التعريف الوطنية يجب أن يتكون من 8 أرقام.',
+    }),
 }).unknown(true);
 
 module.exports = {

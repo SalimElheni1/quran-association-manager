@@ -15,33 +15,29 @@ const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { translateTransaction, translateArray } = require('../utils/translations');
 const { roundCurrency } = require('../utils');
 const { toLocalISODateTime } = require('../utils/dates');
+const { generateTransactionMatricule } = require('../services/matriculeService');
 
 // ============================================
 // HELPER FUNCTIONS
 // ============================================
 
+/** The day a validated transaction_date is stored as ('YYYY-MM-DD'). */
+const storedDay = (transactionDate) => new Date(transactionDate).toISOString().split('T')[0];
+
+const UNKNOWN_ACCOUNT_MESSAGE = 'الحساب المحدد غير موجود أو غير مفعّل.';
+
 /**
- * Generates matricule for transaction
+ * Money is only booked to an account that exists (transactions.account_id has no foreign key)
+ * and is in use. A transaction already on an account closed since stays editable.
+ * @param {number} accountId
+ * @param {object} [options]
+ * @param {boolean} [options.allowInactive] - the transaction is already on this account
  */
-async function generateMatricule(type, transactionDate) {
-  const year = new Date(transactionDate).getFullYear();
-  const prefix = type === 'INCOME' ? 'I' : 'E';
-
-  const lastTransaction = await db.getQuery(
-    `SELECT matricule FROM transactions
-     WHERE type = ? AND matricule LIKE ?
-     ORDER BY id DESC LIMIT 1`,
-    [type, `${prefix}-${year}-%`],
-  );
-
-  let sequence = 1;
-  if (lastTransaction?.matricule) {
-    const parts = lastTransaction.matricule.split('-');
-    const lastSeq = parseInt(parts[parts.length - 1], 10);
-    sequence = isNaN(lastSeq) ? 1 : lastSeq + 1;
+async function assertAccountUsable(accountId, { allowInactive = false } = {}) {
+  const account = await db.getQuery('SELECT is_active FROM accounts WHERE id = ?', [accountId]);
+  if (!account || (!allowInactive && account.is_active !== 1)) {
+    throw new Error(UNKNOWN_ACCOUNT_MESSAGE);
   }
-
-  return `${prefix}-${year}-${sequence.toString().padStart(3, '0')}`;
 }
 
 /**
@@ -315,9 +311,10 @@ async function handleAddTransaction(event, transaction) {
         abortEarly: false,
         stripUnknown: false,
       });
+      await assertAccountUsable(validatedData.account_id);
 
-      // Generate matricule
-      const matricule = await generateMatricule(validatedData.type, validatedData.transaction_date);
+      const transactionDay = storedDay(validatedData.transaction_date);
+      const matricule = await generateTransactionMatricule(validatedData.type, transactionDay);
 
       // For in-kind donations, if voucher_number conflicts, make it unique by prefixing
       if (validatedData.category === 'التبرعات العينية' && validatedData.voucher_number) {
@@ -336,8 +333,8 @@ async function handleAddTransaction(event, transaction) {
         matricule, type, category, amount, transaction_date, description,
         payment_method, check_number, voucher_number, account_id,
         related_person_name, related_entity_type, related_entity_id,
-        requires_dual_signature, created_by_user_id, receipt_type
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        requires_dual_signature, created_by_user_id, receipt_type, donor_cin
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
       const insertResult = await db.runQuery(sql, [
@@ -345,7 +342,7 @@ async function handleAddTransaction(event, transaction) {
         validatedData.type,
         validatedData.category,
         validatedData.amount,
-        new Date(validatedData.transaction_date).toISOString().split('T')[0],
+        transactionDay,
         validatedData.description,
         validatedData.payment_method || null,
         validatedData.check_number || null,
@@ -357,6 +354,7 @@ async function handleAddTransaction(event, transaction) {
         requiresDualSignature(validatedData),
         getUserIdForEvent(event),
         validatedData.receipt_type || null,
+        validatedData.donor_cin || null,
       ]);
 
       // Update account balance
@@ -395,8 +393,6 @@ async function handleUpdateTransaction(event, id, transaction) {
   try {
     await db.withTransaction(async () => {
       const input = withoutPaymentIfInKind(transaction);
-      // Validate 500 TND rule
-      validate500TndRule(input.amount, input.payment_method);
 
       // Get old transaction to reverse balance
       const oldTransaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [id]);
@@ -412,25 +408,28 @@ async function handleUpdateTransaction(event, id, transaction) {
         abortEarly: false,
         stripUnknown: false,
       });
+      const transactionDay = storedDay(validatedData.transaction_date);
 
       // An in-kind donation keeps what it shares with the item added to the inventory with it.
       if (changesInKindItem(oldTransaction, validatedData)) {
         throw new Error(IN_KIND_LOCKED_MESSAGE);
       }
 
-      // A fee payment (or its refund) keeps its money fields in step with the student's
-      // charges; only its other details may be edited here.
+      // A fee payment (or its refund) keeps what it shares with the student's fee records;
+      // only its other details may be edited here.
       const { payment, isFeeRefund } = await findFeeLink(oldTransaction);
-      if (payment || isFeeRefund) {
-        const newDate = new Date(validatedData.transaction_date).toISOString().split('T')[0];
-        const moneyChanged =
-          validatedData.type !== oldTransaction.type ||
-          validatedData.category !== oldTransaction.category ||
-          roundCurrency(validatedData.amount) !== roundCurrency(oldTransaction.amount) ||
-          Number(validatedData.account_id) !== Number(oldTransaction.account_id) ||
-          newDate !== String(oldTransaction.transaction_date).slice(0, 10);
-        if (moneyChanged) throw new Error(FEE_LINKED_MESSAGE);
+      if ((payment || isFeeRefund) && changesFeeRecord(oldTransaction, validatedData)) {
+        throw new Error(FEE_LINKED_EDIT_MESSAGE);
       }
+
+      // The cash limit applies to the amount and method being set: a transaction recorded
+      // before the rule (or by the fees tab) can still have its other details corrected.
+      if (changesPayment(oldTransaction, validatedData)) {
+        validate500TndRule(validatedData.amount, validatedData.payment_method);
+      }
+
+      const accountChanged = Number(validatedData.account_id) !== Number(oldTransaction.account_id);
+      await assertAccountUsable(validatedData.account_id, { allowInactive: !accountChanged });
 
       // Reverse old balance
       await updateAccountBalance(
@@ -445,7 +444,8 @@ async function handleUpdateTransaction(event, id, transaction) {
         type = ?, category = ?, amount = ?, transaction_date = ?, description = ?,
         payment_method = ?, check_number = ?, voucher_number = ?, account_id = ?,
         related_person_name = ?, related_entity_type = ?, related_entity_id = ?,
-        requires_dual_signature = ?, receipt_type = ?, updated_at = CURRENT_TIMESTAMP
+        requires_dual_signature = ?, receipt_type = ?, donor_cin = ?,
+        updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `;
 
@@ -453,7 +453,7 @@ async function handleUpdateTransaction(event, id, transaction) {
         validatedData.type,
         validatedData.category,
         validatedData.amount,
-        new Date(validatedData.transaction_date).toISOString().split('T')[0],
+        transactionDay,
         validatedData.description,
         validatedData.payment_method || null,
         validatedData.check_number || null,
@@ -464,6 +464,7 @@ async function handleUpdateTransaction(event, id, transaction) {
         validatedData.related_entity_id || null,
         requiresDualSignature(validatedData),
         validatedData.receipt_type || null,
+        validatedData.donor_cin || null,
         id,
       ]);
 
@@ -499,11 +500,57 @@ async function handleUpdateTransaction(event, id, transaction) {
 const FEE_LINKED_MESSAGE =
   'هذه العملية مرتبطة برسوم الطلاب. عدّل المبلغ أو احذف الدفعة من تبويب رسوم الطلاب.';
 
+const FEE_LINKED_EDIT_MESSAGE =
+  'هذه العملية مرتبطة برسوم الطلاب: لا يُعدَّل منها هنا إلا الوصف واسم الشخص ورقم بطاقته. المبلغ والتاريخ والحساب والفئة ورقم الوصل وطريقة الدفع والطالب تُدار من تبويب رسوم الطلاب.';
+
+const FEE_REFUND_CATEGORY = 'استرجاع رسوم';
+
+// What a fee payment or refund shares with the student's fee records besides its money: the
+// receipt (its number is the payment's receipt number), how it was paid and whose it is.
+const FEE_RECORD_FIELDS = [
+  'voucher_number',
+  'payment_method',
+  'check_number',
+  'related_entity_type',
+  'related_entity_id',
+  'receipt_type',
+];
+
+const asText = (value) => (value === null || value === undefined ? '' : String(value));
+
+/**
+ * Whether an edit changes what a fee payment or refund shares with the student's fee records.
+ * @param {object} oldTransaction - the stored transactions row
+ * @param {object} newTransaction - the validated edit
+ * @returns {boolean}
+ */
+function changesFeeRecord(oldTransaction, newTransaction) {
+  return (
+    newTransaction.type !== oldTransaction.type ||
+    newTransaction.category !== oldTransaction.category ||
+    roundCurrency(newTransaction.amount) !== roundCurrency(oldTransaction.amount) ||
+    Number(newTransaction.account_id) !== Number(oldTransaction.account_id) ||
+    storedDay(newTransaction.transaction_date) !==
+      String(oldTransaction.transaction_date).slice(0, 10) ||
+    FEE_RECORD_FIELDS.some(
+      (field) => asText(newTransaction[field]) !== asText(oldTransaction[field]),
+    )
+  );
+}
+
+/** Whether an edit changes the amount or the payment method of a transaction. */
+function changesPayment(oldTransaction, newTransaction) {
+  return (
+    roundCurrency(newTransaction.amount) !== roundCurrency(oldTransaction.amount) ||
+    asText(newTransaction.payment_method) !== asText(oldTransaction.payment_method)
+  );
+}
+
 /**
  * Finds the student fee record a transaction belongs to: the student_payments row of a fee
- * payment, or the refund of one (an 'استرجاع رسوم' EXPENSE). Changing either transaction on
- * its own would leave the student's charges, and the fee totals built from student_payments,
- * out of step with the account balance.
+ * payment, or the refund of one (the 'استرجاع رسوم' EXPENSE the fees tab records). Changing
+ * either transaction on its own would leave the student's charges, and the fee totals built
+ * from student_payments, out of step with the account balance.
  * @param {object} transaction - transactions row
  * @returns {Promise<{payment: object|null, isFeeRefund: boolean}>}
  */
@@ -512,10 +559,11 @@ async function findFeeLink(transaction) {
     'SELECT id FROM student_payments WHERE transaction_id = ? AND voided_at IS NULL',
     [transaction.id],
   );
+  // Nothing links a refund to its payment but what the fees tab wrote on it. Its type and
+  // category cannot be edited, so they tell it apart; its receipt type, which earlier versions
+  // let be cleared, does not.
   const isFeeRefund =
-    transaction.type === 'EXPENSE' &&
-    transaction.category === 'استرجاع رسوم' &&
-    transaction.receipt_type === 'fee_payment';
+    transaction.type === 'EXPENSE' && transaction.category === FEE_REFUND_CATEGORY;
   return { payment: payment || null, isFeeRefund };
 }
 
@@ -558,14 +606,18 @@ async function handleDeleteTransaction(event, transactionId) {
         throw new Error('العملية المالية غير موجودة');
       }
 
+      // Only the call that marks the row voided takes its amount out of the balance: another
+      // void of the same transaction (a double click, a second window) changes nothing.
+      const { changes } = await db.runQuery(
+        'UPDATE transactions SET voided_at = ?, voided_by = ? WHERE id = ? AND voided_at IS NULL',
+        [toLocalISODateTime(), userId, transactionId],
+      );
+      if (changes !== 1) {
+        throw Object.assign(new Error(ALREADY_VOIDED_MESSAGE), { userFacing: true });
+      }
+
       // Reverse balance
       await updateAccountBalance(transaction.account_id, transaction.type, -transaction.amount);
-
-      await db.runQuery('UPDATE transactions SET voided_at = ?, voided_by = ? WHERE id = ?', [
-        toLocalISODateTime(),
-        userId,
-        transactionId,
-      ]);
       return transaction;
     });
 
