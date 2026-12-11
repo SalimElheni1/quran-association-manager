@@ -29,6 +29,8 @@ function TransactionTable({
   };
 
   const getPaymentMethodBadge = (method) => {
+    // In-kind donations have no payment method.
+    if (!method) return '-';
     const variants = {
       CASH: 'success',
       CHECK: 'info',

@@ -108,6 +108,79 @@ function validate500TndRule(amount, paymentMethod) {
   }
 }
 
+const IN_KIND_CATEGORY = 'التبرعات العينية';
+
+const isInKind = (transaction) => transaction?.category === IN_KIND_CATEGORY;
+
+/**
+ * An in-kind donation is goods, not money paid: it has no payment method, so neither the cash
+ * limit nor the second signature applies to it (whatever method an older form still sends).
+ * @param {object} transaction - transactions:add / transactions:update payload
+ * @returns {object}
+ */
+function withoutPaymentIfInKind(transaction) {
+  if (!isInKind(transaction)) return transaction;
+  return { ...transaction, payment_method: null, check_number: null };
+}
+
+/** Amounts over 500 TND paid by cheque or transfer need a second signature. */
+const requiresDualSignature = (transaction) =>
+  !isInKind(transaction) && transaction.amount > 500 ? 1 : 0;
+
+const IN_KIND_LOCKED_MESSAGE =
+  'التبرع العيني مرتبط بصنف في الجرد: لا يمكن تعديل الصنف أو الكمية أو القيمة أو المبلغ أو الفئة من المداخيل. يُعدَّل الصنف من تبويب «الجرد».';
+
+// The item an in-kind donation brought in, as its description stores it (JSON).
+const IN_KIND_ITEM_FIELDS = [
+  'item_name',
+  'category',
+  'quantity',
+  'unit_value',
+  'total_value',
+  'condition',
+];
+
+/**
+ * The item details stored as JSON in an in-kind donation's description, or null when the
+ * description is plain text.
+ * @param {string|null} description
+ * @returns {object|null}
+ */
+function parseInKindDetails(description) {
+  try {
+    const details = JSON.parse(description);
+    return details && typeof details === 'object' && !Array.isArray(details) ? details : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether an edit changes what an in-kind donation shares with its inventory item (the item,
+ * its quantity, value and the donation's amount) or makes a transaction in-kind or not. The
+ * item is added with the donation and nothing links them afterwards, so the two would no
+ * longer match.
+ * @param {object} oldTransaction - the stored transactions row
+ * @param {object} newTransaction - the validated edit
+ * @returns {boolean}
+ */
+function changesInKindItem(oldTransaction, newTransaction) {
+  if (!isInKind(oldTransaction) && !isInKind(newTransaction)) return false;
+  if (!isInKind(oldTransaction) || !isInKind(newTransaction)) return true;
+  if (
+    newTransaction.type !== oldTransaction.type ||
+    roundCurrency(newTransaction.amount) !== roundCurrency(oldTransaction.amount)
+  ) {
+    return true;
+  }
+  const before = parseInKindDetails(oldTransaction.description);
+  if (!before) return false; // a plain-text description holds no item details
+  const after = parseInKindDetails(newTransaction.description);
+  if (!after) return true;
+  const text = (value) => (value === null || value === undefined ? '' : String(value).trim());
+  return IN_KIND_ITEM_FIELDS.some((field) => text(before[field]) !== text(after[field]));
+}
+
 // ============================================
 // TRANSACTION HANDLERS
 // ============================================
@@ -233,11 +306,12 @@ function isDuplicateVoucherError(error) {
 async function handleAddTransaction(event, transaction) {
   try {
     const result = await db.withTransaction(async () => {
+      const input = withoutPaymentIfInKind(transaction);
       // Validate 500 TND rule
-      validate500TndRule(transaction.amount, transaction.payment_method);
+      validate500TndRule(input.amount, input.payment_method);
 
       // Validate data
-      const validatedData = await transactionValidationSchema.validateAsync(transaction, {
+      const validatedData = await transactionValidationSchema.validateAsync(input, {
         abortEarly: false,
         stripUnknown: false,
       });
@@ -273,14 +347,14 @@ async function handleAddTransaction(event, transaction) {
         validatedData.amount,
         new Date(validatedData.transaction_date).toISOString().split('T')[0],
         validatedData.description,
-        validatedData.payment_method,
+        validatedData.payment_method || null,
         validatedData.check_number || null,
         validatedData.voucher_number || null,
         validatedData.account_id,
         validatedData.related_person_name || null,
         validatedData.related_entity_type || null,
         validatedData.related_entity_id || null,
-        validatedData.amount > 500 ? 1 : 0,
+        requiresDualSignature(validatedData),
         getUserIdForEvent(event),
         validatedData.receipt_type || null,
       ]);
@@ -320,8 +394,9 @@ async function handleAddTransaction(event, transaction) {
 async function handleUpdateTransaction(event, id, transaction) {
   try {
     await db.withTransaction(async () => {
+      const input = withoutPaymentIfInKind(transaction);
       // Validate 500 TND rule
-      validate500TndRule(transaction.amount, transaction.payment_method);
+      validate500TndRule(input.amount, input.payment_method);
 
       // Get old transaction to reverse balance
       const oldTransaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [id]);
@@ -333,10 +408,15 @@ async function handleUpdateTransaction(event, id, transaction) {
       }
 
       // Validate data
-      const validatedData = await transactionValidationSchema.validateAsync(transaction, {
+      const validatedData = await transactionValidationSchema.validateAsync(input, {
         abortEarly: false,
         stripUnknown: false,
       });
+
+      // An in-kind donation keeps what it shares with the item added to the inventory with it.
+      if (changesInKindItem(oldTransaction, validatedData)) {
+        throw new Error(IN_KIND_LOCKED_MESSAGE);
+      }
 
       // A fee payment (or its refund) keeps its money fields in step with the student's
       // charges; only its other details may be edited here.
@@ -375,14 +455,14 @@ async function handleUpdateTransaction(event, id, transaction) {
         validatedData.amount,
         new Date(validatedData.transaction_date).toISOString().split('T')[0],
         validatedData.description,
-        validatedData.payment_method,
+        validatedData.payment_method || null,
         validatedData.check_number || null,
         validatedData.voucher_number || null,
         validatedData.account_id,
         validatedData.related_person_name || null,
         validatedData.related_entity_type || null,
         validatedData.related_entity_id || null,
-        validatedData.amount > 500 ? 1 : 0,
+        requiresDualSignature(validatedData),
         validatedData.receipt_type || null,
         id,
       ]);

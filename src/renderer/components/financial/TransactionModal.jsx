@@ -3,6 +3,8 @@ import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
 import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
+import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
+import InKindDetailsReadOnly from '@renderer/components/financial/InKindDetailsReadOnly';
 
 function TransactionModal({
   show,
@@ -61,11 +63,25 @@ function TransactionModal({
           ? toDateInputValue(transaction.transaction_date)
           : initialData.transaction_date,
       };
+      // An in-kind donation's item is shown as it was recorded (read-only).
+      const details =
+        transaction.category === IN_KIND_CATEGORY
+          ? parseInKindDetails(transaction.description)
+          : null;
+      if (details) {
+        Object.assign(merged, {
+          item_name: details.item_name ?? '',
+          item_category: details.category ?? '',
+          quantity: details.quantity ?? '',
+          unit_value: details.unit_value ?? '',
+          condition_status: details.condition ?? '',
+        });
+      }
       setFormData(merged);
 
       // Set warning if an existing CASH transaction already exceeds 500 TND
       if (
-        merged.category !== 'التبرعات العينية' &&
+        merged.category !== IN_KIND_CATEGORY &&
         parseFloat(merged.amount) > 500 &&
         merged.payment_method === 'CASH'
       ) {
@@ -79,12 +95,16 @@ function TransactionModal({
     }
   }, [transaction, show, isEditMode, defaultCategory]);
 
-  const isInKindDonation = formData.category === 'التبرعات العينية';
+  const isInKindDonation = formData.category === IN_KIND_CATEGORY;
   const isCashDonation = formData.category === 'التبرعات النقدية';
+  // What an in-kind donation shares with its inventory item is not edited here.
+  const isInKindEdit = isEditMode && isInKindDonation;
+  const storedDetails = isInKindEdit ? parseInKindDetails(transaction.description) : null;
 
   const getTitle = () => {
     if (customTitle) return customTitle;
     if (isEditMode) {
+      if (isInKindDonation) return 'تعديل تبرع عيني';
       return type === 'INCOME' ? 'تعديل مدخول' : 'تعديل مصروف';
     } else {
       if (type === 'INCOME') {
@@ -137,6 +157,13 @@ function TransactionModal({
     let dataToSave = { ...formData };
 
     if (isInKindDonation) {
+      // Goods, not money paid: no payment method (the select is hidden for them).
+      dataToSave.payment_method = null;
+      dataToSave.check_number = null;
+    }
+
+    // An edited in-kind donation keeps its stored details and amount (they match its item).
+    if (isInKindDonation && !isEditMode) {
       // Build structured description for in-kind donation
       const inKindDetails = {
         item_name: formData.item_name,
@@ -156,6 +183,23 @@ function TransactionModal({
       () => setIsSaving(false),
     );
   };
+
+  // Shown when the transaction is not an in-kind donation, or is one being edited whose
+  // description does not hold its item's details.
+  const descriptionRow = (
+    <Row>
+      <Form.Group as={Col} className="mb-3">
+        <Form.Label>الوصف</Form.Label>
+        <Form.Control
+          as="textarea"
+          rows={2}
+          name="description"
+          value={formData.description || ''}
+          onChange={handleChange}
+        />
+      </Form.Group>
+    </Row>
+  );
 
   return (
     <Modal show={show} onHide={onHide} centered size="lg" backdrop="static">
@@ -271,7 +315,7 @@ function TransactionModal({
             </Row>
           )}
 
-          {formData.payment_method === 'CHECK' && (
+          {!isInKindDonation && formData.payment_method === 'CHECK' && (
             <Row>
               <Form.Group as={Col} className="mb-3">
                 <Form.Label>
@@ -288,7 +332,13 @@ function TransactionModal({
             </Row>
           )}
 
-          {isInKindDonation ? (
+          {/* An in-kind donation's item details take the place of the description. */}
+          {isInKindEdit && (
+            <InKindDetailsReadOnly formData={formData} showItem={Boolean(storedDetails)}>
+              {descriptionRow}
+            </InKindDetailsReadOnly>
+          )}
+          {isInKindDonation && !isInKindEdit && (
             <>
               <Row>
                 <Form.Group as={Col} md="6" className="mb-3">
@@ -362,20 +412,8 @@ function TransactionModal({
                 </Form.Group>
               </Row>
             </>
-          ) : (
-            <Row>
-              <Form.Group as={Col} className="mb-3">
-                <Form.Label>الوصف</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={2}
-                  name="description"
-                  value={formData.description || ''}
-                  onChange={handleChange}
-                />
-              </Form.Group>
-            </Row>
           )}
+          {!isInKindDonation && descriptionRow}
 
           <Row>
             <Form.Group as={Col} md="6" className="mb-3">
