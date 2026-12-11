@@ -73,7 +73,20 @@ Rules:
   takes the amount out of the balance and the other is refused as already voided.
 - **Accounts:** each transaction moves the account's `current_balance`. On startup every
   balance is recomputed from `initial_balance` and the transactions, so a drift cannot persist.
-  A fresh database has one cash account, «الخزينة».
+  A fresh database has one cash account, «الخزينة». The recompute leaves out (and logs, by id)
+  an amount that is not a number, such as the text '600,5' an older Excel import stored, instead
+  of letting it turn the balance into NaN; such a row still needs correcting by hand.
+- **Excel import** (sheet «العمليات المالية», `importManager.processTransactionRow`): each row
+  goes through `financialHandlers.addTransaction`, the function behind `transactions:add`, inside
+  the import's transaction: same validation, cash limit, in-kind rules, account check (always
+  «الخزينة», id 1), numbering and balance update, with the importing user as
+  `created_by_user_id`. Before that the row is read with `utils/importValues.js`: a date cell or
+  `YYYY-MM-DD` / `DD/MM/YYYY` text (a day not in the calendar is refused), an amount with a
+  decimal comma or point; the category must be an active one of the row's type and the receipt
+  type one the income form offers (تبرع، انخراط، نشاط); an in-kind donation needs no payment
+  method. A row without a voucher number gets `voucherService.generateVoucherNumber(type, year)`
+  of its own date. Optional columns are read by header and may be missing. A refused row is
+  reported as `[العمليات المالية] Row N: <reason>` and the other rows are still imported.
 
 ## Student Fees
 
