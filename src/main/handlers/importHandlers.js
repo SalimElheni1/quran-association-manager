@@ -30,7 +30,9 @@ function registerImportHandlers() {
         };
       }
 
-      const result = await importExcelData(filePath, canonicalSheets);
+      const result = await importExcelData(filePath, canonicalSheets, {
+        userId: session ? session.userId : null,
+      });
       // Broadcast import completion to all renderer windows so they can refresh their data
       try {
         const payload = { sheets: selectedSheets, results: result };

@@ -22,6 +22,7 @@ import VoucherPrintModal from '@renderer/components/financial/VoucherPrintModal'
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { useAcademicYear } from '@renderer/hooks/useAcademicYear';
 import { getAcademicYearString } from '@renderer/utils/academicYear';
+import { toLocalISODate } from '@renderer/utils/dates';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
@@ -58,6 +59,8 @@ const StudentFeesTab = () => {
   // Payment type removed - system determines automatically
   const [receiptNumber, setReceiptNumber] = useState('');
   const [checkNumber, setCheckNumber] = useState('');
+  // The day the money was received: today, or the day of a receipt written earlier.
+  const [paymentDate, setPaymentDate] = useState(() => toLocalISODate(new Date()));
   const [paymentHistory, setPaymentHistory] = useState([]);
   const [academicYear, setAcademicYear] = useState(getAcademicYearString());
   const [notes, setNotes] = useState('');
@@ -305,13 +308,14 @@ const StudentFeesTab = () => {
     setSelectedStudent(student);
     setPaymentYear(year);
     setPaymentBalance(balance);
+    setPaymentDate(toLocalISODate(new Date()));
     const history = await window.electronAPI.studentFeesGetPaymentHistory(student.id, year);
     setPaymentHistory(history);
     setShowPaymentModal(true);
   };
 
   const handleRecordPayment = async () => {
-    if (!selectedStudent || !paymentAmount || !receiptNumber) {
+    if (!selectedStudent || !paymentAmount || !receiptNumber || !paymentDate) {
       toast.error('يرجى ملء جميع الحقول الإلزامية.');
       return;
     }
@@ -327,6 +331,7 @@ const StudentFeesTab = () => {
         notes: notes,
         academic_year: paymentYear,
         receipt_number: receiptNumber,
+        payment_date: paymentDate,
         ...(selectedAccountId && { account_id: parseInt(selectedAccountId, 10) }),
         ...(paymentMethod === 'CHECK' && checkNumber && { check_number: checkNumber }),
         ...(selectedStudent.fee_category === 'SPONSORED' && {
@@ -758,6 +763,23 @@ const StudentFeesTab = () => {
                     <option value="CHECK">شيك</option>
                     <option value="TRANSFER">تحويل بنكي</option>
                   </Form.Select>
+                </Form.Group>
+              </Col>
+            </Row>
+            <Row>
+              <Col md={6}>
+                <Form.Group className="mb-3" controlId="fee-payment-date">
+                  <Form.Label>تاريخ الدفع *</Form.Label>
+                  <Form.Control
+                    type="date"
+                    value={paymentDate}
+                    max={toLocalISODate(new Date())}
+                    onChange={(e) => setPaymentDate(e.target.value)}
+                    required
+                  />
+                  <Form.Text className="text-muted">
+                    اليوم الذي قُبض فيه المبلغ (تاريخ الوصل)
+                  </Form.Text>
                 </Form.Group>
               </Col>
             </Row>

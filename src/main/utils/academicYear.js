@@ -17,4 +17,16 @@ function isValidAcademicYear(value) {
   return !!match && Number(match[2]) === Number(match[1]) + 1;
 }
 
-module.exports = { INVALID_ACADEMIC_YEAR_MESSAGE, isValidAcademicYear };
+/**
+ * The canonical form of an academic year a person typed: "YYYY-YYYY", also accepted with a
+ * slash ("2025/2026", as paper receipts write it).
+ * @param {*} value
+ * @returns {string|null} "YYYY-YYYY", or null when it is not a valid academic year.
+ */
+function canonicalAcademicYear(value) {
+  if (typeof value !== 'string') return null;
+  const year = value.trim().replace('/', '-');
+  return isValidAcademicYear(year) ? year : null;
+}
+
+module.exports = { INVALID_ACADEMIC_YEAR_MESSAGE, isValidAcademicYear, canonicalAcademicYear };
