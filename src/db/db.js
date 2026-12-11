@@ -233,6 +233,56 @@ async function migrateToEncrypted(dbPath, key) {
   }
 }
 
+// The cipher better-sqlite3-multiple-ciphers uses when none is chosen: every database this
+// driver has created is in it.
+const APP_CIPHER = 'chacha20';
+// SQLCipher versions to try, newest first: @journeyapps/sqlcipher 5 wrote SQLCipher 4.
+const SQLCIPHER_VERSIONS = [4, 3];
+
+/**
+ * Opens `dbPath` as a SQLCipher database (as 1.0.2-beta to 1.2.1 wrote it) with `key`, keeps
+ * a copy of the file as it is, and re-encrypts it in the app's own cipher with the same key.
+ * @returns {boolean} false, changing nothing, when no SQLCipher version opens it with the key.
+ */
+function convertSqlcipherDatabase(dbPath, key) {
+  const openAsSqlcipher = (version) => {
+    const conn = new Database(dbPath, { fileMustExist: true });
+    try {
+      conn.pragma("cipher = 'sqlcipher'");
+      conn.pragma(`legacy = ${version}`);
+      applyKeyPragma(conn, 'key', key);
+      conn.prepare('SELECT count(*) FROM sqlite_master').get();
+      return conn;
+    } catch {
+      conn.close();
+      return null;
+    }
+  };
+
+  for (const version of SQLCIPHER_VERSIONS) {
+    let conn = openAsSqlcipher(version);
+    if (!conn) continue;
+    log(`[DB_LOG] SQLCipher ${version} database found; converting it to the app's format.`);
+    // Everything in one file, then a copy of it as it is.
+    conn.pragma('wal_checkpoint(TRUNCATE)');
+    conn.close();
+    const keptPath = `${dbPath}.sqlcipher-v${version}-${Date.now()}.bak`;
+    fs.copyFileSync(dbPath, keptPath);
+    log(`[DB_LOG] The database as it was is kept in ${path.basename(keptPath)}.`);
+
+    conn = openAsSqlcipher(version);
+    try {
+      conn.pragma(`cipher = '${APP_CIPHER}'`);
+      applyKeyPragma(conn, 'rekey', key);
+    } finally {
+      conn.close();
+    }
+    log('[DB_LOG] SQLCipher database converted.');
+    return true;
+  }
+  return false;
+}
+
 // An "ALTER TABLE t ADD [COLUMN] c ..." statement of a migration file.
 const ADD_COLUMN_STATEMENT =
   /ALTER\s+TABLE\s+["`]?(\w+)["`]?\s+ADD\s+(?:COLUMN\s+)?["`]?(\w+)["`]?[^;]*;?/gi;
@@ -424,34 +474,14 @@ async function initializeDatabase({ migrations } = {}) {
         applyKeyPragma(db, 'key', pendingKey);
         promotePendingDbKey();
       } else if (keyErr.code === 'SQLITE_NOTADB') {
-        // If this fails, it might be incorrect password or corrupt.
-        log('[DB_LOG] Standard open failed (NOTADB). Attempting legacy compatibility mode (v3)...');
-        try {
-          db.close();
-          db = new Database(dbPath, { verbose: null });
-          applyKeyPragma(db, 'key', key);
-          db.pragma('cipher_compatibility = 3');
-
-          db.prepare('SELECT count(*) FROM sqlite_master').get();
-          log('[DB_LOG] Legacy compatibility mode (v3) successful.');
-        } catch (retryErr) {
-          logError('[DB_LOG] Legacy compatibility mode failed.', retryErr);
-
-          // NEW FALLBACK: Try Migrating (v3 -> v4)
-          log('[DB_LOG] Attempting automatic cipher migration (v3 -> v4)...');
-          try {
-            db.close();
-            db = new Database(dbPath, { verbose: null });
-            applyKeyPragma(db, 'key', key);
-            db.pragma('cipher_migrate');
-
-            db.prepare('SELECT count(*) FROM sqlite_master').get();
-            log('[DB_LOG] Cipher migration successful.');
-          } catch (migrateErr) {
-            logError('[DB_LOG] Cipher migration failed.', migrateErr);
-            throw keyErr; // Throw original error after exhausting options
-          }
-        }
+        // Wrong key, a damaged file, or a database written by 1.0.2-beta to 1.2.1, which used
+        // @journeyapps/sqlcipher: SQLCipher format, which this driver reads only when told to.
+        db.close();
+        db = null;
+        if (!convertSqlcipherDatabase(dbPath, key)) throw keyErr;
+        db = new Database(dbPath, { verbose: null });
+        applyKeyPragma(db, 'key', key);
+        db.prepare('SELECT count(*) FROM sqlite_master').get();
       } else {
         throw keyErr;
       }
