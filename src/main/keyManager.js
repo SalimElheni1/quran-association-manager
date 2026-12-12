@@ -1,7 +1,9 @@
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
 const Store = require('electron-store');
 const { log, error: logError } = require('./logger');
+const { writeFileDurably, readJsonStoreFile, quarantineFile } = require('./storeFileGuard');
 
 // SEC-03: legacy hardcoded protector. Kept ONLY to decrypt store files written
 // by previous versions during the one-time migration to safeStorage. The live
@@ -82,33 +84,101 @@ function tryOpenLegacyKeyStore() {
 }
 
 /**
- * Replaces the store file with the given JSON data, keeping a `.legacy` backup
- * until the write succeeded, and restoring it if the write fails.
+ * Replaces the store file with the given JSON data. The write survives a crash or power cut
+ * (temporary file, flushed to disk, then renamed over the old file): the old file stays whole
+ * until the new one is complete. A plain fs.writeFileSync here left an empty key file after a
+ * hard VM reset (December 2026), and with it a database nobody could open.
  * @param {string} filePath - Absolute path of the store file.
  * @param {Object} data - The new store content.
  */
 function replaceStoreFile(filePath, data) {
-  const backupPath = `${filePath}.legacy`;
+  writeFileDurably(filePath, JSON.stringify(data, null, '\t'));
+}
+
+/** Where the key store file lives (it cannot be asked of a store that fails to open). */
+function keyStoreFilePath() {
+  return path.join(path.dirname(saltStore.path), `${KEY_STORE_NAME}.json`);
+}
+
+/** The backup copy kept next to a key store file: db-secure-config.backup.json. */
+function keyBackupFilePath(storePath) {
+  const ext = path.extname(storePath);
+  return `${storePath.slice(0, storePath.length - ext.length)}.backup${ext || '.json'}`;
+}
+
+/**
+ * The key cannot be recreated, so the key store is kept twice: the store file and a backup
+ * copy, each written so that a crash leaves it whole. Called after every change to the key
+ * store and when it is first opened (which gives existing installs their backup).
+ * Never throws: a failed backup is logged and the app carries on with the live store.
+ * @param {Store} store
+ */
+function syncKeyBackup(store) {
   try {
-    fs.renameSync(filePath, backupPath);
-  } catch (err) {
-    logError('Failed to back up the legacy key store file:', err);
+    const data = { ...store.store };
+    if (typeof data[DB_KEY_NAME] !== 'string') return;
+    const backupPath = keyBackupFilePath(store.path);
+    const current = readJsonStoreFile(backupPath);
+    if (current.state === 'ok' && JSON.stringify(current.data) === JSON.stringify(data)) return;
+    writeFileDurably(backupPath, JSON.stringify(data, null, '\t'), { mode: 0o600 });
+  } catch (error) {
+    logError('Failed to update the backup copy of the database key:', error);
   }
+}
+
+/** The backup copy's content when it holds a database key, otherwise null. */
+function readKeyBackup(storePath) {
   try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, '\t'));
-  } catch (err) {
-    try {
-      if (fs.existsSync(backupPath)) fs.renameSync(backupPath, filePath);
-    } catch (restoreErr) {
-      logError('Failed to restore the legacy key store backup:', restoreErr);
-    }
-    throw err;
+    const backup = readJsonStoreFile(keyBackupFilePath(storePath));
+    if (backup.state === 'ok' && typeof backup.data[DB_KEY_NAME] === 'string') return backup.data;
+  } catch (error) {
+    logError('Failed to read the backup copy of the database key:', error);
   }
-  try {
-    fs.unlinkSync(backupPath);
-  } catch {
-    log('The legacy key store backup could not be removed; keeping it as a fallback.');
+  return null;
+}
+
+/**
+ * Thrown when the key store file is unreadable and no backup copy can replace it. Its message
+ * is shown to the user in the startup error dialog, so it says what to do.
+ */
+class KeyStoreDamagedError extends Error {
+  constructor(folder) {
+    super(
+      'ملف مفتاح قاعدة البيانات تالف ولا يمكن قراءته، ولا توجد منه نسخة احتياطية.\n' +
+        'يحدث هذا عادةً بعد انقطاع الكهرباء أو إيقاف الجهاز فجأة.\n\n' +
+        `المجلد: ${folder}\n\n` +
+        'لإعادة تشغيل التطبيق: أغلقه، ثم انقل الملفين db-secure-config.json و ' +
+        'quran_assoc_manager.sqlite من هذا المجلد إلى مكان آخر، ثم شغّله من جديد ' +
+        'واستعد آخر نسخة احتياطية.',
+    );
+    this.name = 'KeyStoreDamagedError';
+    this.code = 'KEY_STORE_DAMAGED';
   }
+}
+
+/**
+ * The key store file cannot be read (empty, NUL bytes, truncated). Moves it aside and puts the
+ * backup copy in its place. Without a usable backup nothing is touched: the files stay as they
+ * are for the user (or support) to deal with, and the same clear error shows on every launch.
+ * @param {Error} readError - Why the store failed to open.
+ * @returns {Store} The restored store.
+ * @throws {KeyStoreDamagedError}
+ */
+function restoreKeyStoreFromBackup(readError) {
+  const storePath = keyStoreFilePath();
+  const backup = readKeyBackup(storePath);
+  if (!backup) {
+    logError('The database key file is damaged and there is no backup copy of it:', readError);
+    throw new KeyStoreDamagedError(path.dirname(storePath));
+  }
+  const movedTo = quarantineFile(storePath);
+  logError(
+    `The database key file is damaged (${readError.message}). ` +
+      (movedTo ? `It was moved to ${movedTo}.` : 'It could not be moved aside; replacing it.'),
+  );
+  writeFileDurably(storePath, JSON.stringify(backup, null, '\t'), { mode: 0o600 });
+  log('The database key was restored from its backup copy.');
+  return new Store({ name: KEY_STORE_NAME });
 }
 
 /**
@@ -119,26 +189,47 @@ function replaceStoreFile(filePath, data) {
  */
 function getKeyStore() {
   if (keyStore) return keyStore;
+  let store;
   try {
-    keyStore = new Store({ name: KEY_STORE_NAME });
-    keyStore.get(DB_KEY_NAME); // Forces a read; throws when the file is not plain JSON.
+    store = new Store({ name: KEY_STORE_NAME });
+    store.get(DB_KEY_NAME); // Forces a read; throws when the file is not plain JSON.
   } catch (error) {
-    const legacyStore = tryOpenLegacyKeyStore();
-    if (!legacyStore) throw error;
-    const legacyData = { ...legacyStore.store };
-    if (typeof legacyData[DB_KEY_NAME] !== 'string') throw error;
-
-    log('Migrating the legacy encrypted key store to the safeStorage format.');
-    legacyData[DB_KEY_NAME] = isSecureStorageAvailable()
-      ? encryptKeyBlob(legacyData[DB_KEY_NAME])
-      : legacyData[DB_KEY_NAME];
-
-    replaceStoreFile(legacyStore.path, legacyData);
-    if (!isSecureStorageAvailable()) restrictKeyStorePermissions(legacyStore.path);
-    log('Legacy key store migrated successfully.');
-    keyStore = new Store({ name: KEY_STORE_NAME });
+    store = migrateLegacyKeyStore() || restoreKeyStoreFromBackup(error);
   }
+  if (typeof store.get(DB_KEY_NAME) !== 'string') {
+    // A readable store without the key (the file deleted or emptied to {}) while the backup
+    // still has it: the database was encrypted with that key, so bring it back.
+    const backup = readKeyBackup(store.path);
+    if (backup) {
+      store.store = backup;
+      log('The database key was missing from its file and was restored from the backup copy.');
+    }
+  }
+  keyStore = store;
+  syncKeyBackup(store);
   return keyStore;
+}
+
+/**
+ * Migrates a store file written by an older version (encrypted with the legacy hardcoded key)
+ * to the current format.
+ * @returns {Store|null} The migrated store, or null when the file is not a legacy store.
+ */
+function migrateLegacyKeyStore() {
+  const legacyStore = tryOpenLegacyKeyStore();
+  if (!legacyStore) return null;
+  const legacyData = { ...legacyStore.store };
+  if (typeof legacyData[DB_KEY_NAME] !== 'string') return null;
+
+  log('Migrating the legacy encrypted key store to the safeStorage format.');
+  legacyData[DB_KEY_NAME] = isSecureStorageAvailable()
+    ? encryptKeyBlob(legacyData[DB_KEY_NAME])
+    : legacyData[DB_KEY_NAME];
+
+  replaceStoreFile(legacyStore.path, legacyData);
+  if (!isSecureStorageAvailable()) restrictKeyStorePermissions(legacyStore.path);
+  log('Legacy key store migrated successfully.');
+  return new Store({ name: KEY_STORE_NAME });
 }
 
 function restrictKeyStorePermissions(storePath) {
@@ -182,12 +273,14 @@ function getDbKey() {
       // Plaintext key from the safeStorage-unavailable fallback: upgrade it.
       log('Migrating the database encryption key to safeStorage.');
       store.set(DB_KEY_NAME, encryptKeyBlob(stored));
+      syncKeyBackup(store);
       return stored;
     }
 
     log('No database encryption key found. Generating a new one.');
     const key = crypto.randomBytes(32).toString('hex');
     store.set(DB_KEY_NAME, encryptKeyBlob(key));
+    syncKeyBackup(store);
     log('New database encryption key generated and stored securely.');
     return key;
   }
@@ -203,6 +296,7 @@ function getDbKey() {
   const key = crypto.randomBytes(32).toString('hex');
   store.set(DB_KEY_NAME, key);
   restrictKeyStorePermissions(store.path);
+  syncKeyBackup(store);
   return key;
 }
 
@@ -268,6 +362,7 @@ function storeKeyValue(name, keyHex) {
     store.set(name, keyHex);
     restrictKeyStorePermissions(store.path);
   }
+  syncKeyBackup(store);
 }
 
 /**
@@ -293,6 +388,7 @@ function promotePendingDbKey() {
   if (!pending) return false;
   storeKeyValue(DB_KEY_NAME, validateHexKey(pending));
   getKeyStore().delete(PENDING_DB_KEY_NAME);
+  syncKeyBackup(getKeyStore());
   log('The rotated database key is now the live key.');
   return true;
 }
@@ -300,6 +396,7 @@ function promotePendingDbKey() {
 /** Drops a pending key that was never applied to the database. */
 function clearPendingDbKey() {
   getKeyStore().delete(PENDING_DB_KEY_NAME);
+  syncKeyBackup(getKeyStore());
 }
 
 /**
@@ -328,4 +425,5 @@ module.exports = {
   setPendingDbKey,
   promotePendingDbKey,
   clearPendingDbKey,
+  KeyStoreDamagedError,
 };

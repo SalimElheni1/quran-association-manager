@@ -64,6 +64,22 @@ if (isE2E) {
   };
 }
 
+// Unreadable settings file (config.json): moved aside before any module opens it.
+// It only holds what the app rebuilds (cached logo path, last backup status, login lockouts,
+// the re-login flag), so starting from an empty file is safe, while a SyntaxError from
+// electron-store would stop every launch. The damaged file is kept as
+// config.corrupt-<date>.json. The key store is not handled here: see keyManager.js.
+// After the E2E block, which may change userData.
+let quarantinedSettingsFile = null;
+let settingsFileGuardError = null;
+try {
+  quarantinedSettingsFile = require('./storeFileGuard').quarantineIfCorrupt(
+    path.join(app.getPath('userData'), 'config.json'),
+  );
+} catch (error) {
+  settingsFileGuardError = error;
+}
+
 // One app per data directory: a second launch would open the same database alongside this one
 // (migrations, fee catch-up and schedulers twice). It brings this window back and quits instead.
 // After the E2E block, so each test run, with its own userData, has its own lock.
@@ -284,6 +300,15 @@ const initializeApp = async () => {
     log('APPLICATION STARTED');
     log(`Time: ${new Date().toISOString()}`);
     log('═══════════════════════════════════════════════════════════════════════════');
+
+    if (quarantinedSettingsFile) {
+      logWarn(
+        `The settings file config.json was damaged and was moved to ${quarantinedSettingsFile}; starting with empty settings.`,
+      );
+    }
+    if (settingsFileGuardError) {
+      logError('Could not check the settings file config.json:', settingsFileGuardError);
+    }
 
     // Older versions signed a token at login with a secret kept in electron-store. Sessions
     // live in the main process (sessionManager); the old secret is removed.

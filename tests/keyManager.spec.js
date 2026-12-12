@@ -5,6 +5,15 @@ jest.mock('../src/main/logger', () => ({
   error: jest.fn(),
 }));
 
+// Real-file behavior of these helpers is covered in storeFileGuard.spec.js and
+// keyStoreRecovery.spec.js; here they are stubs so no file is touched.
+jest.mock('../src/main/storeFileGuard', () => ({
+  writeFileDurably: jest.fn(),
+  readJsonStoreFile: jest.fn(() => ({ state: 'missing' })),
+  quarantineFile: jest.fn(() => null),
+  quarantineIfCorrupt: jest.fn(() => null),
+}));
+
 const mockKeyStore = {
   get: jest.fn(),
   set: jest.fn(),
@@ -176,30 +185,29 @@ describe('keyManager', () => {
         const freshElectron = require('electron');
         const freshLogger = require('../src/main/logger');
         const freshCrypto = require('crypto');
+        const freshGuard = require('../src/main/storeFileGuard');
         const freshKeyManager = require('../src/main/keyManager');
-        return { freshKeyManager, freshFs, freshElectron, freshLogger, freshCrypto };
+        return { freshKeyManager, freshFs, freshElectron, freshLogger, freshCrypto, freshGuard };
       };
 
       it('should migrate a legacy-encrypted store file into safeStorage format', () => {
-        const { freshKeyManager, freshFs, freshLogger, freshCrypto } = loadFreshModule();
+        const { freshKeyManager, freshFs, freshLogger, freshCrypto, freshGuard } =
+          loadFreshModule();
         // After migration the (mocked) plain store returns the written blob.
         mockKeyStore.get.mockReturnValue(makeBlob('legacy-hex-key'));
 
         const result = freshKeyManager.getDbKey();
 
         expect(result).toBe('legacy-hex-key');
-        expect(freshFs.renameSync).toHaveBeenCalledWith(
-          '/mock/path/to/key/config',
-          '/mock/path/to/key/config.legacy',
-        );
-        const writtenCall = freshFs.writeFileSync.mock.calls.find(
+        // Written durably (temp file + fsync + rename), never with a plain writeFileSync.
+        expect(freshFs.writeFileSync).not.toHaveBeenCalled();
+        const writtenCall = freshGuard.writeFileDurably.mock.calls.find(
           ([path]) => path === '/mock/path/to/key/config',
         );
         expect(writtenCall).toBeDefined();
         const writtenData = JSON.parse(writtenCall[1]);
         expect(writtenData['db-encryption-key']).toMatch(/^enc:v1:/);
         expect(writtenData['unrelated-key']).toBe('kept-value');
-        expect(freshFs.unlinkSync).toHaveBeenCalledWith('/mock/path/to/key/config.legacy');
         expect(freshLogger.log).toHaveBeenCalledWith(
           'Migrating the legacy encrypted key store to the safeStorage format.',
         );
@@ -207,14 +215,14 @@ describe('keyManager', () => {
       });
 
       it('should keep the legacy key when safeStorage is unavailable during migration', () => {
-        const { freshKeyManager, freshFs, freshElectron } = loadFreshModule();
+        const { freshKeyManager, freshFs, freshElectron, freshGuard } = loadFreshModule();
         freshElectron.safeStorage.isEncryptionAvailable.mockReturnValue(false);
         mockKeyStore.get.mockReturnValue('legacy-hex-key');
 
         const result = freshKeyManager.getDbKey();
 
         expect(result).toBe('legacy-hex-key');
-        const writtenCall = freshFs.writeFileSync.mock.calls.find(
+        const writtenCall = freshGuard.writeFileDurably.mock.calls.find(
           ([path]) => path === '/mock/path/to/key/config',
         );
         expect(writtenCall).toBeDefined();

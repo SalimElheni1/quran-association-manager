@@ -32,6 +32,16 @@ installing.
 
 ### Fixed
 
+- **The app no longer stops for good when its key file is damaged.** After a power cut or a hard
+  reset, the file holding the database key (`db-secure-config.json`) could come back empty, and
+  every launch then failed with "is not valid JSON". The key is now written so that a crash
+  leaves the old file or the new one, never an empty one, and a backup copy is kept next to it
+  (`db-secure-config.backup.json`): a damaged key file is moved aside as
+  `db-secure-config.corrupt-<date>.json` and the key is restored from the copy. Without a usable
+  copy, the app says which files to move and to restore a backup, instead of a JSON error.
+- A damaged settings file (`config.json`) is moved aside as `config.corrupt-<date>.json` and the
+  app starts with empty settings (cached logo, last backup status, login lockouts) instead of
+  failing to start.
 - **Fee tools no longer lose charges.** «إعادة ضبط الرسوم» no longer deletes unpaid charges it
   cannot bill again; it only brings the current academic year's charges in line with the fee
   settings. «توليد الرسوم» refuses an empty, malformed, past or future academic year, and charges
