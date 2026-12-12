@@ -5,6 +5,7 @@ import MenuIcon from '@renderer/components/icons/MenuIcon';
 import '@renderer/styles/Layout.css';
 import OnboardingGuide from '@renderer/components/OnboardingGuide';
 import TransferKeyRequiredPrompt from '@renderer/components/settings/TransferKeyRequiredPrompt';
+import WhatsNewModal from '@renderer/components/WhatsNewModal';
 
 function MainLayout() {
   const [collapsed, setCollapsed] = useState(
@@ -52,6 +53,7 @@ function MainLayout() {
           <Outlet />
           <OnboardingGuide />
           <TransferKeyRequiredPrompt />
+          <WhatsNewModal />
         </main>
       </div>
     </div>

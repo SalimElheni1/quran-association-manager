@@ -83,6 +83,8 @@ const CHANNEL_ARG_SCHEMAS = {
   'update:check': [],
   'update:download': [],
   'update:install': [],
+  'app:whats-new': [],
+  'app:whats-new-seen': [],
   'dialog:openDirectory': [],
   'dialog:openFile': [options],
 

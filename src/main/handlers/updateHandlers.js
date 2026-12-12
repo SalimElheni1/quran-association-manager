@@ -3,6 +3,7 @@
 // checks, downloads and installs from the About page.
 const { ipcMain, app } = require('electron');
 const { log, error: logError } = require('../logger');
+const closeGuard = require('../closeGuard');
 
 const NOT_PACKAGED_MESSAGE = 'التحقق من التحديثات متاح فقط في النسخة المثبتة من التطبيق.';
 const CHECK_FAILED_MESSAGE = 'تعذر التحقق من التحديثات. تأكد من اتصالك بالإنترنت ثم أعد المحاولة.';
@@ -76,6 +77,8 @@ function handleInstall() {
   if (!downloaded) return { success: false, message: 'لم يتم تنزيل التحديث بعد.' };
   log('Quitting to install the downloaded update.');
   // Let the IPC reply reach the window before the app quits.
+  // The installer closes the window: no «exit?» question in its way.
+  closeGuard.allowCloseWithoutAsking();
   setImmediate(() => getUpdater().quitAndInstall(false, true));
   return { success: true };
 }

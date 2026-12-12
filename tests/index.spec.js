@@ -76,6 +76,7 @@ const mockApp = {
   isPackaged: false,
   getPath: jest.fn((name) => `/mock/path/${name}`),
   getAppPath: jest.fn(() => path.resolve('/mock/app/path')),
+  getVersion: jest.fn(() => '1.4.3'),
   quit: jest.fn(),
   requestSingleInstanceLock: jest.fn(() => true),
   // Never resolves: the tests call initializeApp themselves.

@@ -13,6 +13,14 @@ Fixes and speed-ups from the financial and performance review of December 2026
 (`docs/dev/review-2026-12.md`). The first start runs migrations 063–066: make a backup before
 installing.
 
+### Added
+
+- **The app asks before it closes** («هل تريد إغلاق التطبيق؟»), so a click on ✕ or Alt+F4 by
+  mistake does not end the work. Installing an update and Windows shutting down close it without
+  asking.
+- **«ما الجديد» after an update:** on the first launch of a new version, the first user to log in
+  sees what changed, once. A new installation does not show it.
+
 ### Changed
 
 - **A new fee applies to what is billed next.** When an age group's or the branch's monthly fee

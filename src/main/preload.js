@@ -60,6 +60,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   installUpdate: () => ipcRenderer.invoke('update:install'),
 
   /**
+   * Whether this is the first launch of a new version, whose notes («ما الجديد») are due.
+   * @returns {Promise<{show: boolean, version: string|null}>}
+   */
+  getWhatsNew: () => ipcRenderer.invoke('app:whats-new'),
+
+  /**
+   * The notes of the new version were shown: they are not shown again.
+   * @returns {Promise<{success: boolean}>}
+   */
+  markWhatsNewSeen: () => ipcRenderer.invoke('app:whats-new-seen'),
+
+  /**
    * Listens for download progress ({ percent }). Returns an unsubscribe function.
    */
   onUpdateProgress: (callback) => {

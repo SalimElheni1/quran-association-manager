@@ -77,6 +77,8 @@ const CHANNEL_ROLES = {
   'dialog:openDirectory': ROLES.ADMIN,
   'app:relaunch': ROLES.ADMIN,
   'update:check': ROLES.SESSION,
+  'app:whats-new': ROLES.SESSION,
+  'app:whats-new-seen': ROLES.SESSION,
   'update:download': ROLES.ADMIN,
   'update:install': ROLES.ADMIN,
   'students:add': ROLES.ADMIN,

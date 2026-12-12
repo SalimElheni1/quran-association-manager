@@ -26,6 +26,7 @@ jest.mock('../src/main/exportManager');
 const mockApp = {
   isPackaged: false,
   getPath: jest.fn((name) => `/mock/path/${name}`),
+  getVersion: jest.fn(() => '1.4.3'),
   getAppPath: jest.fn(() => path.resolve('/mock/app/path')),
   quit: jest.fn(),
   requestSingleInstanceLock: jest.fn(() => true),

@@ -148,6 +148,8 @@ const { registerReceiptHandlers } = require('./handlers/receiptHandlers');
 const { registerInventoryHandlers } = require('./handlers/inventoryHandlers');
 const { generateDevExcelTemplate } = require('./exportManager');
 const backupManager = require('./backupManager');
+const { installCloseConfirmation } = require('./closeGuard');
+const { initWhatsNew, registerWhatsNewHandlers } = require('./whatsNew');
 const {
   startScheduler: startFeeChargeScheduler,
   stopScheduler: stopFeeChargeScheduler,
@@ -203,6 +205,10 @@ const createWindow = () => {
     },
     icon: path.join(app.getAppPath(), app.isPackaged ? '../g247.png' : 'public/g247.png'),
   });
+
+  // Asks before closing, so a click on ✕ by accident does not end the work. Not in E2E runs,
+  // which close the app themselves.
+  if (!isE2E) installCloseConfirmation(mainWindow, { dialog, logError });
 
   // A closed window must never leave a live session behind.
   const windowWebContentsId = mainWindow.webContents.id;
@@ -323,8 +329,16 @@ const initializeApp = async () => {
     // This is the new standard: initialize the DB as soon as the app is ready.
     // The key is managed internally, so no password is needed here.
     log('App is ready, initializing database...');
+    const databaseExisted = fs.existsSync(db.getDatabasePath());
     await db.initializeDatabase();
     log('Database initialized successfully.');
+    const whatsNewVersion = initWhatsNew({
+      store,
+      currentVersion: app.getVersion(),
+      databaseExisted,
+    });
+    if (whatsNewVersion)
+      log(`First launch of version ${whatsNewVersion}: its notes will be shown.`);
     // =============================================================================
 
     // =============================================================================
@@ -486,6 +500,7 @@ const initializeApp = async () => {
     registerDashboardHandlers();
     registerSystemHandlers();
     registerUpdateHandlers();
+    registerWhatsNewHandlers(ipcMain, store);
     registerImportHandlers();
     registerReceiptHandlers();
     registerInventoryHandlers();

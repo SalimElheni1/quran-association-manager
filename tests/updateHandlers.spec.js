@@ -76,6 +76,18 @@ describe('updateHandlers', () => {
     expect(autoUpdater.quitAndInstall).toHaveBeenCalledWith(false, true);
   });
 
+  it('installing an update closes the window without the «exit?» question', async () => {
+    const closeGuard = require('../src/main/closeGuard');
+    const spy = jest.spyOn(closeGuard, 'allowCloseWithoutAsking');
+    autoUpdater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: {} });
+    await handlers.handleCheck();
+    autoUpdater.downloadUpdate.mockResolvedValue(['file.exe']);
+    await handlers.handleDownload(event);
+    handlers.handleInstall();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
   it('returns a message when the download fails', async () => {
     autoUpdater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: {} });
     await handlers.handleCheck();
