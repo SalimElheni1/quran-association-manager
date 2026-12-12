@@ -16,10 +16,12 @@ installing.
 ### Added
 
 - **The app asks before it closes** («هل تريد إغلاق التطبيق؟»), so a click on ✕ or Alt+F4 by
-  mistake does not end the work. Installing an update and Windows shutting down close it without
-  asking.
-- **«ما الجديد» after an update:** on the first launch of a new version, the first user to log in
-  sees what changed, once. A new installation does not show it.
+  mistake does not end the work. The question uses the app's usual confirmation window, on every
+  screen including the login screen. Installing an update and Windows shutting down close it
+  without asking.
+- **«ما الجديد» after an update:** on the first launch of a new version, what changed is shown once,
+  as soon as the app opens (on the login screen, before anyone logs in). A new installation does
+  not show it.
 
 ### Changed
 

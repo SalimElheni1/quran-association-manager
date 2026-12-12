@@ -85,6 +85,7 @@ const CHANNEL_ARG_SCHEMAS = {
   'update:install': [],
   'app:whats-new': [],
   'app:whats-new-seen': [],
+  'app:close-response': [Joi.string().valid('shown', 'confirm', 'cancel').required()],
   'dialog:openDirectory': [],
   'dialog:openFile': [options],
 

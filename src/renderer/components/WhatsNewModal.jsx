@@ -3,8 +3,8 @@ import { Modal, Button } from 'react-bootstrap';
 import releaseNotes from '@renderer/data/releaseNotes';
 
 /**
- * «ما الجديد»: once, after an update, the first user to log in sees what changed in the new
- * version. The main process says whether it is due (window.electronAPI.getWhatsNew); closing the
+ * «ما الجديد»: once, after an update, what changed in the new version is shown as soon as the
+ * app opens (on the login screen, before anyone logs in). The main process says whether it is due (window.electronAPI.getWhatsNew); closing the
  * window marks it as seen.
  */
 function WhatsNewModal() {
@@ -18,7 +18,7 @@ function WhatsNewModal() {
         if (active && result?.show && result.version) setVersion(result.version);
       })
       .catch(() => {
-        // Not due, or not allowed yet (password change pending): it is asked again next time.
+        // Not due: nothing to show.
       });
     return () => {
       active = false;

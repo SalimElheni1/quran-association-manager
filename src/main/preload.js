@@ -72,6 +72,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
   markWhatsNewSeen: () => ipcRenderer.invoke('app:whats-new-seen'),
 
   /**
+   * Listens for the main process asking whether to close the app (✕, Alt+F4).
+   * Returns an unsubscribe function.
+   */
+  onCloseRequested: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = () => callback();
+    ipcRenderer.on('app:confirm-close', handler);
+    return () => ipcRenderer.removeListener('app:confirm-close', handler);
+  },
+
+  /**
+   * Answers the close question: 'shown' (it is on screen), 'confirm' or 'cancel'.
+   * @returns {Promise<{success: boolean}>}
+   */
+  respondToClose: (answer) => ipcRenderer.invoke('app:close-response', answer),
+
+  /**
    * Listens for download progress ({ percent }). Returns an unsubscribe function.
    */
   onUpdateProgress: (callback) => {

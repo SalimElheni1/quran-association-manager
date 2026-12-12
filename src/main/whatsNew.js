@@ -1,7 +1,7 @@
 /**
- * @fileoverview «ما الجديد»: after the app was updated, the first user to log in sees what changed
- * in the new version once. The last version whose notes were shown is kept in the settings file
- * (config.json). A new installation does not show them: there is nothing to compare with.
+ * @fileoverview «ما الجديد»: after the app was updated, what changed in the new version is shown
+ * once, as soon as the app opens (before login). The last version whose notes were shown is kept
+ * in the settings file (config.json). A new installation does not show them: there is nothing to compare with.
  */
 
 const LAST_SEEN_KEY = 'whats_new_last_seen_version';

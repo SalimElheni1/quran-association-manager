@@ -148,7 +148,7 @@ const { registerReceiptHandlers } = require('./handlers/receiptHandlers');
 const { registerInventoryHandlers } = require('./handlers/inventoryHandlers');
 const { generateDevExcelTemplate } = require('./exportManager');
 const backupManager = require('./backupManager');
-const { installCloseConfirmation } = require('./closeGuard');
+const { installCloseConfirmation, registerCloseHandlers } = require('./closeGuard');
 const { initWhatsNew, registerWhatsNewHandlers } = require('./whatsNew');
 const {
   startScheduler: startFeeChargeScheduler,
@@ -501,6 +501,7 @@ const initializeApp = async () => {
     registerSystemHandlers();
     registerUpdateHandlers();
     registerWhatsNewHandlers(ipcMain, store);
+    registerCloseHandlers(ipcMain);
     registerImportHandlers();
     registerReceiptHandlers();
     registerInventoryHandlers();

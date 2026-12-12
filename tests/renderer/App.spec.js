@@ -36,6 +36,9 @@ jest.mock('@renderer/components/ProtectedRoute', () => {
   ProtectedRoute.displayName = 'ProtectedRoute';
   return ProtectedRoute;
 });
+// The modals shown on every screen have their own tests.
+jest.mock('@renderer/components/WhatsNewModal', () => () => null);
+jest.mock('@renderer/components/CloseConfirmModal', () => () => null);
 
 describe('App Routing and Initialization', () => {
   let mockElectronAPI;

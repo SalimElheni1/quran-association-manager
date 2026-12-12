@@ -20,6 +20,8 @@ import MainLayout from '@renderer/layouts/MainLayout';
 import DashboardPage from '@renderer/pages/DashboardPage';
 import LoginPage from '@renderer/pages/LoginPage';
 import ProtectedRoute from '@renderer/components/ProtectedRoute';
+import WhatsNewModal from '@renderer/components/WhatsNewModal';
+import CloseConfirmModal from '@renderer/components/CloseConfirmModal';
 
 // Lazy load heavy pages
 const StudentsPage = React.lazy(() => import('@renderer/pages/StudentsPage'));
@@ -185,6 +187,9 @@ function App() {
           />
         </Route>
       </Routes>
+      {/* On every screen, the login screen included. */}
+      <WhatsNewModal />
+      <CloseConfirmModal />
     </>
   );
 }

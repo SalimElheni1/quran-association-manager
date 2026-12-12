@@ -44,7 +44,7 @@ describe('WhatsNewModal', () => {
     expect(await screen.findByText('تم تحديث التطبيق إلى الإصدار 9.9.9.')).toBeInTheDocument();
   });
 
-  it('shows nothing when the main process refuses (password change pending)', async () => {
+  it('shows nothing when the main process cannot answer', async () => {
     window.electronAPI.getWhatsNew = jest.fn().mockRejectedValue(new Error('refused'));
     render(<WhatsNewModal />);
     await waitFor(() => expect(window.electronAPI.getWhatsNew).toHaveBeenCalled());

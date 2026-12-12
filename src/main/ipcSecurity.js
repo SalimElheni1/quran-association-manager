@@ -36,6 +36,10 @@ const PUBLIC_CHANNELS = new Set([
   'get-is-packaged',
   'get-app-version',
   'settings:getLogo',
+  // «ما الجديد» shows on the login screen too, and closing the window is asked there as well.
+  'app:whats-new',
+  'app:whats-new-seen',
+  'app:close-response',
 ]);
 
 // What a session may still do while its user must replace the legacy default password: change
@@ -77,8 +81,6 @@ const CHANNEL_ROLES = {
   'dialog:openDirectory': ROLES.ADMIN,
   'app:relaunch': ROLES.ADMIN,
   'update:check': ROLES.SESSION,
-  'app:whats-new': ROLES.SESSION,
-  'app:whats-new-seen': ROLES.SESSION,
   'update:download': ROLES.ADMIN,
   'update:install': ROLES.ADMIN,
   'students:add': ROLES.ADMIN,
