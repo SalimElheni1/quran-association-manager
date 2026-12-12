@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0-beta.1] - 2026-12-11
+## [1.4.3] - 2026-12-12
 
 Fixes and speed-ups from the financial and performance review of December 2026
 (`docs/dev/review-2026-12.md`). The first start runs migrations 063–066: make a backup before
