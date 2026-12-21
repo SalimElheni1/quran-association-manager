@@ -8,6 +8,7 @@ const {
   logout,
   login,
   setAppDate,
+  tnd,
 } = require('./fixtures');
 
 const MONTHLY_FEE = 15;
@@ -113,19 +114,19 @@ test.describe('monthly student fees', () => {
   }) => {
     await generateCharges(page);
 
-    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
     // Active paying students not enrolled in any class still pay the standard monthly fee.
-    await expect(dueCell(page, NOT_ENROLLED)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, NOT_ENROLLED)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
     // A class with its own monthly fee replaces the standard fee.
-    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${SPECIAL_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${tnd(SPECIAL_FEE)} د.ت`);
   });
 
   test('generating again does not bill the same month twice', async ({ authedPage: page }) => {
     await generateCharges(page);
     await generateCharges(page);
 
-    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
-    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${SPECIAL_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
+    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${tnd(SPECIAL_FEE)} د.ت`);
   });
 
   test('paying the monthly fee settles it', async ({ authedPage: page }) => {
@@ -138,7 +139,7 @@ test.describe('monthly student fees', () => {
     await expectToast(page, 'success', 'تم تسجيل الدفعة بنجاح');
     await expectNoModal(page);
 
-    await expect(row.locator('td').nth(3)).toHaveText('0.00 د.ت');
+    await expect(row.locator('td').nth(3)).toHaveText(`${tnd(0)} د.ت`);
     await expect(row.locator('td').nth(4)).toHaveText('مدفوع');
   });
 
@@ -177,9 +178,9 @@ test.describe('monthly student fees', () => {
     await generateCharges(page);
 
     // No annual fee is configured in this test, so nothing is owed.
-    await expect(dueCell(page, student)).toHaveText('0.00 د.ت');
+    await expect(dueCell(page, student)).toHaveText(`${tnd(0)} د.ت`);
     // The students on monthly billing are still charged.
-    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
   });
 });
 
@@ -221,9 +222,9 @@ test.describe('overpayment credit', () => {
     // November: the 5 of credit plus 10 cash settle the new month
     await moveTo(electronApp, page, '2026-11-05T09:00:00');
     await generateCharges(page);
-    await expect(cells().nth(1)).toHaveText(`${(2 * MONTHLY_FEE).toFixed(2)} د.ت`);
+    await expect(cells().nth(1)).toHaveText(`${tnd(2 * MONTHLY_FEE)} د.ت`);
     await pay(page, name, 10, 'CREDIT-2');
-    await expect(cells().nth(3)).toHaveText('0.00 د.ت');
+    await expect(cells().nth(3)).toHaveText(`${tnd(0)} د.ت`);
 
     // Voiding the November payment reopens November but keeps the credit it had used:
     // 30 due - 15 paid - 5 credit = 10 (the credit used to be lost, leaving 15)
@@ -244,7 +245,7 @@ test.describe('overpayment credit', () => {
     await modal(page).getByRole('button', { name: 'إلغاء', exact: true }).click();
     await expectNoModal(page);
 
-    await expect(cells().nth(2)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
-    await expect(cells().nth(3)).toHaveText('10.00 د.ت');
+    await expect(cells().nth(2)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
+    await expect(cells().nth(3)).toHaveText(`${tnd(10)} د.ت`);
   });
 });
