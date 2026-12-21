@@ -1,6 +1,19 @@
 // «ما الجديد»: what users see once, on the first launch after an update. One entry per version,
 // in plain Arabic, about what changes for them (CHANGELOG.md has the full technical list).
 const releaseNotes = {
+  '1.4.4': {
+    date: '2026-12-21',
+    sections: [
+      {
+        title: 'إصلاحات',
+        items: [
+          'تظهر مبالغ رسوم التلاميذ ورسوم الفئات العمرية بالمليم (ثلاثة أرقام بعد الفاصلة)، مثل بقية الشاشات المالية.',
+          'يمكن تسجيل دفعة رسوم بالمليم.',
+          'التطبيق لم يعد يتوقف عند الفتح إذا تلف أحد ملفات الإعدادات بعد انقطاع الكهرباء.',
+        ],
+      },
+    ],
+  },
   '1.4.3': {
     date: '2026-12-12',
     sections: [

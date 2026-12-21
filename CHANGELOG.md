@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-21
+
+No database migration in this version.
+
+### Fixed
+
+- **A damaged salt file no longer stops the app from starting.** After a power cut,
+  `db-salt-config.json` could be left empty or unreadable, and the app then failed on every launch.
+  The damaged file is now moved aside (`db-salt-config.corrupt-<date>.json`) and a new salt is
+  made. No password, key or data depends on the old value.
+- **Student fees are shown to the millime** (3 decimals), like the other finance screens: the
+  student fees tab with its details, payments and earlier years, and the fees of the age groups in
+  the settings. Amounts were rounded to 2 decimals on these two screens only.
+- **A fee payment can be typed to the millime** (for example 45.125).
+
 ## [1.4.3] - 2026-12-12
 
 Fixes and speed-ups from the financial and performance review of December 2026
