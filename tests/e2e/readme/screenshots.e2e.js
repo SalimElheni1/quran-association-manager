@@ -7,7 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { test, expect, launchApp, login, dismissOnboarding, navigate } = require('../fixtures');
+const { test, expect, launchApp, login, dismissOnboarding, navigate, tnd } = require('../fixtures');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const DATA = path.join(ROOT, 'e2e-artifacts', 'realworld', '02-continue', 'app-data');
@@ -99,7 +99,7 @@ test('README screenshots from the real-world data', async () => {
     await page.locator('.modal.show input[name="monthly_fee"]').fill('10');
     await page.locator('.modal.show').getByRole('button', { name: 'حفظ' }).click();
     await expect(page.locator('.modal.show')).toHaveCount(0);
-    await expect(kids.locator('td').nth(4)).toHaveText('100.00');
+    await expect(kids.locator('td').nth(4)).toHaveText(tnd(100));
     await shoot(page, 'age-groups');
   } finally {
     await app.close().catch(() => {});

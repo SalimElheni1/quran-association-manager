@@ -23,6 +23,7 @@ import { usePermissions } from '@renderer/hooks/usePermissions';
 import { useAcademicYear } from '@renderer/hooks/useAcademicYear';
 import { getAcademicYearString } from '@renderer/utils/academicYear';
 import { toLocalISODate } from '@renderer/utils/dates';
+import { formatTND } from '@renderer/utils/money';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
@@ -665,7 +666,7 @@ const StudentFeesTab = () => {
                             className="ms-2 border border-danger"
                             title="مبالغ غير مسددة من سنوات دراسية سابقة، غير محتسبة في هذه السنة"
                           >
-                            متخلدات سابقة: {student.previousYearsBalance.toFixed(2)} د.ت
+                            متخلدات سابقة: {formatTND(student.previousYearsBalance)} د.ت
                           </Badge>
                         )}
                         {student.needsFeeGroupChoice && (
@@ -679,16 +680,16 @@ const StudentFeesTab = () => {
                           </Badge>
                         )}
                       </td>
-                      <td>{student.totalDue?.toFixed(2) || 0} د.ت</td>
-                      <td>{student.totalPaid?.toFixed(2) || 0} د.ت</td>
+                      <td>{formatTND(student.totalDue)} د.ت</td>
+                      <td>{formatTND(student.totalPaid)} د.ت</td>
                       <td>
                         {student.balance >= 0 ? (
                           <span className="text-danger fw-bold">
-                            {student.balance?.toFixed(2)} د.ت
+                            {formatTND(student.balance)} د.ت
                           </span>
                         ) : (
                           <span className="text-success fw-bold">
-                            +{Math.abs(student.balance)?.toFixed(2)} د.ت
+                            +{formatTND(Math.abs(student.balance))} د.ت
                           </span>
                         )}
                       </td>
@@ -752,7 +753,7 @@ const StudentFeesTab = () => {
                         paymentBalance >= 0 ? 'text-danger fw-bold' : 'text-success fw-bold'
                       }
                     >
-                      {Math.abs(paymentBalance || 0).toFixed(2)} د.ت
+                      {formatTND(Math.abs(paymentBalance || 0))} د.ت
                     </span>
                   </p>
                 </Col>
@@ -795,7 +796,7 @@ const StudentFeesTab = () => {
                       type="number"
                       value={paymentAmount}
                       onChange={(e) => setPaymentAmount(e.target.value)}
-                      step="0.01"
+                      step="0.001"
                       min="0"
                       required
                     />
@@ -917,7 +918,7 @@ const StudentFeesTab = () => {
                 {paymentHistory.map((payment) => (
                   <tr key={payment.id}>
                     <td>{payment.payment_date}</td>
-                    <td>{Number(payment.amount).toFixed(2)} د.ت</td>
+                    <td>{formatTND(payment.amount)} د.ت</td>
                     <td>{payment.payment_method}</td>
                     <td>{payment.receipt_number || '-'}</td>
                     <td>
@@ -1031,7 +1032,7 @@ const StudentFeesTab = () => {
                         {selectedStudent.balanceSummary.displayLabel} ({academicYear}):
                       </strong>{' '}
                       <span className={selectedStudent.balanceSummary.displayClass}>
-                        {selectedStudent.balanceSummary.displayAmount?.toFixed(2) || 0} د.ت
+                        {formatTND(selectedStudent.balanceSummary.displayAmount)} د.ت
                       </span>
                     </p>
                   </Col>
@@ -1042,7 +1043,7 @@ const StudentFeesTab = () => {
                         <p className="mb-1">
                           <strong>رصيد متاح:</strong>{' '}
                           <span className="text-success fw-bold">
-                            {selectedStudent.balanceSummary.totalCredit?.toFixed(2) || 0} د.ت
+                            {formatTND(selectedStudent.balanceSummary.totalCredit)} د.ت
                           </span>
                         </p>
                       </Col>
@@ -1085,8 +1086,8 @@ const StudentFeesTab = () => {
                     >
                       {feeGroup.groups.map((g) => (
                         <option key={g.id} value={g.id}>
-                          {g.name} — سنوي {Number(g.annualFee).toFixed(2)} / شهري{' '}
-                          {Number(g.monthlyFee).toFixed(2)} د.ت
+                          {g.name} — سنوي {formatTND(g.annualFee)} / شهري {formatTND(g.monthlyFee)}{' '}
+                          د.ت
                         </option>
                       ))}
                     </Form.Select>
@@ -1114,7 +1115,7 @@ const StudentFeesTab = () => {
                 selectedStudent.balanceSummary.displayType === 'owed' && (
                   <Alert variant="info" className="mb-3">
                     <strong>رصيد مدفوع مسبقاً:</strong>{' '}
-                    {selectedStudent.balanceSummary.totalCredit.toFixed(2)} د.ت
+                    {formatTND(selectedStudent.balanceSummary.totalCredit)} د.ت
                     <br />
                     <small>سيتم تطبيق هذا الرصيد تلقائياً على الرسوم القادمة</small>
                   </Alert>
@@ -1157,12 +1158,12 @@ const StudentFeesTab = () => {
                             <tr key={charge.id}>
                               <td>{charge.fee_type === 'ANNUAL' ? 'سنوي' : 'شهري'}</td>
                               <td>{charge.description}</td>
-                              <td>{(charge.amount?.toFixed(2) || 0) + ' د.ت'}</td>
-                              <td>{charge.amount_paid?.toFixed(2)} د.ت</td>
+                              <td>{formatTND(charge.amount)} د.ت</td>
+                              <td>{formatTND(charge.amount_paid)} د.ت</td>
                               <td
                                 className={remaining > 0 ? 'text-danger fw-bold' : 'text-success'}
                               >
-                                {remaining > 0 ? remaining?.toFixed(2) + ' د.ت' : '-'}
+                                {remaining > 0 ? `${formatTND(remaining)} د.ت` : '-'}
                               </td>
                               <td>
                                 <Badge bg={statusVariant}>{statusLabel}</Badge>
@@ -1180,15 +1181,15 @@ const StudentFeesTab = () => {
                           المجموع:
                         </td>
                         <td className="fw-bold">
-                          {selectedStudent.balanceSummary.totalDue?.toFixed(2)} د.ت
+                          {formatTND(selectedStudent.balanceSummary.totalDue)} د.ت
                         </td>
                         <td className="fw-bold">
-                          {selectedStudent.balanceSummary.totalPaid?.toFixed(2)} د.ت
+                          {formatTND(selectedStudent.balanceSummary.totalPaid)} د.ت
                         </td>
                         <td
                           className={`fw-bold ${selectedStudent.balanceSummary.balance >= 0 ? 'text-danger' : 'text-success'}`}
                         >
-                          {selectedStudent.balanceSummary.balance?.toFixed(2)} د.ت
+                          {formatTND(selectedStudent.balanceSummary.balance)} د.ت
                         </td>
                         <td></td>
                       </tr>
@@ -1204,7 +1205,7 @@ const StudentFeesTab = () => {
                 <div className="mt-4" data-section="previous-years-arrears">
                   <h6 className="text-danger mb-1">
                     متخلدات السنوات السابقة:{' '}
-                    {selectedStudent.balanceSummary.previousYearsBalance?.toFixed(2)} د.ت
+                    {formatTND(selectedStudent.balanceSummary.previousYearsBalance)} د.ت
                   </h6>
                   <small className="text-muted d-block mb-3">
                     مبالغ غير مسددة من سنوات دراسية سابقة، لا تُحتسب ضمن رسوم السنة الحالية.
@@ -1214,7 +1215,7 @@ const StudentFeesTab = () => {
                       <Card.Header className="d-flex justify-content-between align-items-center">
                         <span>
                           <strong>السنة الدراسية {year.academicYear}</strong> — المتبقي:{' '}
-                          <span className="text-danger fw-bold">{year.balance.toFixed(2)} د.ت</span>
+                          <span className="text-danger fw-bold">{formatTND(year.balance)} د.ت</span>
                         </span>
                         <Button
                           size="sm"
@@ -1246,10 +1247,10 @@ const StudentFeesTab = () => {
                             .map((charge) => (
                               <tr key={charge.id}>
                                 <td>{charge.description}</td>
-                                <td>{charge.amount?.toFixed(2)} د.ت</td>
-                                <td>{charge.amount_paid?.toFixed(2)} د.ت</td>
+                                <td>{formatTND(charge.amount)} د.ت</td>
+                                <td>{formatTND(charge.amount_paid)} د.ت</td>
                                 <td className="text-danger fw-bold">
-                                  {(charge.amount - charge.amount_paid).toFixed(2)} د.ت
+                                  {formatTND(charge.amount - charge.amount_paid)} د.ت
                                 </td>
                               </tr>
                             ))}
@@ -1357,7 +1358,7 @@ const StudentFeesTab = () => {
               <p className="mb-0">
                 <strong>رقم الوصل:</strong> {paymentAction.payment.receipt_number || '-'}{' '}
                 <span className="mx-2">|</span>
-                <strong>المبلغ:</strong> {Number(paymentAction.payment.amount).toFixed(2)} د.ت
+                <strong>المبلغ:</strong> {formatTND(paymentAction.payment.amount)} د.ت
               </p>
             </>
           ) : null
