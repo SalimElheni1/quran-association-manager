@@ -145,4 +145,75 @@ describe('key store recovery (real electron-store, real files)', () => {
     expect(readJson(backupFile())).toEqual(readJson(storeFile()));
     expect(corruptCopies()).toHaveLength(0);
   });
+
+  // The salt store next to it can be damaged the same way. keyManager.js opened it as soon as it
+  // was loaded, so the app then failed on every launch. Nothing depends on the salt's value (it
+  // is only copied into backups): the damaged file is moved aside and a new salt is made.
+  describe('damaged salt file (db-salt-config.json)', () => {
+    const saltFile = () => path.join(dir, 'db-salt-config.json');
+
+    it.each([
+      ['NUL bytes', Buffer.alloc(60)],
+      ['an empty file', Buffer.alloc(0)],
+      ['truncated JSON', Buffer.from('{\n\t"db-salt": "a1b2')],
+    ])(
+      'starts with a new salt and the same database key when the file holds %s',
+      (_label, bytes) => {
+        const first = launch();
+        const key = first.getDbKey();
+        const salt = first.getDbSalt();
+        fs.writeFileSync(saltFile(), bytes);
+
+        const next = launch();
+        expect(next.getDbKey()).toBe(key);
+        const newSalt = next.getDbSalt();
+        expect(newSalt).toMatch(/^[0-9a-f]{32}$/);
+        expect(newSalt).not.toBe(salt);
+        expect(readJson(saltFile())).toEqual({ 'db-salt': newSalt });
+
+        // The damaged file is kept aside, byte for byte.
+        expect(corruptCopies()).toHaveLength(1);
+        expect(corruptCopies()[0]).toMatch(/^db-salt-config\.corrupt-.+\.json$/);
+        expect(fs.readFileSync(path.join(dir, corruptCopies()[0])).equals(bytes)).toBe(true);
+
+        // The launch after that is an ordinary one.
+        expect(launch().getDbSalt()).toBe(newSalt);
+        expect(corruptCopies()).toHaveLength(1);
+      },
+    );
+
+    it('says so in the log, on that launch only', () => {
+      const logText = () => fs.readFileSync(path.join(dir, 'app-logs.txt'), 'utf8');
+      const reports = () => logText().split('db-salt-config.json was damaged').length - 1;
+      launch().getDbSalt();
+      expect(reports()).toBe(0);
+      fs.writeFileSync(saltFile(), Buffer.alloc(60));
+
+      launch().getDbSalt();
+      expect(reports()).toBe(1);
+      launch().getDbSalt();
+      expect(reports()).toBe(1);
+    });
+
+    it('restores the key from its backup when both files were damaged by the same power cut', () => {
+      const key = launch().getDbKey();
+      launch().getDbSalt();
+      fs.writeFileSync(saltFile(), Buffer.alloc(60));
+      fs.writeFileSync(storeFile(), Buffer.alloc(342));
+
+      const next = launch();
+      expect(next.getDbKey()).toBe(key);
+      expect(next.getDbSalt()).toMatch(/^[0-9a-f]{32}$/);
+      expect(corruptCopies()).toHaveLength(2);
+    });
+
+    it('keeps a readable salt file as it is', () => {
+      const salt = launch().getDbSalt();
+      const before = fs.readFileSync(saltFile());
+
+      expect(launch().getDbSalt()).toBe(salt);
+      expect(fs.readFileSync(saltFile()).equals(before)).toBe(true);
+      expect(corruptCopies()).toHaveLength(0);
+    });
+  });
 });
