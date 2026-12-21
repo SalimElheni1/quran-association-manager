@@ -1,4 +1,4 @@
-const { test, expect, navigate, modal, expectNoModal, expectToast } = require('./fixtures');
+const { test, expect, navigate, modal, expectNoModal, expectToast, tnd } = require('./fixtures');
 
 const ANNUAL_FEE = 40;
 const MONTHLY_FEE = 20;
@@ -13,7 +13,7 @@ function yearsAgo(years) {
 }
 
 function money(amount) {
-  return `${amount.toFixed(2)} د.ت`;
+  return `${tnd(amount)} د.ت`;
 }
 
 async function setFees(page, { annual, monthly }) {

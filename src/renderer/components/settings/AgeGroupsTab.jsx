@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, Button, Modal, Form, Row, Col, Spinner, Table, Badge, Alert } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import ConfirmationModal from '../common/ConfirmationModal';
+import { formatTND } from '@renderer/utils/money';
 import EditIcon from '@renderer/components/icons/EditIcon';
 import TrashIcon from '@renderer/components/icons/TrashIcon';
 
@@ -56,8 +57,8 @@ const AgeGroupsTab = () => {
 
   const formatFee = (groupFee, branchFee) =>
     groupFee === null || groupFee === undefined
-      ? `${Number(branchFee).toFixed(2)} (افتراضي)`
-      : Number(groupFee).toFixed(2);
+      ? `${formatTND(branchFee)} (افتراضي)`
+      : formatTND(groupFee);
 
   const fetchAgeGroups = async () => {
     try {
@@ -389,7 +390,7 @@ const AgeGroupsTab = () => {
                     name="annual_fee"
                     value={formData.annual_fee}
                     onChange={handleChange}
-                    placeholder={`الافتراضي: ${branchFees.annual.toFixed(2)}`}
+                    placeholder={`الافتراضي: ${formatTND(branchFees.annual)}`}
                     min="0"
                     step="0.01"
                   />
@@ -403,7 +404,7 @@ const AgeGroupsTab = () => {
                     name="monthly_fee"
                     value={formData.monthly_fee}
                     onChange={handleChange}
-                    placeholder={`الافتراضي: ${branchFees.monthly.toFixed(2)}`}
+                    placeholder={`الافتراضي: ${formatTND(branchFees.monthly)}`}
                     min="0"
                     step="0.01"
                   />
