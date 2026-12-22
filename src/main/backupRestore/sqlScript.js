@@ -49,7 +49,7 @@ async function executeSqlScriptSafely(sqlScript) {
     const match = statement.match(BACKUP_ROW_STATEMENT);
     // Only "(columns) VALUES (...)" rows are restored, not INSERT ... SELECT, which could copy
     // data around the database.
-    const columnsMatch = match && statement.match(/\(([^)]+)\)\s*VALUES/i);
+    const columnsMatch = match && statement.match(/\(([^()]+)\)\s*VALUES/i);
     if (!columnsMatch) {
       skippedStatements++;
       continue;
