@@ -17,7 +17,11 @@ jest.mock('bcryptjs');
 jest.mock('../src/main/services/matriculeService');
 jest.mock('../src/main/keyManager');
 
-const { splitSqlList, parseValuesRows, fixStatementColumns } = require('../src/main/importManager');
+const {
+  splitSqlList,
+  parseValuesRows,
+  fixStatementColumns,
+} = require('../src/main/backupRestore/sqlScript');
 
 describe('splitSqlList (SQL-aware statement splitting)', () => {
   it('splits on the delimiter outside of strings, quotes and comments', () => {

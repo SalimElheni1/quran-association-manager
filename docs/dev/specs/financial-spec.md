@@ -76,7 +76,7 @@ Rules:
   A fresh database has one cash account, «الخزينة». The recompute leaves out (and logs, by id)
   an amount that is not a number, such as the text '600,5' an older Excel import stored, instead
   of letting it turn the balance into NaN; such a row still needs correcting by hand.
-- **Excel import** (sheet «العمليات المالية», `importManager.processTransactionRow`): each row
+- **Excel import** (sheet «العمليات المالية», `excelImport/transactionRow.js`): each row
   goes through `financialHandlers.addTransaction`, the function behind `transactions:add`, inside
   the import's transaction: same validation, cash limit, in-kind rules, account check (always
   «الخزينة», id 1), numbering and balance update, with the importing user as
