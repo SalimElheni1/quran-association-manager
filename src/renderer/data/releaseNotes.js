@@ -1,6 +1,25 @@
 // «ما الجديد»: what users see once, on the first launch after an update. One entry per version,
 // in plain Arabic, about what changes for them (CHANGELOG.md has the full technical list).
 const releaseNotes = {
+  '1.5.0': {
+    date: '2026-12-22',
+    sections: [
+      {
+        title: 'إصلاحات',
+        items: [
+          'يظهر شعار الجمعية الوطنية في ملفات Word المصدَّرة.',
+          'يمكن حفظ تبرع عيني بعد كتابة مبلغ نقدي يفوق 500 د.ت بالخطأ.',
+          'النقر على اسم السورة أو الحزب يحدده، دون الحاجة إلى النقر على المربع نفسه.',
+          'بعد استيراد المعلمين أو المستخدمين من Excel، تظهر رسالة التحديث مرة واحدة.',
+          'يمكن إدخال الرسوم بالمليم في الإعدادات وفي الفصول.',
+        ],
+      },
+      {
+        title: 'سرعة',
+        items: ['البحث عن المعلمين والمستخدمين والفصول ينتظر انتهاء الكتابة قبل البحث.'],
+      },
+    ],
+  },
   '1.4.4': {
     date: '2026-12-21',
     sections: [
