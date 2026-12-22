@@ -1,0 +1,64 @@
+// generateDocx writes a real Word file: the logos in it, in development and in the installed app
+// (where the app's own images are in dist/renderer, not in public/).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const PizZip = require('pizzip');
+const { app } = require('electron');
+const { generateDocx } = require('../../src/main/exportManager');
+
+const LOGO = path.join(__dirname, '..', '..', 'public', 'g247.png');
+
+describe('logos in the Word export', () => {
+  let dir;
+  const original = {};
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-export-'));
+    ['isPackaged', 'getAppPath', 'getPath'].forEach((key) => (original[key] = app[key]));
+    fs.mkdirSync(path.join(dir, 'userData'));
+    app.isPackaged = false;
+    app.getPath = () => path.join(dir, 'userData');
+  });
+
+  afterEach(() => {
+    Object.assign(app, original);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function imagesInExport(headerData) {
+    const file = path.join(dir, 'export.docx');
+    await generateDocx('الطلاب', [{ header: 'الاسم', key: 'name' }], [{ name: 'أحمد' }], file, {
+      nationalAssociationName: 'الرابطة',
+      ...headerData,
+    });
+    const zip = new PizZip(fs.readFileSync(file));
+    return Object.keys(zip.files).filter((name) => /^word\/media\/.+/.test(name)).length;
+  }
+
+  it('finds the bundled national logo in the installed app', async () => {
+    const renderer = path.join(dir, 'app', 'dist', 'renderer');
+    fs.mkdirSync(renderer, { recursive: true });
+    fs.copyFileSync(LOGO, path.join(renderer, 'bundled-only.png'));
+    app.isPackaged = true;
+    app.getAppPath = () => path.join(dir, 'app');
+
+    expect(await imagesInExport({ nationalLogoPath: 'bundled-only.png' })).toBe(1);
+  });
+
+  it('finds the bundled logo in development and the one the user added', async () => {
+    fs.copyFileSync(LOGO, path.join(dir, 'userData', 'added.png'));
+
+    expect(await imagesInExport({ nationalLogoPath: 'g247.png' })).toBe(1);
+    expect(await imagesInExport({ regionalLocalLogoPath: 'added.png' })).toBe(1);
+  });
+
+  it('writes the file without a logo that is missing, unsupported or outside those folders', async () => {
+    fs.copyFileSync(LOGO, path.join(dir, 'secret.png'));
+    fs.writeFileSync(path.join(dir, 'userData', 'logo.svg'), '<svg/>');
+
+    for (const nationalLogoPath of ['nothing.png', 'logo.svg', '../secret.png', '']) {
+      expect(await imagesInExport({ nationalLogoPath })).toBe(0);
+    }
+  });
+});

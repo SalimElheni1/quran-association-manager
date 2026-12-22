@@ -600,7 +600,7 @@ describe('importManager - Extended Tests', () => {
       generateMatricule.mockResolvedValue('S-2024-001');
 
       // The function is now directly exported in the test environment
-      const { processStudentRow } = require('../src/main/importManager');
+      const { processStudentRow } = require('../src/main/excelImport/studentRow');
       const result = await processStudentRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -621,7 +621,7 @@ describe('importManager - Extended Tests', () => {
       // Mock that the student exists
       getQuery.mockResolvedValue({ id: 1 });
 
-      const { processStudentRow } = require('../src/main/importManager');
+      const { processStudentRow } = require('../src/main/excelImport/studentRow');
       const result = await processStudentRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -635,7 +635,7 @@ describe('importManager - Extended Tests', () => {
       const rowData = { 'الاسم واللقب': null };
       const mockRow = createMockRow(rowData);
 
-      const { processStudentRow } = require('../src/main/importManager');
+      const { processStudentRow } = require('../src/main/excelImport/studentRow');
       const result = await processStudentRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -649,7 +649,7 @@ describe('importManager - Extended Tests', () => {
       // Mock that the student does not exist
       getQuery.mockResolvedValue(null);
 
-      const { processStudentRow } = require('../src/main/importManager');
+      const { processStudentRow } = require('../src/main/excelImport/studentRow');
       const result = await processStudentRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -696,7 +696,7 @@ describe('importManager - Extended Tests', () => {
 
       getQuery.mockResolvedValue(null);
       generateMatricule.mockResolvedValue('T-2024-001');
-      const { processTeacherRow } = require('../src/main/importManager');
+      const { processTeacherRow } = require('../src/main/excelImport/teacherRow');
       const result = await processTeacherRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -712,7 +712,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock that a teacher with this national_id exists
       getQuery.mockResolvedValue({ id: 2 });
-      const { processTeacherRow } = require('../src/main/importManager');
+      const { processTeacherRow } = require('../src/main/excelImport/teacherRow');
       const result = await processTeacherRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -769,7 +769,7 @@ describe('importManager - Extended Tests', () => {
       bcrypt.hashSync.mockReturnValue('hashed_password');
       runQuery.mockResolvedValue({ id: 100 }); // Mock user insertion result
 
-      const { processUserRow } = require('../src/main/importManager');
+      const { processUserRow } = require('../src/main/excelImport/userRow');
       const result = await processUserRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -793,7 +793,7 @@ describe('importManager - Extended Tests', () => {
       const rowData = { 'اسم المستخدم': 'new.user', 'الاسم الأول': null }; // Missing first name
       const mockRow = createMockRow(rowData);
 
-      const { processUserRow } = require('../src/main/importManager');
+      const { processUserRow } = require('../src/main/excelImport/userRow');
       const result = await processUserRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -810,7 +810,7 @@ describe('importManager - Extended Tests', () => {
       };
       const mockRow = createMockRow(rowData);
 
-      const { processUserRow } = require('../src/main/importManager');
+      const { processUserRow } = require('../src/main/excelImport/userRow');
 
       const result = await processUserRow(mockRow, mockHeaderRow);
       expect(result).toEqual({ success: false, message: 'الدور "NonExistentRole" غير معروف.' });
@@ -896,7 +896,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock that teacher exists
       getQuery.mockResolvedValue({ id: 5 });
-      const { processClassRow } = require('../src/main/importManager');
+      const { processClassRow } = require('../src/main/excelImport/classRow');
       const result = await processClassRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -912,7 +912,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock that teacher does not exist
       getQuery.mockResolvedValue(null);
-      const { processClassRow } = require('../src/main/importManager');
+      const { processClassRow } = require('../src/main/excelImport/classRow');
       const result = await processClassRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -961,7 +961,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock student and class exist
       getQuery.mockResolvedValueOnce({ id: 1 }).mockResolvedValueOnce({ id: 1 });
-      const { processAttendanceRow } = require('../src/main/importManager');
+      const { processAttendanceRow } = require('../src/main/excelImport/attendanceRow');
       const result = await processAttendanceRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -982,7 +982,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock student not found
       getQuery.mockResolvedValue(null);
-      const { processAttendanceRow } = require('../src/main/importManager');
+      const { processAttendanceRow } = require('../src/main/excelImport/attendanceRow');
       const result = await processAttendanceRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -1000,7 +1000,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock student exists, but class does not
       getQuery.mockResolvedValueOnce({ id: 1 }).mockResolvedValueOnce(null);
-      const { processAttendanceRow } = require('../src/main/importManager');
+      const { processAttendanceRow } = require('../src/main/excelImport/attendanceRow');
       const result = await processAttendanceRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -1062,7 +1062,7 @@ describe('importManager - Extended Tests', () => {
       runQuery.mockResolvedValue({ id: 1, changes: 1 });
       generateTransactionMatricule.mockResolvedValue('I-2024-001');
 
-      const { processTransactionRow } = require('../src/main/importManager');
+      const { processTransactionRow } = require('../src/main/excelImport/transactionRow');
       const result = await processTransactionRow(mockRow, mockHeaderRow, { userId: 7 });
 
       expect(result.success).toBe(true);
@@ -1093,7 +1093,7 @@ describe('importManager - Extended Tests', () => {
 
       mockCategories(['التبرعات النقدية']);
 
-      const { processTransactionRow } = require('../src/main/importManager');
+      const { processTransactionRow } = require('../src/main/excelImport/transactionRow');
       const result = await processTransactionRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -1113,7 +1113,7 @@ describe('importManager - Extended Tests', () => {
       // Mock valid categories for 'EXPENSE', which does not include 'التبرعات النقدية'
       mockCategories(['كراء وفواتير']);
 
-      const { processTransactionRow } = require('../src/main/importManager');
+      const { processTransactionRow } = require('../src/main/excelImport/transactionRow');
       const result = await processTransactionRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(false);
@@ -1158,7 +1158,7 @@ describe('importManager - Extended Tests', () => {
 
       getQuery.mockResolvedValue(null);
       generateMatricule.mockResolvedValue('G-001');
-      const { processGroupRow } = require('../src/main/importManager');
+      const { processGroupRow } = require('../src/main/excelImport/groupRow');
       const result = await processGroupRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -1206,7 +1206,7 @@ describe('importManager - Extended Tests', () => {
 
       getQuery.mockResolvedValue(null);
       generateMatricule.mockResolvedValue('INV-001');
-      const { processInventoryRow } = require('../src/main/importManager');
+      const { processInventoryRow } = require('../src/main/excelImport/inventoryRow');
       const result = await processInventoryRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);
@@ -1228,7 +1228,7 @@ describe('importManager - Extended Tests', () => {
 
       // Mock that the item already exists
       getQuery.mockResolvedValue({ id: 1 });
-      const { processInventoryRow } = require('../src/main/importManager');
+      const { processInventoryRow } = require('../src/main/excelImport/inventoryRow');
       const result = await processInventoryRow(mockRow, mockHeaderRow);
 
       expect(result.success).toBe(true);

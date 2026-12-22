@@ -3,8 +3,8 @@
 The Arabic column headers the Excel import expects and the export writes, and the database
 columns they map to. The code is the reference: required headers are in
 `src/main/importConstants.js` (and `REQUIRED_COLUMNS` in `importManager.js`), row mapping in the
-`process…Row` functions of `src/main/importManager.js`, and export columns in
-`src/main/exportManager.js`. Update this file when you change them.
+modules of `src/main/excelImport/`, export columns in `src/main/export/exportData.js`, and the
+import template in `src/main/export/templateSheets.js`. Update this file when you change them.
 
 - Each sheet is named after its table in Arabic (e.g. «الطلاب»). A workbook can contain any of
   the sheets; the import wizard lets the user pick which to import.

@@ -47,6 +47,7 @@ docs/
 db/
 ├── migrations/             # SQL migrations (001-058), applied in filename order
 ├── db.js                   # Encrypted connection, migration runner, query helpers
+├── quranReference.js       # The surahs and hizbs
 ├── schema.js               # Schema for fresh installs
 └── seederFunctions.js      # Seed data functions
 ```
@@ -96,13 +97,16 @@ main/
 │   ├── superadminRule.js          # There is always an active Superadmin
 │   └── voucherService.js
 ├── utils/                  # Shared helpers (age, dates, translations)
+├── backupRestore/          # Restoring a backup: package, SQL script, database files
+├── excelImport/            # Excel import, one module per sheet
+├── export/                 # Exports (PDF, Excel, Word) and the import template
 ├── export_templates/       # Export templates
 ├── __mocks__/              # Jest manual mocks
 ├── authMiddleware.js       # Role checks for IPC handlers
 ├── backupManager.js        # Database backup
-├── exportManager.js        # Export functionality
+├── exportManager.js        # Entry point of export/
 ├── feeChargeScheduler.js   # Monthly fee charge generation
-├── importManager.js        # Import functionality
+├── importManager.js        # Excel import, sheet by sheet; entry point of backupRestore/
 ├── importConstants.js      # Import column definitions
 ├── ipcSecurity.js          # IPC sender/channel guard
 ├── keyManager.js           # Encryption keys
