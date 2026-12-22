@@ -123,10 +123,8 @@ const { requireRoles } = require('./authMiddleware');
 const sessionManager = require('./sessionManager');
 const { installIpcGuard, holdProtectedChannelsUntil } = require('./ipcSecurity');
 const { IMAGE_EXTENSIONS, isSafeRelativePath, findImageFile } = require('./imagePaths');
-const {
-  registerFinancialHandlers,
-  recomputeAccountBalances,
-} = require('./handlers/financialHandlers');
+const { registerFinancialHandlers } = require('./handlers/financialHandlers');
+const { recomputeAccountBalances } = require('./services/finance/accounts');
 const { registerStudentFeeHandlers } = require('./handlers/studentFeeHandlers');
 const { registerFinancialWordExportHandlers } = require('./services/financialWordExportService');
 const { registerFinancialExportHandlers } = require('./services/financialExportService');

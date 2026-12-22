@@ -1,10 +1,8 @@
 const fs = require('fs');
 const { useRealDb } = require('./helpers/realDb');
 const { addStudent } = require('./helpers/fixtures');
-const {
-  registerFinancialHandlers,
-  recomputeAccountBalances,
-} = require('../../src/main/handlers/financialHandlers');
+const { registerFinancialHandlers } = require('../../src/main/handlers/financialHandlers');
+const { recomputeAccountBalances } = require('../../src/main/services/finance/accounts');
 const { registerStudentHandlers } = require('../../src/main/handlers/studentHandlers');
 const { registerStudentFeeHandlers } = require('../../src/main/handlers/studentFeeHandlers');
 
