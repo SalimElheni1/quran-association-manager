@@ -9,7 +9,7 @@ const { BackupFileError } = require('./backupFileError');
 // The only statements a backup may run: rows going into a table this database already has
 // (the schema comes from the app, never from the file). Leading comment lines are allowed.
 const BACKUP_ROW_STATEMENT =
-  /^(?:--[^\n]*\n\s*)*(?:REPLACE|INSERT(?:\s+OR\s+(?:REPLACE|IGNORE))?)\s+INTO\s+["']?([A-Za-z_]\w*)["']?\s*\(/i;
+  /^(?:--[^\n]*\n\s*)*(?:REPLACE|INSERT(?:\s+OR\s+(?:REPLACE|IGNORE))?)\s+INTO\s+["']?([a-z_]\w*)["']?\s*\(/i;
 
 // Tables a backup never writes into: the migration log decides which migrations still run.
 const NON_RESTORABLE_TABLES = new Set(['migrations']);
@@ -322,7 +322,7 @@ function fixStatementColumns(statement, columns, invalidColumns) {
       /^(INSERT\s+OR\s+(?:IGNORE|REPLACE)|REPLACE|INSERT)/i,
     )?.[0];
     const tableMatch = cleanStatement.match(
-      /(?:REPLACE|INSERT)\s+(?:OR\s+(?:IGNORE|REPLACE)\s+)?INTO\s+["']?([^\s"'(\s]+)["']?/i,
+      /(?:REPLACE|INSERT)\s+(?:OR\s+(?:IGNORE|REPLACE)\s+)?INTO\s+["']?([^\s"'(]+)["']?/i,
     );
     if (!command || !tableMatch) return null;
     const tableName = tableMatch[1];
