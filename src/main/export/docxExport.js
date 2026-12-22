@@ -4,7 +4,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app } = require('electron');
+const { error: logError } = require('../logger');
+const { findImageFile } = require('../imagePaths');
 const { localizeData } = require('./localizeData');
 
 let docx;
@@ -107,48 +108,22 @@ async function generateDocx(title, columns, data, outputPath, headerData) {
     bidirectional: true,
   });
 
+  // A logo is an absolute path, or one relative to the user's files or the app's own images.
   const getLogo = (logoPath) => {
     if (!logoPath) return null;
-    // Try several sensible locations: if absolute, use as-is; otherwise try ./public/<logoPath>
-    const candidates = [];
+    const file = path.isAbsolute(logoPath) ? logoPath : findImageFile(logoPath);
+    // Word needs the size and type of the image: other formats (svg, webp) are left out.
+    if (!file || !['.png', '.jpg', '.jpeg', '.gif'].includes(path.extname(file).toLowerCase())) {
+      return null;
+    }
     try {
-      if (path.isAbsolute(logoPath)) {
-        candidates.push(logoPath);
-      } else {
-        // Prefer userData (uploaded by user) first
-        try {
-          const userDataPath = app.getPath('userData');
-          candidates.push(path.resolve(userDataPath, logoPath));
-        } catch (e) {
-          // ignore
-        }
-        // Then packaged/public paths
-        candidates.push(path.resolve(process.cwd(), 'public', logoPath));
-        candidates.push(path.resolve(__dirname, '..', '..', 'public', logoPath));
-        // also allow relative paths from current module
-        candidates.push(path.resolve(__dirname, '..', logoPath));
-      }
-    } catch (e) {
-      candidates.push(logoPath);
+      const data = fs.readFileSync(file);
+      if (data.length === 0) return null;
+      return new ImageRun({ data, transformation: { width: 100, height: 50 } });
+    } catch (error) {
+      logError(`The logo ${logoPath} could not be read for the Word export:`, error);
+      return null;
     }
-
-    for (const p of candidates) {
-      if (!p) continue;
-      try {
-        if (fs.existsSync(p)) {
-          const ext = path.extname(p).toLowerCase();
-          // only handle common image extensions; skip unknowns to avoid embedding invalid data
-          if (!['.png', '.jpg', '.jpeg', '.gif'].includes(ext)) continue;
-          const buffer = fs.readFileSync(p);
-          if (!buffer || buffer.length === 0) continue;
-          return new ImageRun({ data: buffer, transformation: { width: 100, height: 50 } });
-        }
-      } catch (err) {
-        // ignore and try next candidate
-        continue;
-      }
-    }
-    return null;
   };
 
   const nationalLogo = getLogo(headerData.nationalLogoPath);
