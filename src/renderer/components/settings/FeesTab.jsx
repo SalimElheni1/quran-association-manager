@@ -17,7 +17,7 @@ const FeesTab = ({ settings, onChange }) => (
               value={settings.annual_fee || ''}
               onChange={onChange}
               min="0"
-              step="0.01"
+              step="0.001"
             />
             <InputGroup.Text>د.ت</InputGroup.Text>
           </InputGroup>
@@ -36,7 +36,7 @@ const FeesTab = ({ settings, onChange }) => (
               value={settings.standard_monthly_fee || ''}
               onChange={onChange}
               min="0"
-              step="0.01"
+              step="0.001"
             />
             <InputGroup.Text>د.ت</InputGroup.Text>
           </InputGroup>
@@ -50,10 +50,11 @@ const FeesTab = ({ settings, onChange }) => (
       <strong>تحذير مهم حول تغيير الرسوم:</strong>
       <ul className="mb-0 mt-2">
         <li>
-          تغيير الرسوم السنوية أو الشهرية <strong>لن يؤثر</strong> على الرسوم المولدة مسبقاً
+          الرسوم السنوية ورسوم الشهر الحالي والأشهر السابقة المسجّلة من قبل{' '}
+          <strong>لا تتغير</strong>
         </li>
-        <li>الطلاب الذين دفعوا بالفعل لن يتأثروا بهذا التغيير</li>
-        <li>الرسوم الجديدة ستطبق فقط على الطلاب الجدد أو عند توليد رسوم جديدة</li>
+        <li>تُطبَّق الرسوم الجديدة على ما يُسجَّل لاحقاً، ابتداءً من الشهر القادم</li>
+        <li>الأشهر القادمة المسجّلة مسبقاً وغير المدفوعة تُحدَّث إلى المبلغ الجديد</li>
         <li>لضمان الاتساق، يُفضل تغيير الرسوم في بداية السنة الدراسية</li>
       </ul>
     </Alert>
