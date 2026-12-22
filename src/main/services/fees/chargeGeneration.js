@@ -291,7 +291,7 @@ async function generateAllFeeCharges(academicYear, { force = false } = {}) {
   return await db.withTransaction(async () => {
     // Generate annual charges for the year (without nested transaction)
     log('[generateAllCharges] Generating annual charges...');
-    await generateAnnualFeeCharges(academicYear, false);
+    await generateAnnualFeeCharges(academicYear);
     log('[generateAllCharges] Annual charges generated successfully');
 
     // Generate monthly charges for ONLY current month (not 3 months)
@@ -362,7 +362,7 @@ async function checkAndGenerateChargesForAllStudents(settings) {
           `[checkAndGenerateChargesForAllStudents] Generating annual charges for ${students.length} students...`,
         );
         try {
-          await generateAnnualFeeCharges(academicYear, false);
+          await generateAnnualFeeCharges(academicYear);
           log(`[checkAndGenerateChargesForAllStudents] Annual charges generated successfully`);
           chargesGenerated = true;
         } catch (error) {
