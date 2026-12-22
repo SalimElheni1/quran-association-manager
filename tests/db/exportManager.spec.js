@@ -9,6 +9,7 @@ const { registerStudentHandlers } = require('../../src/main/handlers/studentHand
 const { registerTeacherHandlers } = require('../../src/main/handlers/teacherHandlers');
 const { registerClassHandlers } = require('../../src/main/handlers/classHandlers');
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('../../src/main/handlers/ageGroupHandlers');
 const { fetchExportData } = require('../../src/main/exportManager');
 
 const ctx = useRealDb({
@@ -17,6 +18,7 @@ const ctx = useRealDb({
     registerTeacherHandlers,
     registerClassHandlers,
     () => registerSettingsHandlers(async () => {}),
+    registerAgeGroupHandlers,
   ],
 });
 

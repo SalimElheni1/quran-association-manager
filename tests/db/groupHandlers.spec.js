@@ -4,6 +4,7 @@ const { registerGroupHandlers } = require('../../src/main/handlers/groupHandlers
 const { registerStudentHandlers } = require('../../src/main/handlers/studentHandlers');
 const { registerClassHandlers } = require('../../src/main/handlers/classHandlers');
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('../../src/main/handlers/ageGroupHandlers');
 
 const ctx = useRealDb({
   register: [
@@ -11,6 +12,7 @@ const ctx = useRealDb({
     registerStudentHandlers,
     registerClassHandlers,
     () => registerSettingsHandlers(async () => {}),
+    registerAgeGroupHandlers,
   ],
 });
 

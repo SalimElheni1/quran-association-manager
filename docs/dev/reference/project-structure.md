@@ -57,6 +57,7 @@ db/
 ```
 main/
 ├── handlers/               # IPC handlers by feature
+│   ├── ageGroupHandlers.js
 │   ├── attendanceHandlers.js
 │   ├── authHandlers.js
 │   ├── classHandlers.js

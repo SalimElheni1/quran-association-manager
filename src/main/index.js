@@ -138,6 +138,7 @@ const { registerUserHandlers } = require('./handlers/userHandlers');
 const { registerAttendanceHandlers } = require('./handlers/attendanceHandlers');
 const { registerAuthHandlers } = require('./handlers/authHandlers');
 const { registerSettingsHandlers } = require('./handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('./handlers/ageGroupHandlers');
 const { registerDashboardHandlers } = require('./handlers/dashboardHandlers');
 const { registerSystemHandlers } = require('./handlers/systemHandlers');
 const { registerUpdateHandlers } = require('./handlers/updateHandlers');
@@ -495,6 +496,7 @@ const initializeApp = async () => {
     registerAttendanceHandlers();
     registerAuthHandlers();
     registerSettingsHandlers(refreshSettings);
+    registerAgeGroupHandlers();
     registerDashboardHandlers();
     registerSystemHandlers();
     registerUpdateHandlers();

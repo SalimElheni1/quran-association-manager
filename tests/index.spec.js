@@ -24,6 +24,7 @@ jest.mock('../src/main/handlers/settingsHandlers', () => ({
   registerSettingsHandlers: jest.fn(),
   internalGetSettingsHandler: jest.fn(),
 }));
+jest.mock('../src/main/handlers/ageGroupHandlers', () => ({ registerAgeGroupHandlers: jest.fn() }));
 jest.mock('../src/main/handlers/financialHandlers', () => ({
   registerFinancialHandlers: jest.fn(),
 }));

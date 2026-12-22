@@ -45,12 +45,12 @@ Generated from the code by `npm run docs:api`; do not edit this section by hand.
 
 | Channel | `window.electronAPI` | Allowed | File |
 |---|---|---|---|
-| `ageGroups:create` | `createAgeGroup` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
-| `ageGroups:delete` | `deleteAgeGroup` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
-| `ageGroups:get` | `getAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/settingsHandlers.js` |
-| `ageGroups:matchStudent` | `matchStudentToAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/settingsHandlers.js` |
-| `ageGroups:update` | `updateAgeGroup` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
-| `ageGroups:validateStudentForClass` | `validateStudentForClass` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
+| `ageGroups:create` | `createAgeGroup` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
+| `ageGroups:delete` | `deleteAgeGroup` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
+| `ageGroups:get` | `getAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/ageGroupHandlers.js` |
+| `ageGroups:matchStudent` | `matchStudentToAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/ageGroupHandlers.js` |
+| `ageGroups:update` | `updateAgeGroup` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
+| `ageGroups:validateStudentForClass` | `validateStudentForClass` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
 
 ### app
 
