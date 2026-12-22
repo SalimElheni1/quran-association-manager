@@ -143,8 +143,9 @@ renderer/
 │   ├── useAcademicYear.js
 │   ├── useCategories.js
 │   ├── useFinancialSummary.js
+│   ├── useImportCompleted.js  # Reacts to a finished Excel import
+│   ├── usePagedList.js        # Search, filters and pages of a list screen
 │   ├── usePermissions.js
-│   ├── useStudents.js
 │   └── useTransactions.js
 ├── layouts/                # Layout components
 │   └── MainLayout.jsx

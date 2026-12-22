@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`); the screens,
+the billing rules and the stored data stay the same, apart from the fixes below. No database
+migration in this version.
+
+### Fixed
+
+- **The Word export shows the national logo in the installed app.** It looked for the app's own
+  logo in a folder that exists only in development, so the document had one only if a logo had been
+  uploaded in the settings.
+- **A transaction can be saved again after a refused cash amount.** Typing more than 500 TND in cash
+  and then choosing an in-kind donation left «حفظ» disabled with no message.
+- **The students list says that nothing matches** when only a surah or hizb filter is set, instead
+  of saying there are no students.
+- **In the surah and hizb dialogs, a click on the name ticks its box**, not only a click on the box.
+- **After an Excel import, the teachers and users lists reload once** and show the message once, not
+  twice.
+- **Settings:** if the last backup's status cannot be read, the page still opens, with a message.
+- **Fees in the settings and in a class can be entered to the millime**, and the warning about
+  changing the fees now matches what happens: months billed in advance and not paid get the new fee.
+
+### Performance
+
+- **Teachers, users and classes:** a search is sent once typing pauses, as for the students, and a
+  changed filter asks the database once instead of twice.
+
+### Changed
+
+- The fee rules, transactions, Excel import, export and restore each have their own modules, with no
+  import loop left between them; `tests/architecture.spec.js` keeps it so.
+
 ## [1.4.4] - 2026-12-21
 
 No database migration in this version.
