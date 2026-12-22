@@ -66,18 +66,29 @@ main/
 │   ├── inventoryHandlers.js
 │   ├── receiptHandlers.js
 │   ├── settingsHandlers.js
-│   ├── studentFeeHandlers.js      # Student fee charges and payments
+│   ├── studentFeeHandlers.js      # Student fee channels (the rules are in services/fees/)
 │   ├── studentHandlers.js
 │   ├── systemHandlers.js
 │   ├── teacherHandlers.js
 │   └── userHandlers.js
-├── services/               # Business logic services
+├── services/               # Business logic services (no IPC)
+│   ├── fees/                      # Student fees
+│   │   ├── feeRules.js            # Rules that need no database
+│   │   ├── academicYears.js       # Academic year in force, years a caller may ask for
+│   │   ├── feeGroups.js           # Which fees apply to a student
+│   │   ├── chargeGeneration.js    # Bills the missing annual and monthly charges
+│   │   ├── chargeSync.js          # Re-bills after a change; repair tools
+│   │   ├── feeBalances.js         # Due, paid, credit, arrears
+│   │   └── feePayments.js         # Records, voids and refunds payments
 │   ├── cashLedgerExport.js
+│   ├── cashRule.js                # The 500 TND cash limit
+│   ├── financialEvents.js         # Tells the windows that financial data changed
 │   ├── financialExportService.js
 │   ├── financialWordExportService.js
 │   ├── inventoryLedgerExport.js
 │   ├── matriculeService.js
 │   ├── receiptService.js
+│   ├── settingsStore.js           # Settings read from the database, with defaults
 │   └── voucherService.js
 ├── utils/                  # Shared helpers (age, dates, translations)
 ├── export_templates/       # Export templates
@@ -212,7 +223,7 @@ tests/
 - UI: `src/renderer/components/financial/` and the pages it serves
   (`FinancialsPage`, `FinancialDashboard`, `IncomePage`, `ExpensesPage`, `AccountsPage`)
 - Handlers: `src/main/handlers/financialHandlers.js` (unified `transactions` table) and
-  `src/main/handlers/studentFeeHandlers.js` (student fees)
+  `src/main/handlers/studentFeeHandlers.js` (student fees, over `src/main/services/fees/`)
 
 ## Migration Files
 

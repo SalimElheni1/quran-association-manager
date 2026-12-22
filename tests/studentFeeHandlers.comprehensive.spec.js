@@ -1,10 +1,8 @@
 const { ipcMain } = require('electron');
-const {
-  registerStudentFeeHandlers,
-  triggerChargeRegenerationForStudent,
-  calculateStudentMonthlyCharges,
-  getCurrentAcademicYear,
-} = require('../src/main/handlers/studentFeeHandlers');
+const { registerStudentFeeHandlers } = require('../src/main/handlers/studentFeeHandlers');
+const { triggerChargeRegenerationForStudent } = require('../src/main/services/fees/chargeSync');
+const { calculateStudentMonthlyCharges } = require('../src/main/services/fees/chargeGeneration');
+const { getCurrentAcademicYear } = require('../src/main/services/fees/feeRules');
 const db = require('../src/db/db');
 const { error: logError } = require('../src/main/logger');
 
@@ -423,7 +421,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     let deleteStudentPayment;
 
     beforeEach(() => {
-      ({ deleteStudentPayment } = require('../src/main/handlers/studentFeeHandlers'));
+      ({ deleteStudentPayment } = require('../src/main/services/fees/feePayments'));
     });
 
     const payment = {
@@ -543,7 +541,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     let refundStudentPayment;
 
     beforeEach(() => {
-      ({ refundStudentPayment } = require('../src/main/handlers/studentFeeHandlers'));
+      ({ refundStudentPayment } = require('../src/main/services/fees/feePayments'));
     });
 
     const payment = {

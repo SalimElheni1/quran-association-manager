@@ -7,6 +7,7 @@ const { mapCategory } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
+const chargeSync = require('../services/fees/chargeSync');
 
 const classFields = [
   'name',
@@ -271,11 +272,10 @@ function registerClassHandlers() {
       log(`[Enrollment] ✓ Database updated successfully`);
 
       // 🆕 NEW: Trigger charge regeneration for affected students
-      const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
       for (const studentId of affectedStudents) {
         try {
           log(`[Enrollment] ▶️ Triggering charge regeneration for student ${studentId}...`);
-          await triggerChargeRegenerationForStudent(studentId, { userId });
+          await chargeSync.triggerChargeRegenerationForStudent(studentId, { userId });
           log(`[Enrollment] ✅ Student ${studentId} charges regenerated`);
         } catch (error) {
           logError(`[Enrollment] ❌ Failed to regenerate charges for student ${studentId}:`, error);

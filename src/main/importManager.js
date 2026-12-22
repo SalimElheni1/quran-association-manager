@@ -869,7 +869,7 @@ async function replaceDatabase(
   // Generate missing charges for students after import
   try {
     log('Checking for students without charges...');
-    const { checkAndGenerateChargesForAllStudents } = require('./handlers/studentFeeHandlers');
+    const { checkAndGenerateChargesForAllStudents } = require('./services/fees/chargeGeneration');
     const chargeGenResult = await checkAndGenerateChargesForAllStudents();
     if (chargeGenResult.success) {
       log(`Generated charges for ${chargeGenResult.studentsProcessed} students.`);
@@ -2142,7 +2142,7 @@ async function processStudentFeesRow(row, headerRow, { userId = null } = {}) {
     };
 
     try {
-      await require('./handlers/studentFeeHandlers').recordStudentPayment(null, paymentDetails, {
+      await require('./services/fees/feePayments').recordStudentPayment(null, paymentDetails, {
         userId,
       });
     } catch (error) {

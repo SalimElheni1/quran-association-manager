@@ -1,5 +1,5 @@
 // Mock dependencies
-jest.mock('../src/main/handlers/settingsHandlers', () => ({
+jest.mock('../src/main/services/settingsStore', () => ({
   internalGetSettingsHandler: jest.fn(),
 }));
 jest.mock('../src/main/logger', () => ({
@@ -12,7 +12,7 @@ describe('settingsManager', () => {
   beforeEach(() => {
     jest.resetModules();
     // Re-apply mocks after resetting modules
-    jest.mock('../src/main/handlers/settingsHandlers', () => ({
+    jest.mock('../src/main/services/settingsStore', () => ({
       internalGetSettingsHandler: jest.fn(),
     }));
     jest.mock('../src/main/logger', () => ({
@@ -29,7 +29,7 @@ describe('settingsManager', () => {
     it('should refresh the settings cache successfully and allow getSetting to read it', async () => {
       // Re-require modules to get fresh instances for this test
       const { refreshSettings, getSetting } = require('../src/main/settingsManager');
-      const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
+      const { internalGetSettingsHandler } = require('../src/main/services/settingsStore');
       const { log } = require('../src/main/logger');
 
       const mockSettings = { theme: 'dark', fontSize: 16 };
@@ -49,7 +49,7 @@ describe('settingsManager', () => {
 
     it('should log an error if refreshing settings fails', async () => {
       const { refreshSettings } = require('../src/main/settingsManager');
-      const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
+      const { internalGetSettingsHandler } = require('../src/main/services/settingsStore');
       const { log, error: logError } = require('../src/main/logger');
 
       const mockError = new Error('Failed to fetch settings');
@@ -66,7 +66,7 @@ describe('settingsManager', () => {
   describe('getSetting', () => {
     it('should return a setting from the cache if already initialized', async () => {
       const { refreshSettings, getSetting } = require('../src/main/settingsManager');
-      const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
+      const { internalGetSettingsHandler } = require('../src/main/services/settingsStore');
 
       const mockSettings = { appName: 'Quran Manager', language: 'ar' };
       internalGetSettingsHandler.mockResolvedValue({ settings: mockSettings });
@@ -87,7 +87,7 @@ describe('settingsManager', () => {
 
     it('should automatically refresh the cache if it is not initialized', async () => {
       const { getSetting } = require('../src/main/settingsManager');
-      const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
+      const { internalGetSettingsHandler } = require('../src/main/services/settingsStore');
       const { log } = require('../src/main/logger');
 
       const mockSettings = { adultAgeThreshold: 21 };
@@ -103,7 +103,7 @@ describe('settingsManager', () => {
 
     it('should return a fallback for age threshold if the setting is missing', async () => {
       const { getSetting } = require('../src/main/settingsManager');
-      const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
+      const { internalGetSettingsHandler } = require('../src/main/services/settingsStore');
 
       // Simulate settings from DB that are missing the age threshold
       const mockSettings = { theme: 'light' };

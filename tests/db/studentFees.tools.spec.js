@@ -7,7 +7,7 @@ const { useFeeWorld } = require('./helpers/feeWorld');
 const {
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
-} = require('../../src/main/handlers/studentFeeHandlers');
+} = require('../../src/main/services/fees/chargeGeneration');
 const { wrapHandle, getPolicy } = require('../../src/main/ipcSecurity');
 const sessionManager = require('../../src/main/sessionManager');
 

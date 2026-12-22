@@ -14,24 +14,30 @@ jest.mock('../src/main/validationSchemas', () => ({
 }));
 
 const { ipcMain } = require('electron');
+const { registerStudentFeeHandlers } = require('../src/main/handlers/studentFeeHandlers');
 const {
-  registerStudentFeeHandlers,
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
+  checkAndGenerateChargesForAllStudents,
+  calculateStudentMonthlyCharges,
+} = require('../src/main/services/fees/chargeGeneration');
+const {
   refreshStudentCharges,
   refreshAllStudentCharges,
+  setStudentFeeGroup,
+  triggerChargeRegenerationForStudent,
+} = require('../src/main/services/fees/chargeSync');
+const {
   getStudentFeeStatus,
   getStudentBalanceSummary,
   getStudentPreviousYearsArrears,
-  resolveStudentFeeGroup,
-  setStudentFeeGroup,
-  recordStudentPayment,
-  checkAndGenerateChargesForAllStudents,
+} = require('../src/main/services/fees/feeBalances');
+const { resolveStudentFeeGroup } = require('../src/main/services/fees/feeGroups');
+const { recordStudentPayment } = require('../src/main/services/fees/feePayments');
+const {
   getCurrentAcademicYear,
   normalizeAcademicYear,
-  calculateStudentMonthlyCharges,
-  triggerChargeRegenerationForStudent,
-} = require('../src/main/handlers/studentFeeHandlers');
+} = require('../src/main/services/fees/feeRules');
 const db = require('../src/db/db');
 const { log } = require('../src/main/logger');
 

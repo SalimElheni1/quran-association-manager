@@ -10,6 +10,9 @@ const {
 } = require('../feeChargeScheduler');
 const { log, warn: logWarn, error: logError } = require('../logger');
 const { findImageFile } = require('../imagePaths');
+const { defaultSettings, internalGetSettingsHandler } = require('../services/settingsStore');
+const chargeSync = require('../services/fees/chargeSync');
+const chargeGeneration = require('../services/fees/chargeGeneration');
 
 /**
  * Safely attempt to rollback a transaction if one is active.
@@ -32,53 +35,6 @@ async function safeRollback() {
 
 // Joi schema for settings validation
 const settingsValidationSchema = require('../settingsValidation')(Joi);
-
-const defaultSettings = {
-  national_association_name: 'الرابطة الوطنية للقرآن الكريم',
-  regional_association_name: '',
-  local_branch_name: '',
-  national_logo_path: 'assets/logos/icon.png',
-  regional_local_logo_path: '',
-  backup_path: '',
-  backup_enabled: false,
-  backup_frequency: 'daily',
-  president_full_name: '',
-
-  backup_reminder_enabled: true,
-  backup_reminder_frequency_days: 7,
-  backup_time: '02:00',
-  annual_fee: 0,
-  standard_monthly_fee: 0,
-  auto_charge_generation_enabled: true,
-  academic_year_start_month: 9,
-  charge_generation_day: 25,
-  association_transfer_key: '',
-};
-
-const internalGetSettingsHandler = async () => {
-  const results = await db.allQuery('SELECT key, value FROM settings');
-  const dbSettings = results.reduce((acc, { key, value }) => {
-    // Convert snake_case keys to camelCase for compatibility
-    let camelKey = key;
-    if (key === 'adult_age_threshold') {
-      camelKey = 'adultAgeThreshold';
-    }
-
-    if (value === 'true') {
-      acc[camelKey] = true;
-    } else if (value === 'false') {
-      acc[camelKey] = false;
-    } else if (!isNaN(value) && value !== null && value !== undefined && value.trim() !== '') {
-      acc[camelKey] = Number(value);
-    } else {
-      acc[camelKey] = value;
-    }
-    return acc;
-  }, {});
-
-  const settings = { ...defaultSettings, ...dbSettings };
-  return { success: true, settings };
-};
 
 const internalCopyLogoAsset = async (tempPath) => {
   if (!tempPath || !fs.existsSync(tempPath)) {
@@ -243,8 +199,7 @@ function registerSettingsHandlers(refreshSettings) {
           // A new monthly fee applies from the next month: months already billed in advance are
           // billed again; the current month keeps what it was billed.
           if (oldMonthlyFee !== newMonthlyFee) {
-            const { rebillLaterMonthsForAllStudents } = require('./studentFeeHandlers');
-            await rebillLaterMonthsForAllStudents();
+            await chargeSync.rebillLaterMonthsForAllStudents();
           }
 
           if (feesBeingSetNow && (isFirstTimeSetup || feesActuallyChanged)) {
@@ -252,8 +207,8 @@ function registerSettingsHandlers(refreshSettings) {
               log(
                 `[Settings] Charges need to be generated - First setup: ${isFirstTimeSetup}, Fees changed: ${feesActuallyChanged}`,
               );
-              const { checkAndGenerateChargesForAllStudents } = require('./studentFeeHandlers');
-              const chargeResult = await checkAndGenerateChargesForAllStudents(newSettings);
+              const chargeResult =
+                await chargeGeneration.checkAndGenerateChargesForAllStudents(newSettings);
               log(`[Settings] Charge result: ${JSON.stringify(chargeResult)}`);
 
               if (chargeResult.success && !chargeResult.skipped) {
@@ -485,9 +440,8 @@ function registerSettingsHandlers(refreshSettings) {
           previous.annual_fee !== validatedData.annual_fee ||
           previous.monthly_fee !== validatedData.monthly_fee)
       ) {
-        const { triggerChargeRegenerationForAgeGroup } = require('./studentFeeHandlers');
         const paysDifferently = previous.payment_frequency !== validatedData.payment_frequency;
-        await triggerChargeRegenerationForAgeGroup(id, {
+        await chargeSync.triggerChargeRegenerationForAgeGroup(id, {
           repriceBilledCharges: paysDifferently,
           rebillLaterMonths: true,
         });

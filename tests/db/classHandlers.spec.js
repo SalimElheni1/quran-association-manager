@@ -5,7 +5,7 @@ const { registerStudentHandlers } = require('../../src/main/handlers/studentHand
 const { registerTeacherHandlers } = require('../../src/main/handlers/teacherHandlers');
 const { registerClassHandlers } = require('../../src/main/handlers/classHandlers');
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
-const studentFeeHandlers = require('../../src/main/handlers/studentFeeHandlers');
+const chargeSync = require('../../src/main/services/fees/chargeSync');
 
 const ctx = useRealDb({
   register: [
@@ -66,7 +66,7 @@ describe('classes:updateEnrollments', () => {
 
   test('regenerates charges as the logged-in user, not a user id from the window', async () => {
     const regenerate = jest
-      .spyOn(studentFeeHandlers, 'triggerChargeRegenerationForStudent')
+      .spyOn(chargeSync, 'triggerChargeRegenerationForStudent')
       .mockResolvedValue({ success: true });
     try {
       await ctx.invoke('classes:updateEnrollments', {

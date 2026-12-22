@@ -8,8 +8,10 @@ jest.mock('../src/main/backupManager');
 jest.mock('../src/main/logger');
 // settings:update restarts the fee scheduler; a real 24h interval would keep Jest from exiting.
 jest.mock('../src/main/feeChargeScheduler');
-jest.mock('../src/main/handlers/studentFeeHandlers', () => ({
+jest.mock('../src/main/services/fees/chargeGeneration', () => ({
   checkAndGenerateChargesForAllStudents: jest.fn(),
+}));
+jest.mock('../src/main/services/fees/chargeSync', () => ({
   rebillLaterMonthsForAllStudents: jest.fn().mockResolvedValue(0),
 }));
 
@@ -29,7 +31,7 @@ const backupManager = require('../src/main/backupManager');
 const { log, error: logError } = require('../src/main/logger');
 const {
   checkAndGenerateChargesForAllStudents,
-} = require('../src/main/handlers/studentFeeHandlers');
+} = require('../src/main/services/fees/chargeGeneration');
 
 describe('settingsHandlers', () => {
   let handlers = {};
