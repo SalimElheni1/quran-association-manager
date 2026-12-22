@@ -16,6 +16,8 @@ const { translateTransaction, translateArray } = require('../utils/translations'
 const { roundCurrency } = require('../utils');
 const { toLocalISODateTime } = require('../utils/dates');
 const { generateTransactionMatricule } = require('../services/matriculeService');
+const { validate500TndRule } = require('../services/cashRule');
+const feePayments = require('../services/fees/feePayments');
 
 // ============================================
 // HELPER FUNCTIONS
@@ -107,18 +109,6 @@ async function recomputeAccountBalances() {
 
     return { reconciled: true, accounts: results };
   });
-}
-
-/**
- * Validates 500 TND cash limit rule
- */
-function validate500TndRule(amount, paymentMethod) {
-  if (amount > 500 && paymentMethod === 'CASH') {
-    throw Object.assign(
-      new Error('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي'),
-      { userFacing: true },
-    );
-  }
 }
 
 const IN_KIND_CATEGORY = 'التبرعات العينية';
@@ -625,9 +615,8 @@ async function handleDeleteTransaction(event, transactionId) {
       if (payment) {
         // Void it the way the student fees tab does: charges, credit, balance and the
         // transaction are all reversed together.
-        const { deleteStudentPayment } = require('./studentFeeHandlers');
         try {
-          await deleteStudentPayment(payment.id, userId);
+          await feePayments.deleteStudentPayment(payment.id, userId);
         } catch (feeError) {
           throw Object.assign(new Error(feeError.message), { userFacing: true });
         }
@@ -1131,5 +1120,4 @@ module.exports = {
   handleExportFinancialReportPDF,
   handleExportFinancialReportExcel,
   recomputeAccountBalances,
-  validate500TndRule,
 };

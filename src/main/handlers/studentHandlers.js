@@ -24,6 +24,7 @@ const { calculateAge } = require('../utils/age');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const sessionManager = require('../sessionManager');
 const { CHANNEL_ROLES } = require('../ipcSecurity');
+const chargeSync = require('../services/fees/chargeSync');
 
 const { getUserIdForEvent } = sessionManager;
 
@@ -384,8 +385,7 @@ function registerStudentHandlers() {
           // This student's annual charge and current month only; later months are
           // billed when they start (see feeChargeScheduler).
           try {
-            const { refreshStudentCharges } = require('./studentFeeHandlers');
-            await refreshStudentCharges(studentId);
+            await chargeSync.refreshStudentCharges(studentId);
           } catch (err) {
             logError('Failed to auto-generate charges for new student:', err);
           }
@@ -523,8 +523,7 @@ function registerStudentHandlers() {
           oldStatus !== validatedData.status;
         if (feesMayChange) {
           // Never throws: a billing failure is logged and the update is kept.
-          const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
-          await triggerChargeRegenerationForStudent(id);
+          await chargeSync.triggerChargeRegenerationForStudent(id);
         }
 
         return result;
@@ -588,8 +587,7 @@ function registerStudentHandlers() {
       // Back among the students: billed what started while deleted (the annual charge, the
       // current month). Never throws: a billing failure is logged and the restore is kept.
       if (restored.changes > 0) {
-        const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
-        await triggerChargeRegenerationForStudent(id);
+        await chargeSync.triggerChargeRegenerationForStudent(id);
       }
       return restored;
     }),

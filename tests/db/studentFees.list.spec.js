@@ -3,7 +3,11 @@
 // number of students. It must give what the per-student functions give.
 
 const db = require('../../src/db/db');
-const fees = require('../../src/main/handlers/studentFeeHandlers');
+const fees = {
+  ...require('../../src/main/services/fees/feeBalances'),
+  ...require('../../src/main/services/fees/feeGroups'),
+  ...require('../../src/main/services/fees/feeRules'),
+};
 const { useFeeWorld } = require('./helpers/feeWorld');
 const { addClass } = require('./helpers/fixtures');
 
