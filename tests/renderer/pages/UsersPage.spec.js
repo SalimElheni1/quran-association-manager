@@ -80,6 +80,7 @@ const mockElectronAPI = {
   getUsers: jest.fn(),
   getUserById: jest.fn(),
   deleteUser: jest.fn(),
+  onImportCompleted: jest.fn(() => () => {}),
 };
 global.window.electronAPI = mockElectronAPI;
 
@@ -90,6 +91,8 @@ jest.mock('react-toastify', () => ({
     error: jest.fn(),
   },
 }));
+
+const pageOf = (users) => ({ users, total: users.length, totalPages: 1 });
 
 describe('UsersPage', () => {
   const mockUsers = [
@@ -115,7 +118,7 @@ describe('UsersPage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockElectronAPI.getUsers.mockResolvedValue(mockUsers);
+    mockElectronAPI.getUsers.mockResolvedValue(pageOf(mockUsers));
     mockElectronAPI.getUserById.mockResolvedValue(mockUsers[0]);
     mockElectronAPI.deleteUser.mockResolvedValue({ success: true });
   });
@@ -134,7 +137,7 @@ describe('UsersPage', () => {
   });
 
   it('should display a message when no users are found', async () => {
-    mockElectronAPI.getUsers.mockResolvedValue([]);
+    mockElectronAPI.getUsers.mockResolvedValue(pageOf([]));
     await act(async () => {
       render(<UsersPage />);
     });

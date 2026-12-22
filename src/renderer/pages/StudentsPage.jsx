@@ -13,19 +13,35 @@ import {
   studentsAdultFields,
   studentsKidsFields,
 } from '@renderer/components/students/exportFields';
-import { useStudentsList } from '@renderer/components/students/useStudentsList';
 import '@renderer/styles/StudentsPage.css';
 import { error as logError } from '@renderer/utils/logger';
 import PlusIcon from '@renderer/components/icons/PlusIcon';
 import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
+import { usePagedList } from '@renderer/hooks/usePagedList';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import ImportIcon from '@renderer/components/icons/ImportIcon';
 
+const NO_FILTERS = {
+  genderFilter: 'all',
+  statusFilter: 'all',
+  feeCategoryFilter: 'all',
+  minAgeFilter: '',
+  maxAgeFilter: '',
+  surahIds: [],
+  hizbIds: [],
+  showDeleted: false,
+};
+
 function StudentsPage() {
   const { hasPermission } = usePermissions();
-  const list = useStudentsList();
+  const list = usePagedList({
+    load: (query) => window.electronAPI.getStudents(query),
+    itemsKey: 'students',
+    initialFilters: NO_FILTERS,
+    errorMessage: 'فشل تحميل بيانات الطلاب. يرجى المحاولة مرة أخرى.',
+  });
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -172,8 +188,8 @@ function StudentsPage() {
           ) : (
             <div>
               <StudentsTable
-                students={list.students}
-                firstNumber={(list.page.currentPage - 1) * list.page.pageSize + 1}
+                students={list.items}
+                firstNumber={list.firstNumber}
                 emptyMessage={emptyMessage}
                 actions={{
                   onShow: handleShowDetailsModal,
@@ -182,11 +198,7 @@ function StudentsPage() {
                   onRestore: handleRestore,
                 }}
               />
-              <TablePagination
-                {...list.page}
-                onPageChange={list.goToPage}
-                onPageSizeChange={list.setPageSize}
-              />
+              <TablePagination {...list.pagination} />
             </div>
           )}
         </Tab>

@@ -29,6 +29,7 @@ const searches = () =>
 
 beforeEach(() => {
   window.electronAPI.getStudents = jest.fn().mockResolvedValue(page([]));
+  window.electronAPI.onImportCompleted = jest.fn(() => () => {});
   window.electronAPI.getSurahs = jest.fn().mockResolvedValue([]);
   window.electronAPI.getHizbs = jest.fn().mockResolvedValue([]);
 });

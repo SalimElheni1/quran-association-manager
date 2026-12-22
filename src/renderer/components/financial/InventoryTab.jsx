@@ -8,6 +8,7 @@ import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
 import { toast } from 'react-toastify';
 import { error as logError } from '@renderer/utils/logger';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import { formatTND } from '@renderer/utils/money';
@@ -79,19 +80,7 @@ function InventoryTab() {
     fetchItems();
   }, [fetchItems]);
 
-  // Listen for import completion events to refresh data
-  useEffect(() => {
-    const handleImportCompleted = (payload) => {
-      // Check if inventory data was imported (UI sheet name is 'الجرد')
-      if (payload.sheets && payload.sheets.includes('الجرد')) {
-        fetchItems();
-      }
-    };
-
-    const unsubscribe = window.electronAPI.onImportCompleted(handleImportCompleted);
-
-    return unsubscribe;
-  }, []);
+  useImportCompleted('الجرد', fetchItems);
 
   const handleAddItem = () => {
     setSelectedItem(null);

@@ -9,6 +9,7 @@ import VoucherPrintModal from '@renderer/components/financial/VoucherPrintModal'
 import ConfirmationModal from '@renderer/components/common/ConfirmationModal';
 import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
 import { useTransactions } from '@renderer/hooks/useTransactions';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
@@ -72,25 +73,14 @@ function TransactionsPage({ type }) {
     }
   }, [pagination, filters.page]);
 
-  // Listen for import completion events and financial data changes to refresh data
-  useEffect(() => {
-    const handleImportCompleted = (payload) => {
-      // Refresh when this page's data was imported (its UI sheet name, e.g. 'المداخيل')
-      if (payload.sheets && payload.sheets.includes(page.importType)) {
-        refresh();
-      }
-    };
+  // This page's data was imported (its UI sheet name, e.g. 'المداخيل')
+  useImportCompleted(page.importType, refresh);
 
+  useEffect(() => {
     const handleDataChange = () => refresh();
     window.addEventListener('financial-data-changed', handleDataChange);
-
-    const unsubscribe = window.electronAPI.onImportCompleted(handleImportCompleted);
-
-    return () => {
-      window.removeEventListener('financial-data-changed', handleDataChange);
-      unsubscribe();
-    };
-  }, [refresh, page.importType]);
+    return () => window.removeEventListener('financial-data-changed', handleDataChange);
+  }, [refresh]);
 
   const handleAdd = () => {
     setSelectedTransaction(null);
