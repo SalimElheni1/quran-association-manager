@@ -27,7 +27,7 @@ const RENDERER = path.join(__dirname, '..', '..', 'src', 'renderer');
 // The field lists each export screen hands to ExportModal, read from the screens themselves so
 // this test follows them.
 const SCREENS = {
-  students: ['pages/StudentsPage.jsx', ['studentsAdultFields', 'studentsKidsFields']],
+  students: ['components/students/exportFields.js', ['studentsAdultFields', 'studentsKidsFields']],
   teachers: ['pages/TeachersPage.jsx', ['teachersFields']],
   admins: ['pages/UsersPage.jsx', ['adminsFields']],
   classes: ['pages/ClassesPage.jsx', ['classesFields']],
