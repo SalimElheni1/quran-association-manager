@@ -13,7 +13,7 @@ describe('financialHandlers - recomputeAccountBalances', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    ({ recomputeAccountBalances } = require('../src/main/handlers/financialHandlers'));
+    ({ recomputeAccountBalances } = require('../src/main/services/finance/accounts'));
     db = require('../src/db/db');
   });
 

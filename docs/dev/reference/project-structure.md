@@ -80,6 +80,10 @@ main/
 │   │   ├── chargeSync.js          # Re-bills after a change; repair tools
 │   │   ├── feeBalances.js         # Due, paid, credit, arrears
 │   │   └── feePayments.js         # Records, voids and refunds payments
+│   ├── finance/                   # Income and expenses
+│   │   ├── accounts.js            # Accounts and their balances
+│   │   ├── inKindRules.js         # In-kind donations (no database)
+│   │   └── transactions.js        # Records, changes and voids a transaction
 │   ├── cashLedgerExport.js
 │   ├── cashRule.js                # The 500 TND cash limit
 │   ├── financialEvents.js         # Tells the windows that financial data changed
@@ -89,6 +93,7 @@ main/
 │   ├── matriculeService.js
 │   ├── receiptService.js
 │   ├── settingsStore.js           # Settings read from the database, with defaults
+│   ├── superadminRule.js          # There is always an active Superadmin
 │   └── voucherService.js
 ├── utils/                  # Shared helpers (age, dates, translations)
 ├── export_templates/       # Export templates
@@ -222,7 +227,8 @@ tests/
 
 - UI: `src/renderer/components/financial/` and the pages it serves
   (`FinancialsPage`, `FinancialDashboard`, `IncomePage`, `ExpensesPage`, `AccountsPage`)
-- Handlers: `src/main/handlers/financialHandlers.js` (unified `transactions` table) and
+- Handlers: `src/main/handlers/financialHandlers.js` (unified `transactions` table, over
+  `src/main/services/finance/`) and
   `src/main/handlers/studentFeeHandlers.js` (student fees, over `src/main/services/fees/`)
 
 ## Migration Files

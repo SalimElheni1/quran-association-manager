@@ -59,6 +59,12 @@ State is local to pages and hooks (`useStudents`, `useTransactions`, …); the o
 `AuthContext` (the logged-in user and their roles). The UI uses Bootstrap 5 / react-bootstrap
 with RTL styles and the Cairo font.
 
+## Module Dependencies
+
+`index.js` → `handlers/` (IPC only) → `services/` (rules and their SQL) → `db/`. Only `index.js`
+and other handlers import a handler, and no import goes round in a loop:
+`tests/architecture.spec.js` checks both.
+
 ## Request Flow
 
 ```

@@ -1448,7 +1448,7 @@ async function processUserRow(row, headerRow) {
       const {
         isLastActiveSuperadmin,
         LAST_SUPERADMIN_MESSAGE,
-      } = require('./handlers/userHandlers');
+      } = require('./services/superadminRule');
       const losesSuperadmin =
         mappedRole !== 'Superadmin' || (data.status && data.status !== 'active');
       if (losesSuperadmin && (await isLastActiveSuperadmin(existingUser.id))) {
@@ -1773,7 +1773,7 @@ async function processTransactionRow(row, headerRow, { userId = null } = {}) {
         const { generateVoucherNumber } = require('./services/voucherService');
         transaction.voucher_number = await generateVoucherNumber(type, transactionDate.slice(0, 4));
       }
-      const { addTransaction } = require('./handlers/financialHandlers');
+      const { addTransaction } = require('./services/finance/transactions');
       await addTransaction(transaction, userId);
     });
     return { success: true };

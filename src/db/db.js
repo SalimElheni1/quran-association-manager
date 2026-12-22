@@ -4,6 +4,7 @@ const fs = require('fs');
 const { AsyncLocalStorage } = require('async_hooks');
 const { app } = require('electron'); // <-- Import `app` from Electron
 const schema = require('./schema');
+const { seedSurahs, seedHizbs } = require('./quranReference');
 const {
   getDbKey,
   getDbSalt,
@@ -519,9 +520,8 @@ async function initializeDatabase({ migrations } = {}) {
     // functions are idempotent (they skip when the tables are non-empty),
     // so this never overwrites or duplicates existing reference data.
     try {
-      const { seedSurahs, seedHizbs } = require('./seederFunctions');
-      await seedSurahs();
-      await seedHizbs();
+      await seedSurahs({ getQuery, runQuery });
+      await seedHizbs({ getQuery, runQuery });
     } catch (seedError) {
       logWarn('[DB_LOG] Could not ensure surahs/hizbs reference data:', seedError.message);
     }

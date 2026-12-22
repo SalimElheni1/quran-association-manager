@@ -11,7 +11,7 @@ student fees are rounded to cents (millimes are not billed).
 
 | Part | Tables | Main code |
 |---|---|---|
-| Income and expenses | `transactions`, `categories`, `accounts` | `handlers/financialHandlers.js`, `services/voucherService.js` |
+| Income and expenses | `transactions`, `categories`, `accounts` | `services/finance/` (accounts, transactions, in-kind rules), `handlers/financialHandlers.js` (IPC, lists, summary), `services/voucherService.js` |
 | Student fees | `student_fee_charges`, `student_payments`, `student_payment_breakdown` | `services/fees/` (rules, billing, payments), `handlers/studentFeeHandlers.js` (IPC only), `feeChargeScheduler.js` |
 | Receipt books | `receipt_books` | `handlers/receiptHandlers.js`, `services/receiptService.js` |
 | In-kind donations and inventory | `inventory_items`, `in_kind_categories` | `handlers/inventoryHandlers.js`, `handlers/financialHandlers.js` |
