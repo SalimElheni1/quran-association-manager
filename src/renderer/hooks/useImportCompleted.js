@@ -1,31 +1,23 @@
 import { useEffect, useRef } from 'react';
-import { error as logError } from '@renderer/utils/logger';
 
 /**
- * Calls `onImported` when an Excel import that included `sheetName` ends. It is told by the main
- * process (onImportCompleted) and by the import window's own event.
- * @param {string} sheetName
+ * Calls `onImported` when an Excel import that included one of `sheetNames` ends. The main
+ * process announces each import once, to every window.
+ * @param {string|string[]} sheetNames - as the import dialogs name them (importConstants.js)
  * @param {Function} onImported
  */
-export function useImportCompleted(sheetName, onImported) {
-  const callback = useRef(onImported);
-  callback.current = onImported;
+export function useImportCompleted(sheetNames, onImported) {
+  const latest = useRef();
+  latest.current = { sheetNames: [sheetNames].flat(), onImported };
 
-  useEffect(() => {
-    const handle = (payload) => {
-      try {
-        if (payload?.sheets?.includes(sheetName)) callback.current();
-      } catch (err) {
-        logError(`Error refreshing after the import of ${sheetName}:`, err);
-      }
-    };
-    const handleDomEvent = (event) => handle(event.detail);
-
-    const unsubscribe = window.electronAPI.onImportCompleted?.(handle);
-    window.addEventListener('app:import-completed', handleDomEvent);
-    return () => {
-      window.removeEventListener('app:import-completed', handleDomEvent);
-      if (typeof unsubscribe === 'function') unsubscribe();
-    };
-  }, [sheetName]);
+  useEffect(
+    () =>
+      window.electronAPI.onImportCompleted((payload) => {
+        const imported = payload?.sheets || [];
+        if (latest.current.sheetNames.some((name) => imported.includes(name))) {
+          latest.current.onImported();
+        }
+      }),
+    [],
+  );
 }

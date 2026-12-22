@@ -282,7 +282,7 @@ function ClassFormModal({ show, handleClose, onSave, classData }) {
                   value={formData.monthly_fee || ''}
                   onChange={handleChange}
                   min="0"
-                  step="0.01"
+                  step="0.001"
                   required
                 />
               </Form.Group>

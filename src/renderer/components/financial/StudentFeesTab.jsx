@@ -3,6 +3,7 @@ import { Button, Card, Row, Col, Alert, Spinner, Form, InputGroup } from 'react-
 import TablePagination from '@renderer/components/common/TablePagination';
 import ExportModal from '@renderer/components/modals/ExportModal';
 import { usePermissions } from '@renderer/hooks/usePermissions';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
 import { useAcademicYear } from '@renderer/hooks/useAcademicYear';
 import { getAcademicYearString } from '@renderer/utils/academicYear';
 import { PERMISSIONS } from '@renderer/utils/permissions';
@@ -116,19 +117,7 @@ const StudentFeesTab = () => {
     }
   };
 
-  // Listen for import completion events to refresh data
-  useEffect(() => {
-    const handleImportCompleted = (payload) => {
-      // Check if student fees data was imported
-      if (payload.sheets && payload.sheets.includes('رسوم الطلاب')) {
-        loadStudents();
-      }
-    };
-
-    const unsubscribe = window.electronAPI.onImportCompleted(handleImportCompleted);
-
-    return unsubscribe;
-  }, []);
+  useImportCompleted('رسوم الطلاب', () => loadStudents());
 
   const loadStudents = async (year = academicYearRef.current) => {
     try {

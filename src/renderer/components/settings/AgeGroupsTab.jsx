@@ -392,7 +392,7 @@ const AgeGroupsTab = () => {
                     onChange={handleChange}
                     placeholder={`الافتراضي: ${formatTND(branchFees.annual)}`}
                     min="0"
-                    step="0.01"
+                    step="0.001"
                   />
                 </Form.Group>
               </Col>
@@ -406,7 +406,7 @@ const AgeGroupsTab = () => {
                     onChange={handleChange}
                     placeholder={`الافتراضي: ${formatTND(branchFees.monthly)}`}
                     min="0"
-                    step="0.01"
+                    step="0.001"
                   />
                 </Form.Group>
               </Col>
