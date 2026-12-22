@@ -36,7 +36,7 @@ async function addTeacher(ctx, overrides = {}) {
 }
 
 /**
- * ageGroups:create (settingsHandlers).
+ * ageGroups:create (ageGroupHandlers).
  * @returns {Promise<number>} The new age group's id.
  */
 async function addAgeGroup(ctx, overrides = {}) {

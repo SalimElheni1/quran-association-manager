@@ -9,6 +9,7 @@ const { registerStudentHandlers } = require('../../src/main/handlers/studentHand
 const { registerTeacherHandlers } = require('../../src/main/handlers/teacherHandlers');
 const { registerClassHandlers } = require('../../src/main/handlers/classHandlers');
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('../../src/main/handlers/ageGroupHandlers');
 const { fetchExportData } = require('../../src/main/exportManager');
 
 const ctx = useRealDb({
@@ -17,6 +18,7 @@ const ctx = useRealDb({
     registerTeacherHandlers,
     registerClassHandlers,
     () => registerSettingsHandlers(async () => {}),
+    registerAgeGroupHandlers,
   ],
 });
 
@@ -25,7 +27,7 @@ const RENDERER = path.join(__dirname, '..', '..', 'src', 'renderer');
 // The field lists each export screen hands to ExportModal, read from the screens themselves so
 // this test follows them.
 const SCREENS = {
-  students: ['pages/StudentsPage.jsx', ['studentsAdultFields', 'studentsKidsFields']],
+  students: ['components/students/exportFields.js', ['studentsAdultFields', 'studentsKidsFields']],
   teachers: ['pages/TeachersPage.jsx', ['teachersFields']],
   admins: ['pages/UsersPage.jsx', ['adminsFields']],
   classes: ['pages/ClassesPage.jsx', ['classesFields']],

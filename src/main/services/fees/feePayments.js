@@ -61,6 +61,346 @@ async function resolvePaymentAcademicYear(academicYear) {
   return year;
 }
 
+/** Refuses a receipt number already used by any income that is not voided. */
+async function assertReceiptNumberIsFree(receipt_number) {
+  log(`[PAYMENT_RECEIPT] Validating receipt number: ${receipt_number}`);
+  // Check payments table
+  const existingPayment = await db.getQuery('SELECT id FROM payments WHERE receipt_number = ?', [
+    receipt_number,
+  ]);
+
+  // Check donations table
+  const existingDonation = await db.getQuery('SELECT id FROM donations WHERE receipt_number = ?', [
+    receipt_number,
+  ]);
+
+  // Check student_payments table. A voided payment frees its receipt number for the
+  // corrected entry (it stays on the voided row for history).
+  const existingStudentPayment = await db.getQuery(
+    'SELECT id FROM student_payments WHERE receipt_number = ? AND voided_at IS NULL',
+    [receipt_number],
+  );
+
+  // Check unified transactions table (receipts are stored in voucher_number)
+  const existingTransaction = await db.getQuery(
+    'SELECT id FROM transactions WHERE voucher_number = ? AND voided_at IS NULL',
+    [receipt_number],
+  );
+
+  if (existingPayment || existingDonation || existingStudentPayment || existingTransaction) {
+    log(
+      `[PAYMENT_RECEIPT] Duplicate receipt found - existingPayment: ${!!existingPayment}, existingDonation: ${!!existingDonation}, existingStudentPayment: ${!!existingStudentPayment}, existingTransaction: ${!!existingTransaction}`,
+    );
+    throw new Error('DUPLICATE_RECEIPT');
+  }
+  log(`[PAYMENT_RECEIPT] Receipt validation passed`);
+}
+
+/** Stores the payment itself; returns its id. */
+async function insertPayment(paymentDetails, { paymentAmount, paymentDay, academicYear }) {
+  const {
+    student_id,
+    payment_method,
+    payment_type,
+    notes,
+    check_number,
+    receipt_number,
+    class_id,
+    sponsor_name,
+    sponsor_phone,
+  } = paymentDetails;
+  log(`[PAYMENT_DB] Creating payment record...`);
+  const paymentResult = await db.runQuery(
+    `
+  INSERT INTO student_payments (student_id, amount, payment_method, payment_type, academic_year, notes, check_number, receipt_number, class_id, sponsor_name, sponsor_phone, payment_date)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`,
+    [
+      student_id,
+      paymentAmount,
+      payment_method,
+      payment_type || 'رسوم الطلاب',
+      academicYear,
+      notes,
+      check_number,
+      receipt_number,
+      class_id,
+      sponsor_name,
+      sponsor_phone,
+      // The day received, at the local time it is recorded (CURRENT_TIMESTAMP would be UTC).
+      `${paymentDay} ${toLocalISODateTime().slice(11)}`,
+    ],
+  );
+
+  const studentPaymentId = paymentResult.id;
+  log(`[PAYMENT_DB] Payment record created with ID: ${studentPaymentId}`);
+  return studentPaymentId;
+}
+
+/**
+ * Pays what it can of a charge from the student's credit, oldest first, and takes it off
+ * `creditPool`.
+ * @returns {Promise<number>} the millimes paid
+ */
+async function spendCredit(creditPool, chargeBalance, charge, studentPaymentId) {
+  let spent = 0;
+  for (const credit of creditPool) {
+    if (spent >= chargeBalance) break;
+    if (credit.available <= 0) continue;
+
+    const creditToApply = Math.min(chargeBalance - spent, credit.available);
+    if (creditToApply > 0) {
+      await db.runQuery(
+        `
+      UPDATE student_fee_charges
+      SET amount_paid = ?
+      WHERE id = ?
+    `,
+        [fromMillimes(credit.available - creditToApply), credit.id],
+      );
+      // Record the credit this payment used as a negative breakdown row on the credit
+      // charge, so deleting or refunding the payment gives the credit back (the
+      // reversal subtracts each breakdown amount from its charge).
+      await db.runQuery(
+        `
+      INSERT INTO student_payment_breakdown (student_payment_id, student_fee_charge_id, amount)
+      VALUES (?, ?, ?)
+    `,
+        [studentPaymentId, credit.id, -fromMillimes(creditToApply)],
+      );
+      credit.available -= creditToApply;
+      spent += creditToApply;
+      log(
+        `[PAYMENT_CREDIT] Applied ${fromMillimes(creditToApply)} of credit from charge ${credit.id} to charge ${charge.id}`,
+      );
+    }
+  }
+  return spent;
+}
+
+/**
+ * Applies a payment to the student's outstanding charges, oldest first, each from existing credit
+ * and then from the new money. Only charges of the payment's academic year are settled: arrears
+ * from earlier years are kept apart and paid with a payment recorded for that year.
+ * @returns {Promise<number>} the millimes left over
+ */
+async function settleCharges(
+  studentPaymentId,
+  { student_id, class_id },
+  amountMillimes,
+  academicYear,
+) {
+  log(`[PAYMENT_CREDIT] Checking for existing credit for student ${student_id}...`);
+  const existingCreditCharges = await db.allQuery(
+    `
+  SELECT * FROM student_fee_charges
+  WHERE student_id = ? AND fee_type = 'CREDIT' AND amount_paid > 0
+  ORDER BY created_at ASC
+`,
+    [student_id],
+  );
+
+  log(`[PAYMENT_CREDIT] Found ${existingCreditCharges.length} credit charges`);
+  // Cash still to apply, in millimes.
+  let remainingMillimes = amountMillimes;
+
+  // Track available credit in millimes (decremented as it is applied to charges). A float
+  // residue stored as credit before amounts were counted in millimes is no credit.
+  const creditPool = existingCreditCharges.map((c) => ({
+    id: c.id,
+    available: toMillimes(c.amount_paid),
+  }));
+
+  log(
+    `[PAYMENT_CHARGES] Applying payment of ${fromMillimes(amountMillimes)} to outstanding charges...`,
+  );
+  const outstandingCharges = await db.allQuery(
+    `
+  SELECT * FROM student_fee_charges
+  WHERE student_id = ? AND status IN ('UNPAID', 'PARTIALLY_PAID') AND fee_type != 'CREDIT'
+    AND academic_year = ? AND cancelled_at IS NULL
+  ORDER BY due_date ASC, created_at ASC
+`,
+    [student_id, academicYear],
+  );
+  const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
+  const chargesInBillingOrder = billingOrder(outstandingCharges, startMonth);
+
+  // class_id-aware allocation: when a class is specified, satisfy that
+  // class's charges first (oldest first), then fall back to remaining charges.
+  const outstandingChargesSorted = class_id
+    ? [
+        ...chargesInBillingOrder.filter((c) => Number(c.related_class_id) === Number(class_id)),
+        ...chargesInBillingOrder.filter((c) => Number(c.related_class_id) !== Number(class_id)),
+      ]
+    : chargesInBillingOrder;
+
+  log(
+    `[PAYMENT_CHARGES] Found ${outstandingCharges.length} outstanding charges to apply payment to`,
+  );
+
+  for (const charge of outstandingChargesSorted) {
+    if (remainingMillimes <= 0 && creditPool.every((c) => c.available <= 0)) break;
+
+    // In millimes: charges stored before amounts were rounded can carry a float residue.
+    const paidMillimes = toMillimes(charge.amount_paid);
+    const chargeMillimes = toMillimes(charge.amount);
+    const chargeBalance = chargeMillimes - paidMillimes;
+    if (chargeBalance <= 0) continue;
+
+    // Existing credit first, then the new cash payment.
+    const fromCredit = await spendCredit(creditPool, chargeBalance, charge, studentPaymentId);
+    const fromCash = Math.min(remainingMillimes, chargeBalance - fromCredit);
+    const appliedToCharge = fromCredit + fromCash;
+
+    if (appliedToCharge <= 0) continue;
+
+    log(
+      `[PAYMENT_CHARGES] Applying ${fromMillimes(appliedToCharge)} to charge ${charge.id} (${charge.description}) - balance was ${fromMillimes(chargeBalance)} (credit: ${fromMillimes(fromCredit)}, cash: ${fromMillimes(fromCash)})`,
+    );
+
+    // Create a breakdown record for the total applied (credit + cash)
+    await db.runQuery(
+      `
+    INSERT INTO student_payment_breakdown (student_payment_id, student_fee_charge_id, amount)
+    VALUES (?, ?, ?)
+  `,
+      [studentPaymentId, charge.id, fromMillimes(appliedToCharge)],
+    );
+
+    // Update the charge record
+    const newPaidMillimes = paidMillimes + appliedToCharge;
+    const newStatus = newPaidMillimes >= chargeMillimes ? 'PAID' : 'PARTIALLY_PAID';
+
+    await db.runQuery(
+      `
+    UPDATE student_fee_charges
+    SET amount_paid = ?, status = ?
+    WHERE id = ?
+  `,
+      [fromMillimes(newPaidMillimes), newStatus, charge.id],
+    );
+
+    remainingMillimes -= fromCash;
+    log(
+      `[PAYMENT_CHARGES] Charge ${charge.id} updated. New status: ${newStatus}, remaining cash to apply: ${fromMillimes(remainingMillimes)}`,
+    );
+  }
+  return remainingMillimes;
+}
+
+/** Keeps what the charges did not need as credit for the student's future charges. */
+async function storeOverpayment(
+  studentPaymentId,
+  student_id,
+  remainingMillimes,
+  { paymentDay, academicYear },
+) {
+  const creditAmount = fromMillimes(remainingMillimes);
+  log(
+    `[PAYMENT_OVERPAYMENT] Student ${student_id} overpaid by ${creditAmount}. Storing as credit.`,
+  );
+
+  // Update the payment record to reflect the credit amount (3 decimals, like the receipt)
+  await db.runQuery(
+    `
+  UPDATE student_payments
+  SET notes = COALESCE(notes, '') || ' | رصيد زائد: ' || ? || ' د.ت'
+  WHERE id = ?
+`,
+    [creditAmount.toFixed(3), studentPaymentId],
+  );
+
+  // Create a special "credit" charge that can be applied to future charges
+  // This ensures the credit appears in the student's balance calculations
+  await db.runQuery(
+    `
+  INSERT INTO student_fee_charges (
+    student_id,
+    charge_date,
+    due_date,
+    fee_type,
+    description,
+    amount,
+    amount_paid,
+    status,
+    academic_year,
+    source_payment_id
+  ) VALUES (?, ?, ?, 'CREDIT', ?, ?, ?, 'PAID', ?, ?)
+`,
+    [
+      student_id,
+      paymentDay, // charge_date
+      paymentDay, // due_date (immediate)
+      `رصيد زائد من دفعة سابقة (${creditAmount.toFixed(3)} د.ت)`,
+      0, // amount (credit has no charge amount)
+      creditAmount, // amount_paid (the credit amount)
+      academicYear,
+      studentPaymentId,
+    ],
+  );
+  log(`[PAYMENT_OVERPAYMENT] Credit charge created for ${creditAmount}`);
+}
+
+/** The payment as income: the account's balance, the transaction, and the link between the two. */
+async function recordIncome(
+  studentPaymentId,
+  { student_id, payment_type, payment_method, check_number, receipt_number, account_id },
+  { paymentAmount, paymentDay, createdByUserId },
+) {
+  log(`[PAYMENT_TRANSACTION] Creating transaction record...`);
+  const student = await db.getQuery('SELECT name, matricule FROM students WHERE id = ?', [
+    student_id,
+  ]);
+
+  const paymentTypeMap = {
+    CUSTOM: 'دفعة مخصصة',
+    MONTHLY: 'رسوم شهرية',
+    ANNUAL: 'رسوم سنوية',
+    SPECIAL: 'رسوم خاصة',
+  };
+  const paymentTypeAr = paymentTypeMap[payment_type] || payment_type || 'رسوم';
+  const studentName = student ? student.name : 'الطالب';
+  const transactionDescription = `دفعة رسوم من الطالب: ${studentName} - ${paymentTypeAr}`;
+  const targetAccountId = account_id ? Number(account_id) : CASH_ACCOUNT_ID;
+
+  // Income into an account that does not exist (or is closed) would be in no balance.
+  const { changes: accountsCredited } = await db.runQuery(
+    'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ? AND is_active = 1',
+    [paymentAmount, targetAccountId],
+  );
+  if (accountsCredited !== 1) {
+    throw Object.assign(new Error(INVALID_PAYMENT_ACCOUNT_MESSAGE), { userFacing: true });
+  }
+
+  const transactionResult = await db.runQuery(
+    `
+  INSERT INTO transactions (type, category, amount, transaction_date, description, payment_method, check_number, voucher_number, receipt_type, account_id, related_person_name, related_entity_type, related_entity_id, created_by_user_id, requires_dual_signature)
+  VALUES ('INCOME', 'رسوم الطلاب', ?, ?, ?, ?, ?, ?, 'fee_payment', ?, ?, 'Student', ?, ?, ?)
+`,
+    [
+      paymentAmount,
+      paymentDay,
+      transactionDescription,
+      payment_method,
+      check_number,
+      receipt_number,
+      targetAccountId,
+      studentName,
+      student_id,
+      createdByUserId,
+      // Like any transaction above 500 TND (financialHandlers).
+      paymentAmount > 500 ? 1 : 0,
+    ],
+  );
+
+  // Link the transaction to the payment
+  await db.runQuery('UPDATE student_payments SET transaction_id = ? WHERE id = ?', [
+    transactionResult.id,
+    studentPaymentId,
+  ]);
+}
+
 /**
  * Records a payment for a student, with the rules of any other income: the 500 TND cash limit
  * (and a second signature above 500 TND), an active account, and the day it was received.
@@ -70,21 +410,8 @@ async function resolvePaymentAcademicYear(academicYear) {
  * @returns {Promise<object>} The newly created student payment record.
  */
 async function recordStudentPayment(event, paymentDetails, { userId } = {}) {
-  const {
-    student_id,
-    amount,
-    payment_method,
-    check_number,
-    payment_type,
-    notes,
-    academic_year,
-    receipt_number,
-    class_id,
-    sponsor_name,
-    sponsor_phone,
-    account_id,
-    payment_date,
-  } = paymentDetails;
+  const { student_id, amount, payment_method, academic_year, receipt_number, payment_date } =
+    paymentDetails;
 
   log(
     `[PAYMENT_START] Recording payment for student ${student_id}, amount: ${amount}, method: ${payment_method}`,
@@ -96,9 +423,12 @@ async function recordStudentPayment(event, paymentDetails, { userId } = {}) {
   const paymentAmount = fromMillimes(amountMillimes);
   // Tunisian law 2011-88 art. 37, as for any other income (financialHandlers).
   validate500TndRule(paymentAmount, payment_method);
-  const paymentDay = resolvePaymentDay(payment_date);
-  const normalizedAcademicYear = await resolvePaymentAcademicYear(academic_year);
-  const createdByUserId = userId ?? getUserIdForEvent(event);
+  const recorded = {
+    paymentAmount,
+    paymentDay: resolvePaymentDay(payment_date),
+    academicYear: await resolvePaymentAcademicYear(academic_year),
+    createdByUserId: userId ?? getUserIdForEvent(event),
+  };
 
   try {
     log(`[PAYMENT_DB] Starting transaction...`);
@@ -108,306 +438,20 @@ async function recordStudentPayment(event, paymentDetails, { userId } = {}) {
       const payer = await db.getQuery('SELECT deleted_at FROM students WHERE id = ?', [student_id]);
       if (payer && payer.deleted_at) throw new Error('DELETED_STUDENT');
 
-      // Validate receipt number uniqueness across all income tables
-      if (receipt_number) {
-        log(`[PAYMENT_RECEIPT] Validating receipt number: ${receipt_number}`);
-        // Check payments table
-        const existingPayment = await db.getQuery(
-          'SELECT id FROM payments WHERE receipt_number = ?',
-          [receipt_number],
-        );
+      if (receipt_number) await assertReceiptNumberIsFree(receipt_number);
 
-        // Check donations table
-        const existingDonation = await db.getQuery(
-          'SELECT id FROM donations WHERE receipt_number = ?',
-          [receipt_number],
-        );
-
-        // Check student_payments table. A voided payment frees its receipt number for the
-        // corrected entry (it stays on the voided row for history).
-        const existingStudentPayment = await db.getQuery(
-          'SELECT id FROM student_payments WHERE receipt_number = ? AND voided_at IS NULL',
-          [receipt_number],
-        );
-
-        // Check unified transactions table (receipts are stored in voucher_number)
-        const existingTransaction = await db.getQuery(
-          'SELECT id FROM transactions WHERE voucher_number = ? AND voided_at IS NULL',
-          [receipt_number],
-        );
-
-        if (existingPayment || existingDonation || existingStudentPayment || existingTransaction) {
-          log(
-            `[PAYMENT_RECEIPT] Duplicate receipt found - existingPayment: ${!!existingPayment}, existingDonation: ${!!existingDonation}, existingStudentPayment: ${!!existingStudentPayment}, existingTransaction: ${!!existingTransaction}`,
-          );
-          throw new Error('DUPLICATE_RECEIPT');
-        }
-        log(`[PAYMENT_RECEIPT] Receipt validation passed`);
-      }
-
-      // 1. Create a student_payment record
-      log(`[PAYMENT_DB] Creating payment record...`);
-      const paymentResult = await db.runQuery(
-        `
-      INSERT INTO student_payments (student_id, amount, payment_method, payment_type, academic_year, notes, check_number, receipt_number, class_id, sponsor_name, sponsor_phone, payment_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-        [
-          student_id,
-          paymentAmount,
-          payment_method,
-          payment_type || 'رسوم الطلاب',
-          normalizedAcademicYear,
-          notes,
-          check_number,
-          receipt_number,
-          class_id,
-          sponsor_name,
-          sponsor_phone,
-          // The day received, at the local time it is recorded (CURRENT_TIMESTAMP would be UTC).
-          `${paymentDay} ${toLocalISODateTime().slice(11)}`,
-        ],
-      );
-
-      const studentPaymentId = paymentResult.id;
-      log(`[PAYMENT_DB] Payment record created with ID: ${studentPaymentId}`);
-
-      // 2. First, apply payment to consume existing credit (if any)
-      log(`[PAYMENT_CREDIT] Checking for existing credit for student ${student_id}...`);
-      const existingCreditCharges = await db.allQuery(
-        `
-      SELECT * FROM student_fee_charges
-      WHERE student_id = ? AND fee_type = 'CREDIT' AND amount_paid > 0
-      ORDER BY created_at ASC
-    `,
-        [student_id],
-      );
-
-      log(`[PAYMENT_CREDIT] Found ${existingCreditCharges.length} credit charges`);
-      // Cash still to apply, in millimes.
-      let remainingMillimes = amountMillimes;
-
-      // Track available credit in millimes (decremented as it is applied to charges). A float
-      // residue stored as credit before amounts were counted in millimes is no credit.
-      const creditPool = existingCreditCharges.map((c) => ({
-        id: c.id,
-        available: toMillimes(c.amount_paid),
-      }));
-
-      // 3. Apply payment to outstanding charges (FIFO), satisfying each charge
-      //    from existing credit first, then from the new cash payment.
-      //    Only charges of the payment's academic year are settled: arrears from earlier
-      //    years are kept apart and paid with a payment recorded for that year.
-      log(`[PAYMENT_CHARGES] Applying payment of ${paymentAmount} to outstanding charges...`);
-      const outstandingCharges = await db.allQuery(
-        `
-      SELECT * FROM student_fee_charges
-      WHERE student_id = ? AND status IN ('UNPAID', 'PARTIALLY_PAID') AND fee_type != 'CREDIT'
-        AND academic_year = ? AND cancelled_at IS NULL
-      ORDER BY due_date ASC, created_at ASC
-    `,
-        [student_id, normalizedAcademicYear],
-      );
-      const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
-      const chargesInBillingOrder = billingOrder(outstandingCharges, startMonth);
-
-      // class_id-aware allocation: when a class is specified, satisfy that
-      // class's charges first (oldest first), then fall back to remaining charges.
-      const outstandingChargesSorted = class_id
-        ? [
-            ...chargesInBillingOrder.filter((c) => Number(c.related_class_id) === Number(class_id)),
-            ...chargesInBillingOrder.filter((c) => Number(c.related_class_id) !== Number(class_id)),
-          ]
-        : chargesInBillingOrder;
-
-      log(
-        `[PAYMENT_CHARGES] Found ${outstandingCharges.length} outstanding charges to apply payment to`,
-      );
-
-      for (const charge of outstandingChargesSorted) {
-        if (remainingMillimes <= 0 && creditPool.every((c) => c.available <= 0)) break;
-
-        // In millimes: charges stored before amounts were rounded can carry a float residue.
-        const paidMillimes = toMillimes(charge.amount_paid);
-        const chargeMillimes = toMillimes(charge.amount);
-        const chargeBalance = chargeMillimes - paidMillimes;
-        if (chargeBalance <= 0) continue;
-
-        let fromCredit = 0;
-        let chargeRemaining = chargeBalance;
-
-        // 3a. Apply existing credit first (oldest credit first)
-        for (const credit of creditPool) {
-          if (chargeRemaining <= 0) break;
-          if (credit.available <= 0) continue;
-
-          const creditToApply = Math.min(chargeRemaining, credit.available);
-          if (creditToApply > 0) {
-            await db.runQuery(
-              `
-            UPDATE student_fee_charges
-            SET amount_paid = ?
-            WHERE id = ?
-          `,
-              [fromMillimes(credit.available - creditToApply), credit.id],
-            );
-            // Record the credit this payment used as a negative breakdown row on the credit
-            // charge, so deleting or refunding the payment gives the credit back (the
-            // reversal subtracts each breakdown amount from its charge).
-            await db.runQuery(
-              `
-            INSERT INTO student_payment_breakdown (student_payment_id, student_fee_charge_id, amount)
-            VALUES (?, ?, ?)
-          `,
-              [studentPaymentId, credit.id, -fromMillimes(creditToApply)],
-            );
-            credit.available -= creditToApply;
-            fromCredit += creditToApply;
-            chargeRemaining -= creditToApply;
-            log(
-              `[PAYMENT_CREDIT] Applied ${fromMillimes(creditToApply)} of credit from charge ${credit.id} to charge ${charge.id}`,
-            );
-          }
-        }
-
-        // 3b. Apply the new cash payment to the charge remainder
-        const fromCash = Math.min(remainingMillimes, chargeRemaining);
-        const appliedToCharge = fromCredit + fromCash;
-
-        if (appliedToCharge <= 0) continue;
-
-        log(
-          `[PAYMENT_CHARGES] Applying ${fromMillimes(appliedToCharge)} to charge ${charge.id} (${charge.description}) - balance was ${fromMillimes(chargeBalance)} (credit: ${fromMillimes(fromCredit)}, cash: ${fromMillimes(fromCash)})`,
-        );
-
-        // Create a breakdown record for the total applied (credit + cash)
-        await db.runQuery(
-          `
-        INSERT INTO student_payment_breakdown (student_payment_id, student_fee_charge_id, amount)
-        VALUES (?, ?, ?)
-      `,
-          [studentPaymentId, charge.id, fromMillimes(appliedToCharge)],
-        );
-
-        // Update the charge record
-        const newPaidMillimes = paidMillimes + appliedToCharge;
-        const newStatus = newPaidMillimes >= chargeMillimes ? 'PAID' : 'PARTIALLY_PAID';
-
-        await db.runQuery(
-          `
-        UPDATE student_fee_charges
-        SET amount_paid = ?, status = ?
-        WHERE id = ?
-      `,
-          [fromMillimes(newPaidMillimes), newStatus, charge.id],
-        );
-
-        remainingMillimes -= fromCash;
-        log(
-          `[PAYMENT_CHARGES] Charge ${charge.id} updated. New status: ${newStatus}, remaining cash to apply: ${fromMillimes(remainingMillimes)}`,
-        );
-      }
-
-      // 2.5. Handle overpayment - store as credit for future charges (at least one millime)
-      if (remainingMillimes > 0) {
-        const creditAmount = fromMillimes(remainingMillimes);
-        log(
-          `[PAYMENT_OVERPAYMENT] Student ${student_id} overpaid by ${creditAmount}. Storing as credit.`,
-        );
-
-        // Update the payment record to reflect the credit amount (3 decimals, like the receipt)
-        await db.runQuery(
-          `
-        UPDATE student_payments
-        SET notes = COALESCE(notes, '') || ' | رصيد زائد: ' || ? || ' د.ت'
-        WHERE id = ?
-      `,
-          [creditAmount.toFixed(3), studentPaymentId],
-        );
-
-        // Create a special "credit" charge that can be applied to future charges
-        // This ensures the credit appears in the student's balance calculations
-        await db.runQuery(
-          `
-        INSERT INTO student_fee_charges (
-          student_id,
-          charge_date,
-          due_date,
-          fee_type,
-          description,
-          amount,
-          amount_paid,
-          status,
-          academic_year,
-          source_payment_id
-        ) VALUES (?, ?, ?, 'CREDIT', ?, ?, ?, 'PAID', ?, ?)
-      `,
-          [
-            student_id,
-            paymentDay, // charge_date
-            paymentDay, // due_date (immediate)
-            `رصيد زائد من دفعة سابقة (${creditAmount.toFixed(3)} د.ت)`,
-            0, // amount (credit has no charge amount)
-            creditAmount, // amount_paid (the credit amount)
-            normalizedAcademicYear,
-            studentPaymentId,
-          ],
-        );
-        log(`[PAYMENT_OVERPAYMENT] Credit charge created for ${creditAmount}`);
-      }
-
-      // 3. Create a corresponding transaction record
-      log(`[PAYMENT_TRANSACTION] Creating transaction record...`);
-      const student = await db.getQuery('SELECT name, matricule FROM students WHERE id = ?', [
-        student_id,
-      ]);
-
-      const paymentTypeMap = {
-        CUSTOM: 'دفعة مخصصة',
-        MONTHLY: 'رسوم شهرية',
-        ANNUAL: 'رسوم سنوية',
-        SPECIAL: 'رسوم خاصة',
-      };
-      const paymentTypeAr = paymentTypeMap[payment_type] || payment_type || 'رسوم';
-      const studentName = student ? student.name : 'الطالب';
-      const transactionDescription = `دفعة رسوم من الطالب: ${studentName} - ${paymentTypeAr}`;
-      const targetAccountId = account_id ? Number(account_id) : CASH_ACCOUNT_ID;
-
-      // Income into an account that does not exist (or is closed) would be in no balance.
-      const { changes: accountsCredited } = await db.runQuery(
-        'UPDATE accounts SET current_balance = current_balance + ? WHERE id = ? AND is_active = 1',
-        [paymentAmount, targetAccountId],
-      );
-      if (accountsCredited !== 1) {
-        throw Object.assign(new Error(INVALID_PAYMENT_ACCOUNT_MESSAGE), { userFacing: true });
-      }
-
-      const transactionResult = await db.runQuery(
-        `
-      INSERT INTO transactions (type, category, amount, transaction_date, description, payment_method, check_number, voucher_number, receipt_type, account_id, related_person_name, related_entity_type, related_entity_id, created_by_user_id, requires_dual_signature)
-      VALUES ('INCOME', 'رسوم الطلاب', ?, ?, ?, ?, ?, ?, 'fee_payment', ?, ?, 'Student', ?, ?, ?)
-    `,
-        [
-          paymentAmount,
-          paymentDay,
-          transactionDescription,
-          payment_method,
-          check_number,
-          receipt_number,
-          targetAccountId,
-          studentName,
-          student_id,
-          createdByUserId,
-          // Like any transaction above 500 TND (financialHandlers).
-          paymentAmount > 500 ? 1 : 0,
-        ],
-      );
-
-      // Link the transaction to the payment
-      await db.runQuery('UPDATE student_payments SET transaction_id = ? WHERE id = ?', [
-        transactionResult.id,
+      const studentPaymentId = await insertPayment(paymentDetails, recorded);
+      const remainingMillimes = await settleCharges(
         studentPaymentId,
-      ]);
+        paymentDetails,
+        amountMillimes,
+        recorded.academicYear,
+      );
+      // At least one millime: a smaller residue is no credit.
+      if (remainingMillimes > 0) {
+        await storeOverpayment(studentPaymentId, student_id, remainingMillimes, recorded);
+      }
+      await recordIncome(studentPaymentId, paymentDetails, recorded);
 
       log(`[PAYMENT_COMMIT] Committing transaction...`);
       return studentPaymentId;

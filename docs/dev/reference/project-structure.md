@@ -57,6 +57,7 @@ db/
 ```
 main/
 ├── handlers/               # IPC handlers by feature
+│   ├── ageGroupHandlers.js
 │   ├── attendanceHandlers.js
 │   ├── authHandlers.js
 │   ├── classHandlers.js
@@ -132,7 +133,8 @@ renderer/
 │   ├── financial/          # Financial module UI (transactions, fees, inventory, reports)
 │   ├── icons/              # Icon components
 │   ├── modals/             # Import/export modals
-│   └── settings/           # Settings tabs
+│   ├── settings/           # Settings tabs
+│   └── students/           # Students list and student form
 ├── contexts/               # React contexts
 │   └── AuthContext.jsx
 ├── data/                   # Static data

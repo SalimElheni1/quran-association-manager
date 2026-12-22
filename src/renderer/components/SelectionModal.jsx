@@ -44,6 +44,7 @@ function SelectionModal({
             <ListGroup.Item key={item.value}>
               <Form.Check
                 type="checkbox"
+                id={`selection-${item.value}`}
                 label={item.label}
                 checked={safeSelectedItems.includes(item.value)}
                 onChange={() => handleCheckboxChange(item.value)}
