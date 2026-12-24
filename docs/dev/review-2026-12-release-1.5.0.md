@@ -1,13 +1,17 @@
 # Full review of release 1.5.0 (December 2026)
 
 A review of the whole app at `release-1.5.0` (`de9c416`): main process, database, money, people,
-imports and exports, and the screens. The app's code was not changed; the review adds tests and
-this report.
+imports and exports, and the screens.
+
+**Status on 24 December 2026:** 30 of the 34 numbered findings are fixed on the review's branch, each
+with its tests; see [The fixes](#the-fixes). Findings 19, 22, 26 and 34 wait for a decision, with two
+[questions that came up since](#found-while-fixing). The low findings are open, except where they
+say otherwise. The findings describe the app as it was reviewed, line numbers included.
 
 A numbered finding is listed only after it was reproduced, against a real, migrated SQLite database
 through the IPC handlers the app registers, or in the running app. What is known only from reading
-the code has its own section at the end. The earlier reviews (`review-2026-10.md`,
-`review-2026-12.md`, `review-2026-12-structure.md`) and their open items are not repeated.
+the code has its own section. The earlier reviews (`review-2026-10.md`, `review-2026-12.md`,
+`review-2026-12-structure.md`) and their open items are not repeated.
 
 ## Summary
 
@@ -26,7 +30,7 @@ the code has its own section at the end. The earlier reviews (`review-2026-10.md
 There are 34 numbered findings: 2 critical, 13 high and 19 medium. They are in the order in which
 fixing them is suggested. Findings 19, 22, 26 and 34 need a decision from the association first.
 
-### What a branch can do today
+### What a branch can do until it has the fixes
 
 - **Finding 1.** Restore a recent backup on another computer that holds no data to keep. If the
   answer is «هذه النسخة الاحتياطية من إصدار أحدث من البرنامج», the branch is affected. Keep the
@@ -51,8 +55,8 @@ fixing them is suggested. Findings 19, 22, 26 and 34 need a decision from the as
 | Databases of 11 older releases, upgraded directly or step by step, backed up and restored | every row is kept; findings 1, 34 and L1 |
 | Cash ledger, financial summary, inventory files, Word report, read back | every figure matches a hand calculation |
 
-The simulation only changes fees and classes before the 25th of a month, because of findings 6
-and 7.
+For the review, the simulation changed fees and classes before the 25th of a month only, because of
+findings 6 and 7. With the fixes it does so on any day.
 
 The review ran on Linux. Not checked: the Windows installer and its updates, the Windows key store, a
 real printer (receipts were printed to PDF), and files held open by Excel on Windows.
@@ -74,7 +78,7 @@ does not know: «هذه النسخة الاحتياطية من إصدار أحد
 - Databases first installed with v1.1.3-beta or a later release restore correctly.
 - Fix: list only the migrations the app has today (`backupManager.js:163`), and accept the 14 old
   names when reading. The second part also opens the backups already made. The names are in
-  `tests/db/known-bugs/backups.spec.js`.
+  `src/main/backupRestore/renumberedMigrations.js`.
 
 **2. A backup protection key made of digits only does not work.** Saving `22123456` reports success,
 but every setting that looks like a number is read back as a Number
@@ -295,7 +299,8 @@ Reproduced, but rare or with little effect.
   identity number, or a class, is added again at each import.
 - L19. The name of a deleted student is refused as «موجود بالفعل» without saying that the student is
   deleted. Correcting a deleted student by number reports success, but the student stays hidden.
-- L20. Inventory cells «عشرة», «12,500», −4 and 2.5 are stored as typed.
+- L20. Inventory cells «عشرة», «12,500», −4 and 2.5 are stored as typed. _Fixed with 13 to 15, except a
+  negative unit value, which is still accepted._
 - L21. `.xls` files are offered but always fail. Errors name the row in English («Row 3»). The wizard
   says «تم الاستيراد بنجاح» in green when every row failed.
 - L22. The template's note about the number column never reaches the file, and its first example row is
@@ -306,7 +311,7 @@ Reproduced, but rare or with little effect.
 **People, classes and inventory**
 
 - L24. Saving a student while one of their classes is deleted loses that enrolment, also after the
-  class is restored.
+  class is restored. The unpaid current month is then billed again without that class.
 - L25. «تسجيل المجموعات المختارة» also enrols inactive members and skips the age check. It only
   concerns groups made with older versions.
 - L26. A class over its capacity gives no warning. Completed classes are offered in the student form.
@@ -328,10 +333,11 @@ Reproduced, but rare or with little effect.
 
 - L30. `security.md`, `architecture.md`, `deployment.md` and `building.md` say there is no
   auto-updater, but the About page downloads and installs updates (`updateHandlers.js`).
-  `development.md` says Electron 32; the app uses 45.
+  `development.md` says Electron 32; the app uses 45. `api.md` lacks six channels, which
+  `npm run docs:api` adds.
 - L31. The user manual does not mention the backup key asked for at first run.
   `import-export-map.md` has a broken second Classes table and allows a schedule in free text, which
-  is what causes finding 9.
+  is what causes finding 9. _The map is corrected._
 
 ## From reading the code only
 
@@ -364,39 +370,77 @@ Not reproduced, or not looked at in the running app.
 - Fixed or wrong texts: the release date «١ سبتمبر ٢٠٢٥» for every version, PDF reports promised on the
   About page, and roles and a bank field in the setup guide that do not exist.
 
-## Tests added
+## The fixes
+
+| Findings | Commit |
+|---|---|
+| 1, 2, 3, 4, 16, 17 | `e3d6c91` backups and restore |
+| 6, 7, 18 | `e8bf892` student fees |
+| 8 | `1e28a06` attendance |
+| 13, 14, 15, 24, 25, 31, 33, and the import part of 9 | `5001426` Excel import |
+| 20, 21, 23, 32 | `1991dca` refunds, user names, Excel reports |
+| 5, 9, 10, 11, 12, 27, 28, 29 | `be4e8b0` screens, receipts, session |
+| 30 | `e1ca908` searches |
+
+Where a fix does more than the text of its finding suggests, or something else:
+
+- **7.** A class that ends or is deleted leaves what its students were billed until then, as the
+  window that deletes a class says; only the months billed in advance follow. A new class fee applies
+  from the next month, as an age group's does.
+- **9.** The import accepts the prayer times of the class form («السبت بعد صلاة العصر») besides hours.
+- **18.** A student who becomes exempt no longer owes the unpaid current month and yearly fee either.
+- **30.** Every search compares names in one form: students, teachers, users, classes, groups,
+  inventory, transactions, student fees, and the lists of surahs and hizbs.
+- **31.** A corrected student is billed again only when the status or the fee category changes.
+
+None of them changes a payment, or a charge with something paid on it. There is no database
+migration.
+
+## Found while fixing
+
+Reproduced, and not changed: they were not part of the review's findings.
+
+Two questions for the association:
+
+- **Does the discount apply to the yearly fee?** `financial-spec.md` and the user guide say that it
+  reduces every fee. The app bills the yearly fee in full, and a test says so on purpose
+  (`tests/db/studentFees.billing.spec.js:248`).
+- **What does a student who pays yearly owe once their class ends or is deleted?** Without a class,
+  the student follows the branch's fees: the monthly fee is billed from the next start-up, on top of
+  the year already billed.
+
+Two more low findings:
+
+- L32. A students row with «مستوى الحفظ» filled is refused: «table students has no column named
+  memorization_level». The app's own export writes that column.
+- L33. An attendance row for a day that already has a mark is refused with a database message in
+  English. The mark in place is kept.
+
+## Tests
 
 | File | What it checks |
 |---|---|
-| `tests/db/moneySimulation.spec.js` | Three random school years through the real handlers; the money must add up after every step. Other seeds: see the file's header |
+| `tests/db/moneySimulation.spec.js` | Three random school years through the real handlers, with fees and classes changed on any day; the money must add up after every step. Other seeds: see the file's header |
 | `tests/db/financialFiles.spec.js` | The ledger, the summary, the inventory files and the Word report, read back figure by figure |
-| `tests/db/importSheets.spec.js` | The app's own template is accepted, classes are read as people write them, a row with a number corrects that record only |
+| `tests/db/importSheets.spec.js` | The app's own template is accepted, a row with a number corrects that record only, imported students are billed |
+| `tests/db/importCells.spec.js` | What each kind of cell accepts and refuses: dates, numbers, words, schedules |
 | `tests/db/classEligibility.spec.js` | The four places that decide who fits a class agree, birthdays included |
-| `tests/db/known-bugs/`, `tests/renderer/known-bugs/`, `tests/e2e/known-bugs.e2e.js` | 58 tests, one or more for each numbered finding except 19, 22, 26 and 34 |
+| `tests/db/backups.spec.js` | Backups of old databases, keys made of digits, failed and interrupted backups and restores |
+| `tests/db/studentFees.monthsAhead.spec.js` | What a change after the 25th does to the months billed in advance |
 
-The known-bug tests describe the right behaviour and are marked `test.failing` (Jest) or
-`test.fail()` (Playwright): they pass while the bug exists and fail once it is fixed. The fix then
-removes the mark, and the test guards it from there on.
+The other fixes are tested in the existing files of their feature, in new files for the windows
+(`tests/renderer/components/`, `layouts/`, `pages/`) and in the end-to-end tests. Run against the app
+before the fixes, these tests fail.
 
-Before pushing, the full suites were run again with these tests:
+Results on the fixed branch:
 
 | Suite | Result |
 |---|---|
-| Jest, main process | 58 suites, 1,103 tests pass |
-| Jest, renderer | 41 suites, 289 tests pass |
-| `npm run test:db` | 45 suites, 455 tests pass |
+| Jest, main process and renderer | 106 suites, 1,430 tests pass |
+| `npm run test:db` | 45 suites, 510 tests pass |
 | Playwright | 136 tests pass |
+| Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass. One step moved the clock by 12 days with the app open: the session had ended, so finding 27's fix showed the login page. It now passes midnight within one session |
+| Random school years | 30 runs, no money error |
+| `npm run lint`, `vite build` | clean |
 
-## Trial fixes
-
-The fixes suggested above were tried in a copy of the app, for every numbered finding except 19, 22,
-26 and 34. They are not part of this branch.
-
-- The 58 known-bug tests pass with them, as plain tests.
-- Lint is clean, and the other suites pass: 1,392 Jest tests, 452 database tests, 135 of 136
-  Playwright tests. `backup-reminder.e2e.js` failed once while three parts ran side by side, then
-  passed 29 times out of 29.
-- The money simulation passes with fees and classes changed on any day of the month: 14 runs. With
-  today's code, both runs tried that way fail, as findings 6 and 7 predict.
-- Five existing test files had to follow, because they check how the old code worked: SQL text, mocked
-  functions, a migration name that never existed.
+Not tested, as for the review: the Windows installer, the Windows key store and a real printer.

@@ -132,8 +132,14 @@ Billing rules:
   charge not yet billed is billed at the new annual fee. A later refresh or payment does not
   change that. The annual charge and the current month are billed again at the current fees only
   when the student's own situation changes (classes, discount, fee category, status, chosen fee
-  group), when the age group starts paying differently (monthly or annually), or by
-  «إعادة ضبط الرسوم».
+  group), when the age group starts paying differently (monthly or annually), when a class opens,
+  is restored or moves to another age group, or by «إعادة ضبط الرسوم».
+- **Months already billed in advance follow every change**, while nothing is paid on them: of the
+  fees, of the student's situation, of a class. They are billed again, or removed when the student
+  owes them no more. A student who becomes inactive no longer owes them; one who becomes exempt no
+  longer owes the unpaid current month and annual charge either.
+- **A new class fee** (special classes) applies from the next month, as an age group's does. **A
+  class that ends or is deleted** leaves what its students were billed until then.
 - **One charge per student and month, one annual charge per student and academic year**
   (cancelled ones included: restoring a deleted student brings them back). Charges are generated
   inside a transaction, transactions run one at a time, and the unique indexes
