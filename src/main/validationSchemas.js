@@ -304,7 +304,7 @@ const transactionValidationSchema = Joi.object({
   }),
   related_person_name: Joi.string().allow(null, ''),
   related_entity_type: Joi.string()
-    .valid('Student', 'Teacher', 'Donor', 'Supplier')
+    .valid('Student', 'Teacher', 'Donor', 'Supplier', 'InventoryItem')
     .allow(null, ''),
   related_entity_id: Joi.number().integer().positive().allow(null),
   receipt_type: Joi.string().allow(null, ''),

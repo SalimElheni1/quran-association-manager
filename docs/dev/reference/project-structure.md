@@ -85,6 +85,7 @@ main/
 │   ├── finance/                   # Income and expenses
 │   │   ├── accounts.js            # Accounts and their balances
 │   │   ├── inKindRules.js         # In-kind donations (no database)
+│   │   ├── inKindStock.js         # The item an in-kind donation brought in, out of stock when it is voided
 │   │   └── transactions.js        # Records, changes and voids a transaction
 │   ├── backupStatus.js            # When the last backup that succeeded was made
 │   ├── cashLedgerExport.js

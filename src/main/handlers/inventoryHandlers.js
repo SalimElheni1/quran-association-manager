@@ -6,6 +6,7 @@ const { requireRoles } = require('../authMiddleware');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
 const { searchCondition } = require('../utils/searchKey');
+const { INVENTORY_ITEM } = require('../services/finance/inKindRules');
 const { handleAddTransaction } = require('./financialHandlers');
 
 // --- Generic Error Handler ---
@@ -170,15 +171,20 @@ async function handleRestoreInventoryItem(_, itemId) {
 }
 
 /**
- * An in-kind donation: the income and the item that came in, both or neither.
+ * An in-kind donation: the item that came in and the income linked to it, both or neither.
  * @param {object} donation
  * @param {object} donation.transaction The income (transactions:add's payload, type INCOME).
  * @param {object} donation.item The inventory item (inventory:add's payload).
  */
 async function handleAddInKindDonation(event, { transaction, item }) {
   return withTransaction(async () => {
-    const income = await handleAddTransaction(event, { ...transaction, type: 'INCOME' });
     const inventoryItem = await handleAddInventoryItem(event, item);
+    const income = await handleAddTransaction(event, {
+      ...transaction,
+      type: 'INCOME',
+      related_entity_type: INVENTORY_ITEM,
+      related_entity_id: inventoryItem.id,
+    });
     return { transaction: income, item: inventoryItem };
   });
 }

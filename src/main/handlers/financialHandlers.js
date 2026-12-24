@@ -182,7 +182,7 @@ async function handleUpdateTransaction(event, id, transaction) {
 async function handleDeleteTransaction(event, transactionId) {
   try {
     const userId = getUserIdForEvent(event);
-    const { voidedFeePayment } = await voidTransaction(transactionId, userId);
+    const { voidedFeePayment, stock } = await voidTransaction(transactionId, userId);
     // Voiding a fee payment has already told the windows.
     if (voidedFeePayment) return { id: transactionId };
 
@@ -191,7 +191,8 @@ async function handleDeleteTransaction(event, transactionId) {
       win.webContents.send('financial-data-changed');
     });
 
-    return { id: transactionId };
+    // The screen says what an in-kind donation took out of the inventory with it.
+    return stock ? { id: transactionId, stock } : { id: transactionId };
   } catch (error) {
     logError('Error in handleDeleteTransaction:', error);
     if (error.userFacing) throw new Error(error.message);

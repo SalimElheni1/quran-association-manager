@@ -6,6 +6,10 @@ const { roundCurrency } = require('../../utils');
 
 const IN_KIND_CATEGORY = 'التبرعات العينية';
 
+// transactions.related_entity_type of an in-kind donation: related_entity_id is the inventory item
+// it brought in.
+const INVENTORY_ITEM = 'InventoryItem';
+
 const isInKind = (transaction) => transaction?.category === IN_KIND_CATEGORY;
 
 /**
@@ -54,8 +58,7 @@ function parseInKindDetails(description) {
 /**
  * Whether an edit changes what an in-kind donation shares with its inventory item (the item,
  * its quantity, value and the donation's amount) or makes a transaction in-kind or not. The
- * item is added with the donation and nothing links them afterwards, so the two would no
- * longer match.
+ * item is added with the donation and edited in the inventory, so the two would no longer match.
  * @param {object} oldTransaction - the stored transactions row
  * @param {object} newTransaction - the validated edit
  * @returns {boolean}
@@ -78,6 +81,9 @@ function changesInKindItem(oldTransaction, newTransaction) {
 }
 
 module.exports = {
+  INVENTORY_ITEM,
+  isInKind,
+  parseInKindDetails,
   withoutPaymentIfInKind,
   requiresDualSignature,
   IN_KIND_LOCKED_MESSAGE,

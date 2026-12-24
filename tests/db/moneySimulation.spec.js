@@ -535,6 +535,20 @@ async function simulate(seed) {
     accountRows
       .filter((row) => !near(row.current_balance, row.expected))
       .forEach((row) => report('account balance', row));
+
+    // Everything in stock came with an in-kind donation that is not cancelled.
+    const stock = ctx.get(
+      `SELECT COALESCE(SUM(quantity), 0) AS quantity, COALESCE(SUM(total_value), 0) AS value
+       FROM inventory_items WHERE deleted_at IS NULL`,
+    );
+    const donated = ctx.get(
+      `SELECT COALESCE(SUM(json_extract(description, '$.quantity')), 0) AS quantity,
+              COALESCE(SUM(amount), 0) AS value
+       FROM transactions WHERE category = 'التبرعات العينية' AND voided_at IS NULL`,
+    );
+    if (stock.quantity !== donated.quantity || !near(stock.value, donated.value, 0.05)) {
+      report('stock and in-kind donations', { stock, donated });
+    }
   }
 
   async function checkReports() {

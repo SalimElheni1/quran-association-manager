@@ -38,7 +38,7 @@ One row per movement of money.
 | `receipt_number` | Receipt from a receipt book, when one is used |
 | `receipt_type` | For a cash income, its type: تبرع, انخراط, ترسيم شهري or نشاط. `fee_payment` on fee payments and refunds. |
 | `account_id` | The account the money goes into or out of. It must exist and be active (`is_active`) when it is set; a transaction on an account deactivated since stays editable. |
-| `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…) |
+| `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…). On an in-kind donation, the inventory item it brought in (`InventoryItem`) |
 | `donor_cin` | The donor's (or payee's) national ID card number: 8 digits, optional (migration 065). Printed on the receipt; personal data, never logged. |
 | `requires_dual_signature` | Set for amounts over 500 TND |
 | `matricule` | `I-YYYY-NNN` (income) / `E-YYYY-NNN` (expense), from `matriculeService.generateTransactionMatricule` for the screens and the Excel import: the highest number the year's series has, compared as numbers, plus one, whatever the type of the row holding it now (an income corrected into an expense keeps its `I-` number). Voided rows keep theirs. Fee payments and refunds have none. |
@@ -54,12 +54,18 @@ Rules:
   `inventory:add-in-kind`, which saves the `INCOME` transaction (item details as JSON in
   `description`) and the inventory item (`acquisition_source` «تبرع») in one transaction. They
   are goods, not money paid: no payment method (stored NULL), and neither the cash limit nor
-  `requires_dual_signature` applies. Nothing links the item to the transaction afterwards, so
+  `requires_dual_signature` applies. The item is edited in the inventory, so
   `transactions:update` refuses an edit that changes the amount, type or category of an in-kind
   donation, or the item details in its description (or makes another transaction in-kind); its
   date, voucher number and donor stay editable. A clashing voucher number on an in-kind donation
   is made unique (`INK-…`) instead of rejected. Migration 065 cleared the method, cheque number
   and second-signature flag of the in-kind donations recorded before.
+- **Voiding an in-kind donation** takes the donated quantity out of its item, in the same database
+  transaction; the item is soft-deleted when nothing is left (`services/finance/inKindStock.js`).
+  The item is the one the donation is linked to (`related_entity_id`). A donation recorded before
+  1.5.0 has no link: it is the item of the same name created within a minute of it.
+  `transactions:delete` answers `{ id, stock: { found, itemName, taken, left } }`; without an item
+  (`found: false`, e.g. a donation from the Excel import) the screen asks to check the inventory.
 - **Fee payments and refunds** (a payment's transaction is `student_payments.transaction_id`; a
   refund is the `EXPENSE` «استرجاع رسوم» the fees tab records, which no column links to its
   payment): `transactions:update` only changes their description, person name and ID card

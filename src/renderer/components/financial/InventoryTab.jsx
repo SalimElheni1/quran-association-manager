@@ -82,6 +82,13 @@ function InventoryTab() {
 
   useImportCompleted('الجرد', fetchItems);
 
+  // The tab stays open behind the others: an in-kind donation cancelled in the income tab takes its
+  // item out of this list.
+  useEffect(() => {
+    window.addEventListener('financial-data-changed', fetchItems);
+    return () => window.removeEventListener('financial-data-changed', fetchItems);
+  }, [fetchItems]);
+
   const handleAddItem = () => {
     setSelectedItem(null);
     setShowFormModal(true);
@@ -158,9 +165,8 @@ function InventoryTab() {
       await window.electronAPI.addInKindDonation({ transaction: data, item: inventoryData });
 
       toast.success('تم إضافة التبرع العيني بنجاح');
-      window.dispatchEvent(new Event('financial-data-changed'));
+      window.dispatchEvent(new Event('financial-data-changed')); // this list reloads too
       setShowInKindModal(false);
-      fetchItems();
     } catch (err) {
       logError('Error saving in-kind donation:', err);
       toast.error(err.message || 'فشل في حفظ التبرع العيني');

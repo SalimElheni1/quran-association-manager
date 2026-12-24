@@ -13,6 +13,11 @@ import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
 import { useTransactions } from '@renderer/hooks/useTransactions';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
+import {
+  describeItemThatLeft,
+  describeItemToLeave,
+  ITEM_NOT_FOUND_MESSAGE,
+} from '@renderer/utils/inKindDonation';
 import { error as logError } from '@renderer/utils/logger';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import ImportIcon from '@renderer/components/icons/ImportIcon';
@@ -127,8 +132,13 @@ function TransactionsPage({ type }) {
     if (!transactionToDelete) return;
 
     try {
-      await window.electronAPI.deleteTransaction(transactionToDelete.id || transactionToDelete);
-      toast.success(`تم إلغاء ${page.one} بنجاح`);
+      const result = await window.electronAPI.deleteTransaction(
+        transactionToDelete.id || transactionToDelete,
+      );
+      // An in-kind donation takes what it brought out of the inventory with it.
+      const itemThatLeft = describeItemThatLeft(result?.stock);
+      toast.success(`تم إلغاء ${page.one} بنجاح${itemThatLeft && `. ${itemThatLeft}`}`);
+      if (result?.stock?.found === false) toast.warning(ITEM_NOT_FOUND_MESSAGE);
       refresh();
       window.dispatchEvent(new Event('financial-data-changed'));
     } catch (err) {
@@ -228,7 +238,7 @@ function TransactionsPage({ type }) {
         handleClose={() => setShowDeleteModal(false)}
         handleConfirm={confirmDelete}
         title={`تأكيد إلغاء ${page.one}`}
-        body={`هل أنت متأكد من رغبتك في إلغاء هذا ${page.one}؟ يبقى في السجل مع علامة «ملغاة» ولا يُحتسب بعد الآن في المجاميع والتقارير.`}
+        body={`هل أنت متأكد من رغبتك في إلغاء هذا ${page.one}؟ يبقى في السجل مع علامة «ملغاة» ولا يُحتسب بعد الآن في المجاميع والتقارير. ${describeItemToLeave(transactionToDelete)}`}
         confirmVariant="danger"
         confirmText="نعم، إلغاء"
       />

@@ -13,11 +13,13 @@ const { validate500TndRule } = require('../cashRule');
 const feePayments = require('../fees/feePayments');
 const { assertAccountUsable, updateAccountBalance } = require('./accounts');
 const {
+  isInKind,
   withoutPaymentIfInKind,
   requiresDualSignature,
   IN_KIND_LOCKED_MESSAGE,
   changesInKindItem,
 } = require('./inKindRules');
+const { takeDonatedItemOut } = require('./inKindStock');
 
 /** The day a validated transaction_date is stored as ('YYYY-MM-DD'). */
 const storedDay = (transactionDate) => new Date(transactionDate).toISOString().split('T')[0];
@@ -183,6 +185,9 @@ async function updateTransaction(id, transaction) {
         -oldTransaction.amount,
       );
 
+      // An in-kind donation stays linked to the item it brought in, whatever the form sends.
+      const link = isInKind(oldTransaction) ? oldTransaction : validatedData;
+
       // Update transaction
       const sql = `
       UPDATE transactions SET
@@ -205,8 +210,8 @@ async function updateTransaction(id, transaction) {
         validatedData.voucher_number || null,
         validatedData.account_id,
         validatedData.related_person_name || null,
-        validatedData.related_entity_type || null,
-        validatedData.related_entity_id || null,
+        link.related_entity_type || null,
+        link.related_entity_id || null,
         requiresDualSignature(validatedData),
         validatedData.receipt_type || null,
         validatedData.donor_cin || null,
@@ -300,11 +305,13 @@ const ALREADY_VOIDED_MESSAGE = 'هذه العملية ملغاة بالفعل.';
 
 /**
  * Voids a transaction ("delete" in the UI): the row stays in history marked voided, its amount
- * is taken back out of the account balance and it no longer counts in totals or reports.
+ * is taken back out of the account balance and it no longer counts in totals or reports. What an
+ * in-kind donation brought in leaves the stock with it.
  * @param {number} transactionId
  * @param {number|null} userId - who voids it
- * @returns {Promise<{voidedFeePayment: boolean}>} true when it was a fee payment, voided with its
- *   charges and credit
+ * @returns {Promise<{voidedFeePayment: boolean, stock?: object}>} `voidedFeePayment`: it was a fee
+ *   payment, voided with its charges and credit; `stock`: what an in-kind donation took out of the
+ *   inventory (see takeDonatedItemOut)
  */
 async function voidTransaction(transactionId, userId) {
   const existing = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [transactionId]);
@@ -328,7 +335,7 @@ async function voidTransaction(transactionId, userId) {
     }
   }
 
-  await db.withTransaction(async () => {
+  const stock = await db.withTransaction(async () => {
     const transaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [
       transactionId,
     ]);
@@ -348,9 +355,9 @@ async function voidTransaction(transactionId, userId) {
 
     // Reverse balance
     await updateAccountBalance(transaction.account_id, transaction.type, -transaction.amount);
-    return transaction;
+    return isInKind(transaction) ? takeDonatedItemOut(transaction, userId) : undefined;
   });
-  return { voidedFeePayment: false };
+  return { voidedFeePayment: false, stock };
 }
 
 module.exports = {
