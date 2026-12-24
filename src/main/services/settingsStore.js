@@ -27,6 +27,12 @@ const defaultSettings = {
   association_transfer_key: '',
 };
 
+// Settings that are text even when they look like a number: a transfer key such as «22123456»
+// must stay the text that was typed («00123456» would even lose its zeros).
+const TEXT_SETTINGS = new Set(
+  Object.keys(defaultSettings).filter((key) => typeof defaultSettings[key] === 'string'),
+);
+
 const internalGetSettingsHandler = async () => {
   const results = await db.allQuery('SELECT key, value FROM settings');
   const dbSettings = results.reduce((acc, { key, value }) => {
@@ -36,7 +42,9 @@ const internalGetSettingsHandler = async () => {
       camelKey = 'adultAgeThreshold';
     }
 
-    if (value === 'true') {
+    if (TEXT_SETTINGS.has(key)) {
+      acc[camelKey] = value;
+    } else if (value === 'true') {
       acc[camelKey] = true;
     } else if (value === 'false') {
       acc[camelKey] = false;

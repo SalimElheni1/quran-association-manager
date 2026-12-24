@@ -14,14 +14,19 @@ const DB_FILE_SUFFIXES = ['', '-wal', '-shm'];
 // next restore replaces it), so the data from before the last restore can still be recovered.
 const PREVIOUS_DB_SUFFIX = '.pre-restore';
 
+// How Windows reports a file that an antivirus or the search indexer holds for a moment.
+const IN_USE_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
 async function renameWithRetry(from, to, retries = 5, delay = 100) {
   for (let i = 0; i < retries; i++) {
     try {
       await fs.rename(from, to);
       return;
     } catch (error) {
-      if (error.code === 'EBUSY' && i < retries - 1) {
-        logWarn(`EBUSY renaming ${from}, retrying in ${delay}ms (attempt ${i + 1}/${retries})`);
+      if (IN_USE_CODES.has(error.code) && i < retries - 1) {
+        logWarn(
+          `${error.code} renaming ${from}, retrying in ${delay}ms (attempt ${i + 1}/${retries})`,
+        );
         await new Promise((resolve) => setTimeout(resolve, delay));
       } else {
         throw error;
@@ -69,14 +74,9 @@ async function moveDatabaseFiles(fromPath, toPath) {
 async function putPreviousDatabaseBack(currentDbPath, previousDbPath) {
   try {
     if (isDbOpen()) await closeDatabase();
-    for (const suffix of DB_FILE_SUFFIXES) {
-      if (fsSync.existsSync(`${previousDbPath}${suffix}`)) {
-        if (fsSync.existsSync(`${currentDbPath}${suffix}`)) {
-          await unlinkWithRetry(`${currentDbPath}${suffix}`);
-        }
-        await renameWithRetry(`${previousDbPath}${suffix}`, `${currentDbPath}${suffix}`);
-      }
-    }
+    // moveDatabaseFiles first removes every file of the half-built database, its -wal and -shm
+    // included: SQLite would apply them to the previous database. Nothing to put back: keep them.
+    if (fsSync.existsSync(previousDbPath)) await moveDatabaseFiles(previousDbPath, currentDbPath);
     await initializeDatabase();
     log('The database from before the restore is back in place.');
   } catch (error) {
@@ -89,6 +89,7 @@ async function putPreviousDatabaseBack(currentDbPath, previousDbPath) {
 
 module.exports = {
   PREVIOUS_DB_SUFFIX,
+  renameWithRetry,
   moveDatabaseFiles,
   putPreviousDatabaseBack,
 };

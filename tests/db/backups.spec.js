@@ -1,20 +1,19 @@
-// Bugs found by the release 1.5.0 review (docs/dev/review-2026-12-release-1.5.0.md), not fixed
-// yet. Each test describes the right behaviour and is marked `test.failing`: Jest reports it as
-// failed once the bug is fixed. Then change `test.failing` to `test` and move it to the spec of
-// its feature.
+// Backups that can be opened when they are needed, and what is left when a backup or a restore
+// stops half-way: a full disk, a USB stick that is not plugged in, a new version to install.
+// restore.spec.js covers what a restore brings back.
 const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const Store = require('electron-store');
-const { useRealDb } = require('../helpers/realDb');
-const { addStudent } = require('../helpers/fixtures');
-const { registerStudentHandlers } = require('../../../src/main/handlers/studentHandlers');
-const { registerSystemHandlers } = require('../../../src/main/handlers/systemHandlers');
-const { registerSettingsHandlers } = require('../../../src/main/handlers/settingsHandlers');
-const backupManager = require('../../../src/main/backupManager');
-const { validateDatabaseFile, replaceDatabase } = require('../../../src/main/importManager');
-const { internalGetSettingsHandler } = require('../../../src/main/services/settingsStore');
-const db = require('../../../src/db/db');
+const { useRealDb } = require('./helpers/realDb');
+const { addStudent } = require('./helpers/fixtures');
+const { registerStudentHandlers } = require('../../src/main/handlers/studentHandlers');
+const { registerSystemHandlers } = require('../../src/main/handlers/systemHandlers');
+const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
+const backupManager = require('../../src/main/backupManager');
+const { validateDatabaseFile, replaceDatabase } = require('../../src/main/importManager');
+const { internalGetSettingsHandler } = require('../../src/main/services/settingsStore');
+const db = require('../../src/db/db');
 
 const ctx = useRealDb({
   register: [
@@ -47,7 +46,7 @@ const backupTo = (name, key = KEY) => {
   });
 };
 
-describe('finding 1: a database that ran a release with the old migration numbers', () => {
+describe('a database that ran a release with the old migration numbers', () => {
   // Releases 1.0.1-beta to 1.1.0 shipped these files; the same migrations were then renumbered
   // (011 became 012, …) and the `migrations` table of those databases keeps the old names.
   const OLD_NAMES = [
@@ -68,7 +67,7 @@ describe('finding 1: a database that ran a release with the old migration number
   ];
 
   // 1.0.1-beta to 1.0.3-beta had the first two to four of them, 1.1.0 had them all.
-  test.failing.each([
+  test.each([
     ['1.0.1-beta', 2],
     ['1.1.0', 14],
   ])('its backups can be restored (first installed with %s)', async (_release, count) => {
@@ -89,7 +88,7 @@ describe('finding 1: a database that ran a release with the old migration number
   });
 });
 
-describe('finding 2: a backup protection key made of digits only', () => {
+describe('a backup protection key made of digits only', () => {
   const DIGITS = '22123456';
 
   beforeEach(async () => {
@@ -105,12 +104,12 @@ describe('finding 2: a backup protection key made of digits only', () => {
     expect(saved.success).toBe(true);
   });
 
-  test.failing('is a key once it is saved', async () => {
+  test('is a key once it is saved', async () => {
     const { settings } = await ctx.invoke('settings:get');
     expect(settings.has_transfer_key).toBe(true);
   });
 
-  test.failing('opens the manual backups made with it, on any computer', async () => {
+  test('opens the manual backups made with it, on any computer', async () => {
     const folder = fs.mkdtempSync(path.join(ctx.dir, 'manual-'));
     const backup = await ctx.invoke('backup:run', { backup_path: folder });
     expect(backup.success).toBe(true);
@@ -124,16 +123,15 @@ describe('finding 2: a backup protection key made of digits only', () => {
     expect(opened).toBe('opened');
   });
 
-  test.failing('does not make every scheduled backup fail', async () => {
-    ctx.expectErrorLogs();
+  test('protects the scheduled backups', async () => {
     const { settings } = await internalGetSettingsHandler();
     const backup = await backupManager.runBackup(settings, path.join(ctx.dir, 'scheduled.qdb'));
     expect(backup.success).toBe(true);
   });
 });
 
-describe('finding 3: a restore that stops while the new database is being built', () => {
-  test.failing('leaves a database the app can open at the next start', async () => {
+describe('a restore that stops while the new database is being built', () => {
+  test('leaves the previous database, which opens at the next start', async () => {
     ctx.expectErrorLogs();
     for (let i = 0; i < 30; i += 1) await addStudent(ctx, { name: `طالب ${i}` });
     const file = await backupTo('good.qdb');
@@ -169,7 +167,7 @@ describe('finding 3: a restore that stops while the new database is being built'
   /** The number of students in a database file, read through its own connection. */
   function studentsIn(file) {
     const Database = require('better-sqlite3-multiple-ciphers');
-    const { getDbKey } = require('../../../src/main/keyManager');
+    const { getDbKey } = require('../../src/main/keyManager');
     const connection = new Database(file, { fileMustExist: true });
     try {
       connection.pragma(`key = '${getDbKey()}'`);
@@ -182,7 +180,7 @@ describe('finding 3: a restore that stops while the new database is being built'
   }
 });
 
-describe('finding 4: a backup that failed', () => {
+describe('a backup that failed', () => {
   const failingBackup = () =>
     backupManager.runBackup(
       { association_transfer_key: KEY },
@@ -198,13 +196,15 @@ describe('finding 4: a backup that failed', () => {
     ctx.expectErrorLogs();
   });
 
-  test.failing('is tried again before the next week or month', async () => {
+  test.each([['weekly'], ['monthly']])('is tried again the next day (%s)', async (frequency) => {
     await failingBackup();
     at(11, 3);
-    expect(['weekly', 'monthly'].map((f) => isDue(f))).toEqual([true, true]);
+
+    const settings = { backup_frequency: frequency, backup_time: '02:00' };
+    expect(backupManager.isBackupDue(settings)).toBe(true);
   });
 
-  test.failing('does not keep the reminder quiet', async () => {
+  test('does not keep the reminder quiet, however often it is tried', async () => {
     ctx.setSettings({ backup_reminder_enabled: 'true', backup_reminder_frequency_days: 7 });
     for (let day = 2; day <= 30; day += 1) {
       at(11, day);
@@ -213,41 +213,32 @@ describe('finding 4: a backup that failed', () => {
     const { showReminder } = await ctx.invoke('backup:get-reminder-status');
     expect(showReminder).toBe(true);
   });
-
-  const isDue = (frequency) =>
-    backupManager.isBackupDue({ backup_frequency: frequency, backup_time: '02:00' });
 });
 
-test.failing(
-  'finding 16: a backup folder that appears after the start (USB stick) gets its backups',
-  async () => {
-    ctx.expectErrorLogs();
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
-    const folder = path.join(ctx.dir, 'usb');
-    backupManager.startScheduler({
-      backup_enabled: true,
-      backup_frequency: 'daily',
-      backup_path: folder,
-      association_transfer_key: KEY,
-    });
-    expect(jest.getTimerCount()).toBeGreaterThan(0);
-  },
-);
+test('a backup folder that appears after the start (USB stick) gets its backups', async () => {
+  ctx.expectErrorLogs();
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  const folder = path.join(ctx.dir, 'usb');
+  backupManager.startScheduler({
+    backup_enabled: true,
+    backup_frequency: 'daily',
+    backup_path: folder,
+    association_transfer_key: KEY,
+  });
+  expect(jest.getTimerCount()).toBeGreaterThan(0);
+});
 
-test.failing(
-  'finding 17: a backup that fails while it is written keeps the file it was replacing',
-  async () => {
-    ctx.expectErrorLogs();
-    const file = await backupTo('mine.qdb');
-    jest.spyOn(fs.promises, 'writeFile').mockImplementation(async (target, data) => {
-      fs.writeFileSync(target, data.subarray(0, 100));
-      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-    });
-    const second = await backupManager.runBackup({ association_transfer_key: KEY }, file);
-    expect(second.success).toBe(false);
+test('a backup that fails while it is written keeps the file it was replacing', async () => {
+  ctx.expectErrorLogs();
+  const file = await backupTo('mine.qdb');
+  jest.spyOn(fs.promises, 'writeFile').mockImplementation(async (target, data) => {
+    fs.writeFileSync(target, data.subarray(0, 100));
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  const second = await backupManager.runBackup({ association_transfer_key: KEY }, file);
+  expect(second.success).toBe(false);
 
-    expect(await validateDatabaseFile(file, undefined, KEY)).toEqual(
-      expect.objectContaining({ isValid: true }),
-    );
-  },
-);
+  expect(await validateDatabaseFile(file, undefined, KEY)).toEqual(
+    expect.objectContaining({ isValid: true }),
+  );
+});

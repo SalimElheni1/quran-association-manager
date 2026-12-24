@@ -532,6 +532,13 @@ async function initializeDatabase({ migrations } = {}) {
 
     log(`[DB_LOG] Database initialized successfully at ${dbPath}`);
   } catch (error) {
+    // Closed, not only forgotten: an open connection keeps the files in use (Windows then refuses
+    // to replace them) and its -wal file would be applied to whatever takes their place.
+    try {
+      if (db && db.open) db.close();
+    } catch (closeError) {
+      logWarn('[DB_LOG] Could not close the database after the error:', closeError.message);
+    }
     db = null;
     // A missing or broken native module fails to load before the database is even touched;
     // don't report that as a bad password.
