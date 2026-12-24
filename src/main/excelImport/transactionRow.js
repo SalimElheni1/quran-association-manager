@@ -4,10 +4,7 @@
 
 const { withTransaction, allQuery } = require('../../db/db');
 const { getColumnIndex, getCellValueByHeader, CASH_ACCOUNT_ID, isBlank } = require('./cells');
-
-// The receipt types the income form offers for a cash income (INCOME_TYPES in the renderer's
-// transactionForm.js).
-const TRANSACTION_RECEIPT_TYPES = ['تبرع', 'انخراط', 'ترسيم شهري', 'نشاط'];
+const { CASH_INCOME_TYPES } = require('../services/finance/incomeTypes');
 
 const IN_KIND_DONATIONS = 'التبرعات العينية';
 
@@ -120,10 +117,10 @@ async function processTransactionRow(row, headerRow, { userId = null } = {}) {
   if (category === 'التبرعات النقدية' && receiptTypeIndex !== -1 && !receiptType) {
     return { success: false, message: 'نوع الوصل مطلوب للتبرعات النقدية.' };
   }
-  if (receiptType && !TRANSACTION_RECEIPT_TYPES.includes(receiptType)) {
+  if (receiptType && !CASH_INCOME_TYPES.includes(receiptType)) {
     return {
       success: false,
-      message: `نوع الوصل غير صالح. الأنواع الصالحة: ${TRANSACTION_RECEIPT_TYPES.join('، ')}`,
+      message: `نوع الوصل غير صالح. الأنواع الصالحة: ${CASH_INCOME_TYPES.join('، ')}`,
     };
   }
 

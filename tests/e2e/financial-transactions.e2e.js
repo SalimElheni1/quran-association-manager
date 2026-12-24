@@ -109,10 +109,10 @@ test.describe('expense list', () => {
     await expectToast(page, 'success', 'تم تحديث المصروف بنجاح');
     await expectNoModal(page);
 
-    // Columns: # | date | voucher | category | income type | amount | payment method | actions
+    // Columns: # | date | voucher | category | amount | payment method | actions
     const cells = expenseRow(page, PAPER.voucher).locator('td');
     await expect(cells.nth(3)).toHaveText('نفقات متنوعة');
-    await expect(cells.nth(5)).toHaveText(await formatCurrency(page, 62.5));
+    await expect(cells.nth(4)).toHaveText(await formatCurrency(page, 62.5));
 
     // The category filter follows the new category.
     const filters = activePane(page).locator('.filter-bar');

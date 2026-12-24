@@ -46,6 +46,7 @@ export function useTransactions(filters = {}) {
   }, [
     filters.type,
     filters.category,
+    filters.incomeType,
     filters.startDate,
     filters.endDate,
     filters.accountId,

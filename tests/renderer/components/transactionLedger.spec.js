@@ -14,7 +14,7 @@ describe('TransactionModal: editing a cash transaction recorded over 500', () =>
   // A fee payment the student fees tab recorded in cash (it has no 500 limit).
   const stored = {
     id: 4,
-    type: 'مدخول', // as transactions:get translates it
+    type: 'INCOME',
     category: 'رسوم الطلاب',
     amount: 600,
     payment_method: 'CASH',

@@ -49,7 +49,7 @@ describe('TransactionModal: in-kind donations', () => {
   it('shows the stored item details read-only when editing, and sends them back unchanged', async () => {
     const stored = {
       id: 7,
-      type: 'مدخول', // as transactions:get translates it
+      type: 'INCOME',
       category: 'التبرعات العينية',
       amount: 360,
       payment_method: null,
