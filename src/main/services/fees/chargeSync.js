@@ -27,7 +27,7 @@ const chargeRegenerationLocks = new Set();
 /**
  * Acquires a lock for a student to prevent race conditions during charge regeneration.
  * @param {number} studentId - Student ID
- * @returns {Promise<boolean>} - true if lock acquired, false if already locked
+ * @returns {boolean} - true if lock acquired, false if already locked
  */
 function acquireChargeRegenerationLock(studentId) {
   const lockKey = `charge-regen-${studentId}`;

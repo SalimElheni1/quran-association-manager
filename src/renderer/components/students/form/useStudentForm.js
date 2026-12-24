@@ -87,7 +87,7 @@ export function useStudentForm({ show, student }) {
     };
 
     if (show) {
-      fetchMemorizationData();
+      void fetchMemorizationData();
     }
   }, [student, show]);
 
@@ -113,7 +113,7 @@ export function useStudentForm({ show, student }) {
     };
 
     if (show) {
-      fetchClassesForStudent();
+      void fetchClassesForStudent();
     }
   }, [canChooseClasses, data.gender, age, show]);
 
