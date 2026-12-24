@@ -62,8 +62,8 @@ Rules:
   and second-signature flag of the in-kind donations recorded before.
 - **Voiding an in-kind donation** takes the donated quantity out of its item, in the same database
   transaction; the item is soft-deleted when nothing is left (`services/finance/inKindStock.js`).
-  The item is the one the donation is linked to (`related_entity_id`). A donation recorded before
-  1.5.0 has no link: it is the item of the same name created within a minute of it.
+  The item is the one the donation is linked to (`related_entity_id`). A donation recorded
+  by an older version has no link: it is the item of the same name created within a minute of it.
   `transactions:delete` answers `{ id, stock: { found, itemName, taken, left } }`; without an item
   (`found: false`, e.g. a donation from the Excel import) the screen asks to check the inventory.
 - **Fee payments and refunds** (a payment's transaction is `student_payments.transaction_id`; a

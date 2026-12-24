@@ -7,9 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Fixes for 30 of the 34 findings of the review of 1.5.0
-(`docs/dev/review-2026-12-release-1.5.0.md`, which says what the other four wait for). No database
-migration.
+Fixes for 32 of the 34 findings of the review of 1.5.0, and the association's answers to its
+questions (`docs/dev/review-2026-12-release-1.5.0.md`).
+
+One database migration (067): a backup made with this version cannot be restored with 1.4.2, 1.4.3 or
+1.5.0, which ask to update the program first. Update every computer of a branch.
+
+### Changed
+
+Decided by the association:
+
+- **The discount reduces the yearly fee too.** A yearly fee already billed in full keeps its amount
+  until «إعادة ضبط الرسوم»; one with a payment on it never changes. A discount of 100% bills nothing: it
+  added a charge of 0 dinars every month.
+- **A student who pays yearly owes nothing more for the school year once their class ends or is
+  deleted.** The monthly fee was added from the next time the program was opened, for that month too.
+  It now starts when the student joins a class paid monthly, or with the next school year.
+- **Cancelling an in-kind donation takes its items out of the stock**, the donated quantity only. The
+  confirmation names the item, and a message says what left. When the item can't be found, as for a
+  donation imported from Excel, the message asks to check the stock.
+- **The students export offers the guardian, emergency contact, health and school columns again.** A
+  Word export of more than four columns is in landscape.
 
 ### Fixed
 
@@ -38,6 +56,8 @@ migration.
   deleted leaves what its students were billed until then.
 - **A student who leaves no longer owes the month billed in advance.** One who becomes exempt no
   longer owes the unpaid current month and yearly fee either.
+- **A class that is restored gets all its students back.** The ones whose file was saved while it was
+  deleted were no longer in it.
 
 **Attendance**
 

@@ -8,8 +8,8 @@ const { roundCurrency } = require('../../utils');
 const { softDeleteRow } = require('../../softDelete');
 const { INVENTORY_ITEM, parseInKindDetails } = require('./inKindRules');
 
-// A donation recorded before donations were linked to their item (up to 1.4) was saved with it by
-// one click: this far apart at most.
+// A donation recorded before donations were linked to their item was saved with it by one click: this
+// far apart at most.
 const SAVED_TOGETHER_SECONDS = 60;
 
 /**

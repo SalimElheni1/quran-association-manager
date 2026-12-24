@@ -3,10 +3,11 @@
 A review of the whole app at `release-1.5.0` (`de9c416`): main process, database, money, people,
 imports and exports, and the screens.
 
-**Status on 24 December 2026:** 30 of the 34 numbered findings are fixed on the review's branch, each
-with its tests; see [The fixes](#the-fixes). Findings 19, 22, 26 and 34 wait for a decision, with two
-[questions that came up since](#found-while-fixing). The low findings are open, except where they
-say otherwise. The findings describe the app as it was reviewed, line numbers included.
+**Status on 24 December 2026:** 32 of the 34 numbered findings are fixed on the review's branch, each
+with its tests; see [The fixes](#the-fixes). The association decided to leave 19 and 34 as they are;
+see [The decisions](#the-decisions). One [new question](#found-while-fixing) came up. The low findings
+are open, except where they say otherwise. The findings describe the app as it was reviewed, line
+numbers included.
 
 A numbered finding is listed only after it was reproduced, against a real, migrated SQLite database
 through the IPC handlers the app registers, or in the running app. What is known only from reading
@@ -28,7 +29,7 @@ the code has its own section. The earlier reviews (`review-2026-10.md`, `review-
 - **The security layer was found sound**: sessions, roles, the IPC guard, passwords, navigation.
 
 There are 34 numbered findings: 2 critical, 13 high and 19 medium. They are in the order in which
-fixing them is suggested. Findings 19, 22, 26 and 34 need a decision from the association first.
+fixing them is suggested. Findings 19, 22, 26 and 34 needed a decision from the association first.
 
 ### What a branch can do until it has the fixes
 
@@ -175,7 +176,7 @@ temporary file, then rename it.
 student keeps November's 40. A student who becomes exempt shows 80 owed on the details and 0 in the
 fees list. Fix: remove the unpaid months billed ahead (`chargeSync.js:366`).
 
-**19. A fee receipt can't have the number of an expense voucher** _(decision)_. With expense voucher
+**19. A fee receipt can't have the number of an expense voucher** _(decided: stays)_. With expense voucher
 101 recorded, a fee payment with receipt 101 is refused, while a donation with receipt 101 is accepted
 (`feePayments.js:65`). The user guide says that a number is used once across fees, income and
 expenses; the database allows it once per type. The code and the guide should agree on one rule.
@@ -187,7 +188,7 @@ expenses; the database allows it once per type. The code and the guide should ag
 **21. Refunded payments are exported like normal ones.** A fees export of 40 and a refunded 600 adds
 up to 640 (`exportData.js:334`). Fix: leave refunded payments out, or mark them.
 
-**22. Cancelling an in-kind donation leaves its items in stock** _(decision)_, and the message does not
+**22. Cancelling an in-kind donation leaves its items in stock** _(decided: fixed)_, and the message does not
 say so. Either take them out, or tell the user to correct the stock.
 
 **23. A refund can't be edited at all**, not even its description, although the refusal says that the
@@ -208,7 +209,8 @@ description can be: `voucher_number` is required and a refund has none
 **25. «إنشاء قالب Excel» always fails on the attendance page**: no template sheet has that name
 (`export/excelTemplate.js:30`).
 
-**26. Guardian, emergency contact, health and school can't be exported from any screen** _(decision)_.
+**26. Guardian, emergency contact, health and school can't be exported from any screen** _(decided:
+fixed)_.
 The students page still hands these columns to the export window (`StudentsPage.jsx:235`), which
 stopped using them with the age groups of November 2025 (`e356876`). Bring them back, or remove them.
 
@@ -242,7 +244,7 @@ a number column in the template, but the import ignores it: 100 dinars become 20
 the corrections are lost, and the wizard reports success. Fix: correct the record that has that
 number, as the students sheet does.
 
-**34. Money recorded with versions 1.0.x is no longer shown anywhere** _(decision)_. Up to 1.0.3-beta,
+**34. Money recorded with versions 1.0.x is no longer shown anywhere** _(decided: stays)_. Up to 1.0.3-beta,
 payments, donations, expenses and salaries went into four tables that 1.1.0 stopped using in October
 2025. The code that would copy them into `transactions` (`migrateToUnifiedTransactions`, in v1.1.0
 only) was never called.
@@ -268,7 +270,8 @@ Reproduced, but rare or with little effect.
 
 **Fees and transactions**
 
-- L4. A 100% discount creates an unpaid charge of 0 dinars every month.
+- L4. A 100% discount creates an unpaid charge of 0 dinars every month. _Fixed with the discount on the
+  yearly fee._
 - L5. A fee of 12.345 shows as 12.35, and paying 12.350 leaves a credit of 0.005.
 - L6. A refund of 600 is not marked as needing two signatures, while the payment is.
 - L7. Years such as 0202 and 2062 are accepted in transaction dates, and 0012 in birth dates. Such a
@@ -311,7 +314,8 @@ Reproduced, but rare or with little effect.
 **People, classes and inventory**
 
 - L24. Saving a student while one of their classes is deleted loses that enrolment, also after the
-  class is restored. The unpaid current month is then billed again without that class.
+  class is restored. The unpaid current month is then billed again without that class. _Fixed with the
+  rule for yearly payers._
 - L25. «تسجيل المجموعات المختارة» also enrols inactive members and skips the age check. It only
   concerns groups made with older versions.
 - L26. A class over its capacity gives no warning. Completed classes are offered in the student form.
@@ -370,6 +374,34 @@ Not reproduced, or not looked at in the running app.
 - Fixed or wrong texts: the release date «١ سبتمبر ٢٠٢٥» for every version, PDF reports promised on the
   About page, and roles and a bank field in the setup guide that do not exist.
 
+## The decisions
+
+The association answered on 24 December 2026.
+
+| Question | Decision |
+|---|---|
+| Can a fee receipt have the number of an expense voucher (19)? | No, as today. Nothing changed |
+| Do the items of a cancelled in-kind donation leave the stock (22)? | Yes |
+| Do the guardian, emergency contact, health and school columns come back in the students export (26)? | Yes |
+| Is the hidden money of versions 1.0.x copied back (34)? | No. Nothing changed: the rows stay in the database and in its backups |
+| Does the discount apply to the yearly fee? | Yes |
+| What does a student who pays yearly owe once their class ends or is deleted? | Nothing more for that school year. The monthly fee starts when they join a class paid monthly, or with the next school year |
+
+What to know about the four that changed the app:
+
+- **22.** Only the donated quantity leaves: items added to the same line of the stock since stay. A
+  donation imported from Excel has no item, so the app asks to check the stock.
+- **26.** All 30 columns are ticked at first, health included. A Word export of more than four columns
+  is in landscape.
+- **The discount.** A yearly fee already billed in full keeps its amount until «إعادة ضبط الرسوم», and
+  one with a payment on it never changes. After the update, a branch presses that button once if
+  students with a discount still owe a yearly fee.
+- **Yearly payers.** A student taken out of the class by hand before paying anything is billed as a
+  student without a class. An age group with a yearly fee of 0 bills no year, so nothing tells later
+  that its students paid yearly: they are billed the monthly fee when their class ends, as before.
+  Migration 067 marks the years billed by earlier versions. Months these versions added after a class
+  had ended stay as they were billed; «إعادة ضبط الرسوم» removes the current month if it is unpaid.
+
 ## The fixes
 
 | Findings | Commit |
@@ -381,6 +413,10 @@ Not reproduced, or not looked at in the running app.
 | 20, 21, 23, 32 | `1991dca` refunds, user names, Excel reports |
 | 5, 9, 10, 11, 12, 27, 28, 29 | `be4e8b0` screens, receipts, session |
 | 30 | `e1ca908` searches |
+| 26 | `f51dcae` students export |
+| 22 | `4a6130f` inventory |
+| The discount, L4 | `8a33f8b` yearly fee |
+| Yearly payers, L24 | `6cd14ea` student fees |
 
 Where a fix does more than the text of its finding suggests, or something else:
 
@@ -393,21 +429,22 @@ Where a fix does more than the text of its finding suggests, or something else:
   inventory, transactions, student fees, and the lists of surahs and hizbs.
 - **31.** A corrected student is billed again only when the status or the fee category changes.
 
-None of them changes a payment, or a charge with something paid on it. There is no database
-migration.
+None of them changes a payment, or the amount of a charge with something paid on it.
+
+There is one database migration, 067, which only marks the charges of yearly payers. A backup made
+with this version therefore can't be restored with 1.4.2, 1.4.3 or 1.5.0, which answer «حدّث البرنامج
+ثم أعد المحاولة»; versions before 1.4.2 don't check. Every computer of a branch should be updated.
 
 ## Found while fixing
 
 Reproduced, and not changed: they were not part of the review's findings.
 
-Two questions for the association:
+A question for the association:
 
-- **Does the discount apply to the yearly fee?** `financial-spec.md` and the user guide say that it
-  reduces every fee. The app bills the yearly fee in full, and a test says so on purpose
-  (`tests/db/studentFees.billing.spec.js:248`).
-- **What does a student who pays yearly owe once their class ends or is deleted?** Without a class,
-  the student follows the branch's fees: the monthly fee is billed from the next start-up, on top of
-  the year already billed.
+- **What does a student owe who has paid the registration fee, then joins a class paid yearly?** Today
+  the yearly fee is never asked. With a registration fee of 20 and a yearly fee of 300, a student who
+  paid the 20 and then moves to the yearly class owes nothing more, neither the 300 nor any month: a
+  charge with a payment on it never changes, and there is one annual charge per student and year.
 
 Two more low findings:
 
@@ -427,20 +464,21 @@ Two more low findings:
 | `tests/db/classEligibility.spec.js` | The four places that decide who fits a class agree, birthdays included |
 | `tests/db/backups.spec.js` | Backups of old databases, keys made of digits, failed and interrupted backups and restores |
 | `tests/db/studentFees.monthsAhead.spec.js` | What a change after the 25th does to the months billed in advance |
+| `tests/db/studentFees.yearlyClassEnds.spec.js` | What a yearly payer owes once their class ends or is deleted, with the years billed by earlier versions (migration 067) |
 
 The other fixes are tested in the existing files of their feature, in new files for the windows
 (`tests/renderer/components/`, `layouts/`, `pages/`) and in the end-to-end tests. Run against the app
 before the fixes, these tests fail.
 
-Results on the fixed branch:
+Results on the fixed branch, with the decisions:
 
 | Suite | Result |
 |---|---|
-| Jest, main process and renderer | 106 suites, 1,430 tests pass |
-| `npm run test:db` | 45 suites, 510 tests pass |
-| Playwright | 136 tests pass |
+| Jest, main process and renderer | 108 suites, 1,439 tests pass |
+| `npm run test:db` | 46 suites, 560 tests pass |
+| Playwright | 137 tests pass |
 | Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass. One step moved the clock by 12 days with the app open: the session had ended, so finding 27's fix showed the login page. It now passes midnight within one session |
-| Random school years | 30 runs, no money error |
+| Random school years | 48 runs, no money error |
 | `npm run lint`, `vite build` | clean |
 
 Not tested, as for the review: the Windows installer, the Windows key store and a real printer.

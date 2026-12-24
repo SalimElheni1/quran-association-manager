@@ -53,6 +53,7 @@ with the reason and what is accepted in Arabic; the other rows are imported.
 | العنوان | address | address | |
 | رقم الهاتف | contact_info | contact_info | |
 | البريد الإلكتروني | email | email | |
+| تاريخ التسجيل | enrollment_date | enrollment_date | **Export only** |
 | الحالة | status | status | Words. A corrected student is billed again when it changes |
 | مستوى الحفظ | memorization_level | the memorised surahs and hizbs | **Export only.** The column left the table with migration 027: a row that fills it is refused |
 | ملاحظات | notes | notes | |
