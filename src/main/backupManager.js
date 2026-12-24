@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const util = require('util');
 const Store = require('electron-store');
-const PizZip = require('pizzip');
+const { createZip } = require('./utils/zipArchive');
 const { allQuery } = require('../db/db');
 const { log, error: logError, warn: logWarn } = require('./logger');
 const { getDbSalt, getDbKey } = require('./keyManager');
@@ -146,6 +146,28 @@ function verifySignature(data, key, signatureHex) {
   return crypto.timingSafeEqual(sigBuf, expBuf);
 }
 
+/**
+ * The signature generateSignature gives, computed on libuv's thread pool: signing the backup of
+ * 2,000 students held the main process 0.1 s.
+ * @param {Buffer} data
+ * @param {string} key
+ * @returns {Promise<string>} Hex signature string
+ */
+async function generateSignatureInBackground(data, key) {
+  const keyBytes = Buffer.from(key, 'utf8');
+  // Web Crypto refuses an empty HMAC key.
+  if (keyBytes.length === 0) return generateSignature(data, key);
+  const { subtle } = crypto.webcrypto;
+  const hmacKey = await subtle.importKey(
+    'raw',
+    keyBytes,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return Buffer.from(await subtle.sign('HMAC', hmacKey, data)).toString('hex');
+}
+
 // The first line of backup.sql lists the migrations of the database it was made from: a restore
 // builds that schema, loads the rows, then runs the migrations that came after.
 const MIGRATIONS_LINE_PREFIX = '-- qdb-migrations: ';
@@ -221,12 +243,16 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
 
     const saltConfig = { 'db-salt': dbSalt };
     const saltFileContent = Buffer.from(JSON.stringify(saltConfig, null, 2));
-    const signature = generateSignature(sqlDump, signingKey);
+    const sqlBytes = Buffer.from(sqlDump, 'utf8');
+    const signature = await generateSignatureInBackground(sqlBytes, signingKey);
 
-    const zip = new PizZip();
-    zip.file('backup.sql', sqlDump);
-    zip.file('salt.json', saltFileContent);
-    zip.file('signature.txt', signature);
+    // Signing, reading the photos and compressing run off the main thread: the window and the
+    // IPC calls keep answering while a backup is written.
+    const files = [
+      { name: 'backup.sql', data: sqlBytes },
+      { name: 'salt.json', data: saltFileContent },
+      { name: 'signature.txt', data: Buffer.from(signature) },
+    ];
 
     // Bundle student photos & logos from userData/assets (recursively) if present
     try {
@@ -234,20 +260,20 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
       const app = electron.app;
       if (app && typeof app.getPath === 'function') {
         const assetsDir = path.join(app.getPath('userData'), 'assets');
-        const walkAssets = (dir, relativePrefix) => {
+        const walkAssets = async (dir, relativePrefix) => {
           if (!fsSync.existsSync(dir)) return;
-          for (const entry of fsSync.readdirSync(dir)) {
+          for (const entry of await fs.readdir(dir)) {
             const entryPath = path.join(dir, entry);
-            const stat = fsSync.statSync(entryPath);
+            const stat = await fs.stat(entryPath);
             const zipPath = `assets/${relativePrefix}${entry}`.replace(/\\/g, '/');
             if (stat.isDirectory()) {
-              walkAssets(entryPath, `${relativePrefix}${entry}/`);
+              await walkAssets(entryPath, `${relativePrefix}${entry}/`);
             } else if (stat.isFile()) {
-              zip.file(zipPath, fsSync.readFileSync(entryPath));
+              files.push({ name: zipPath, data: await fs.readFile(entryPath) });
             }
           }
         };
-        walkAssets(assetsDir, '');
+        await walkAssets(assetsDir, '');
       }
     } catch (assetErr) {
       if (typeof logWarn === 'function') {
@@ -255,10 +281,7 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
       }
     }
 
-    const zipContent = zip.generate({
-      type: 'nodebuffer',
-      compression: 'DEFLATE',
-    });
+    const zipContent = await createZip(files);
 
     const encryptedContent = await encryptBackup(zipContent, encryptionKey);
 
@@ -449,6 +472,7 @@ module.exports = {
   BACKUP_KDF_ITERATIONS,
   MIGRATIONS_LINE_PREFIX,
   generateSignature,
+  generateSignatureInBackground,
   verifySignature,
   validateBackupPath,
 };

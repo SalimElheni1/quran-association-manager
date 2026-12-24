@@ -1,20 +1,13 @@
-const { runBackup, isBackupDue } = require('../src/main/backupManager');
+const { runBackup, isBackupDue, generateSignature } = require('../src/main/backupManager');
 const db = require('../src/db/db');
 const fs = require('fs').promises;
 const Store = require('electron-store');
-const PizZip = require('pizzip');
+const { createZip } = require('../src/main/utils/zipArchive');
 const keyManager = require('../src/main/keyManager');
 
-jest.mock('pizzip', () => {
-  const mockFile = jest.fn();
-  const mockGenerate = jest.fn().mockReturnValue(Buffer.from('mock-zip-bytes'));
-  const MockPizZip = jest.fn(() => ({
-    file: mockFile,
-    generate: mockGenerate,
-  }));
-  MockPizZip.mockInstance = { file: mockFile, generate: mockGenerate };
-  return MockPizZip;
-});
+jest.mock('../src/main/utils/zipArchive', () => ({
+  createZip: jest.fn().mockResolvedValue(Buffer.from('mock-zip-bytes')),
+}));
 jest.mock('fs', () => ({
   promises: {
     writeFile: jest.fn().mockResolvedValue(),
@@ -29,7 +22,6 @@ const mockStore = new Store();
 describe('Backup Manager', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    PizZip.mockClear();
     keyManager.getDbKey.mockReturnValue('mock-db-key');
     // Provide a default mock implementation for all tests
     db.allQuery.mockResolvedValue([]);
@@ -57,27 +49,26 @@ describe('Backup Manager', () => {
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'migrations'",
       );
       expect(db.allQuery).toHaveBeenCalledWith('SELECT * FROM "students"');
-      const generatedSql = PizZip.mockInstance.file.mock.calls[0][1];
+      // The files put in the archive.
+      const files = createZip.mock.calls[0][0];
+      const file = (name) => files.find((entry) => entry.name === name).data.toString();
+      const generatedSql = file('backup.sql');
       // The first line lists the migrations of the database.
       expect(generatedSql.split('\n')[0]).toBe('-- qdb-migrations: ["001-init.sql"]');
       expect(generatedSql).toContain(
         'REPLACE INTO "students" ("id", "name") VALUES (1, \'Alice\'\'s\');',
       );
-      expect(PizZip).toHaveBeenCalledTimes(1);
-      expect(PizZip.mockInstance.file).toHaveBeenCalledWith('backup.sql', expect.any(String));
+      expect(files.map((entry) => entry.name)).toEqual([
+        'backup.sql',
+        'salt.json',
+        'signature.txt',
+      ]);
 
       // Verify the salt config is now created in memory and added to the zip
-      const saltConfigCall = PizZip.mockInstance.file.mock.calls.find(
-        (call) => call[0] === 'salt.json',
-      );
-      expect(saltConfigCall).toBeDefined();
-      const saltConfigContent = JSON.parse(saltConfigCall[1].toString());
+      const saltConfigContent = JSON.parse(file('salt.json'));
       expect(saltConfigContent).toEqual({ 'db-salt': mockSalt });
+      expect(file('signature.txt')).toBe(generateSignature(generatedSql, 'mock-db-key'));
 
-      expect(PizZip.mockInstance.generate).toHaveBeenCalledWith({
-        type: 'nodebuffer',
-        compression: 'DEFLATE',
-      });
       expect(fs.writeFile).toHaveBeenCalledWith(backupFilePath, expect.any(Buffer));
       expect(mockStore.set).toHaveBeenCalledWith(
         'last_backup_status',

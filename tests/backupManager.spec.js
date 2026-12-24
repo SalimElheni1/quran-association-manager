@@ -11,7 +11,6 @@ jest.mock('fs', () => ({
   accessSync: jest.fn(),
   constants: { W_OK: 2 },
 }));
-jest.mock('pizzip');
 jest.mock('../src/db/db');
 jest.mock('../src/main/logger');
 jest.mock('../src/main/keyManager');
@@ -29,7 +28,6 @@ describe('backupManager', () => {
   let backupManager;
   let db;
   let keyManager;
-  let PizZip;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -41,7 +39,6 @@ describe('backupManager', () => {
     backupManager = require('../src/main/backupManager');
     db = require('../src/db/db');
     keyManager = require('../src/main/keyManager');
-    PizZip = require('pizzip');
   });
 
   afterEach(() => {
@@ -106,8 +103,6 @@ describe('backupManager', () => {
   describe('runBackup', () => {
     it('should create backup successfully', async () => {
       const settings = { backup_enabled: true };
-      const mockZip = { file: jest.fn(), generate: jest.fn().mockReturnValue(Buffer.from('zip')) };
-      PizZip.mockImplementation(() => mockZip);
       keyManager.getDbSalt.mockReturnValue('test-salt');
       keyManager.getDbKey.mockReturnValue('test-db-key');
       db.allQuery
@@ -191,6 +186,16 @@ describe('backupManager', () => {
       expect(backupManager.verifySignature('SELECT 1;', 'secret-key', signature)).toBe(true);
       expect(backupManager.verifySignature('SELECT 2;', 'secret-key', signature)).toBe(false);
       expect(backupManager.verifySignature('SELECT 1;', 'other-key', signature)).toBe(false);
+    });
+
+    it('signs off the main thread with the same signature', async () => {
+      const sql = 'REPLACE INTO "students" ("name") VALUES (\'أحمد\');';
+      // A key longer than the 64-byte HMAC block, a short one, and an empty one.
+      for (const key of ['k'.repeat(100), 'secret-key', 'مفتاح', '']) {
+        await expect(
+          backupManager.generateSignatureInBackground(Buffer.from(sql), key),
+        ).resolves.toBe(backupManager.generateSignature(sql, key));
+      }
     });
 
     it('should reject missing or malformed signatures', () => {
