@@ -1,6 +1,7 @@
 // Random school years through the real IPC handlers. Every few days a small branch opens the app
 // (which bills what is due) and does some of what a branch does: payments, refunds, voids,
-// donations, expenses, discounts, changes of class… After each step the money must add up:
+// donations, expenses, discounts, changes of students and classes… After each step the money must
+// add up:
 //   - what a student paid is what their charges received, and each charge has the right status;
 //   - the fee transactions are the payments and the refunds, no more and no less;
 //   - each account holds its opening balance plus its transactions;
@@ -10,9 +11,6 @@
 //
 // The random numbers come from the seed, so a failure happens again with the same seed. To try
 // others: SIM_SEEDS=21,22 npm run test:db -- --runTestsByPath tests/db/moneySimulation.spec.js
-//
-// Fees and classes only change before the 25th of a month: the month billed ahead does not follow
-// a later change yet (findings 6 and 7 of docs/dev/review-2026-12-release-1.5.0.md).
 const { useFeeWorld } = require('./helpers/feeWorld');
 const { addAgeGroup, addClass } = require('./helpers/fixtures');
 const { registerInventoryHandlers } = require('../../src/main/handlers/inventoryHandlers');
@@ -167,11 +165,14 @@ async function simulate(seed) {
   }
   const bank = await ctx.invoke('accounts:add', { name: 'البنك', type: 'BANK' });
   const accounts = [1, bank.id];
+  // A deleted class is offered nowhere until it is restored.
+  const offeredClass = () =>
+    random.pick(ctx.all('SELECT id FROM classes WHERE deleted_at IS NULL ORDER BY id'))?.id;
   const students = [];
   const newStudent = async () =>
     students.push(
       await ctx.addStudent({
-        classIds: random.chance(0.8) ? [random.pick(classes)] : [],
+        classIds: random.chance(0.8) ? [offeredClass()].filter(Boolean) : [],
         fee_category: random.pick(['CAN_PAY', 'CAN_PAY', 'CAN_PAY', 'SPONSORED', 'EXEMPT']),
         discount_percentage: random.pick([0, 0, 0, 15, 50, 100]),
       }),
@@ -181,7 +182,11 @@ async function simulate(seed) {
   // --- changes of a student's situation ---
   const classesOf = (id) =>
     ctx
-      .all('SELECT class_id FROM class_students WHERE student_id = ? ORDER BY class_id', [id])
+      .all(
+        `SELECT cs.class_id FROM class_students cs JOIN classes c ON c.id = cs.class_id
+         WHERE cs.student_id = ? AND c.deleted_at IS NULL ORDER BY cs.class_id`,
+        [id],
+      )
       .map((row) => row.class_id);
   const situation = (id) =>
     JSON.stringify([
@@ -233,6 +238,63 @@ async function simulate(seed) {
     );
   }
 
+  // --- changes of a class ---
+  const classRow = (id) =>
+    ctx.get(
+      `SELECT c.*, c.status = 'active' AND c.deleted_at IS NULL AS counts,
+              c.fee_type = 'standard' AND g.payment_frequency = 'ANNUAL' AS paid_yearly
+       FROM classes c JOIN age_groups g ON g.id = c.age_group_id WHERE c.id = ?`,
+      [id],
+    );
+
+  /**
+   * A class that starts to count for its students (opened, restored), moves to another age group
+   * or starts being paid differently bills them the month and the year they owe now. One that
+   * ends, or only gets another fee, leaves what they were billed. The month billed ahead follows
+   * in every case (see checkNewMonth).
+   */
+  async function changeClass(id, what, action) {
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const billed = ctx.all(
+      `SELECT c.id, c.student_id, c.amount FROM student_fee_charges c
+       JOIN class_students cs ON cs.student_id = c.student_id
+       WHERE cs.class_id = ? AND c.fee_type != 'CREDIT' AND COALESCE(c.billing_month, '') != ?`,
+      [id, `${academicYear(next)}-${pad(next.getMonth() + 1)}`],
+    );
+    const before = classRow(id);
+    await action();
+    const after = classRow(id);
+    const paidDifferently =
+      !before.counts ||
+      before.age_group_id !== after.age_group_id ||
+      before.paid_yearly !== after.paid_yearly;
+    if (after.counts && paidDifferently) {
+      ctx
+        .all('SELECT student_id AS id FROM class_students WHERE class_id = ?', [id])
+        .forEach((student) => checkBilledNow(student.id, what));
+      return;
+    }
+    for (const charge of billed) {
+      const left = ctx.get('SELECT amount FROM student_fee_charges WHERE id = ?', [charge.id]);
+      if (left?.amount !== charge.amount) report(`${what}: a charge changed`, { charge, left });
+    }
+  }
+
+  async function saveClassForm(changes) {
+    const row = classRow(offeredClass() ?? classes[0]);
+    if (row.deleted_at) return;
+    const { name, status, age_group_id, fee_type, monthly_fee } = { ...row, ...changes };
+    await changeClass(row.id, `class ${Object.keys(changes)[0]}`, () =>
+      step('classes:update', row.id, {
+        name,
+        status,
+        age_group_id,
+        fee_type,
+        monthly_fee: fee_type === 'special' ? monthly_fee || 45 : null,
+      }),
+    );
+  }
+
   // --- money ---
   const recentDay = (days) => isoDate(addDays(now, -random.below(days)));
   const transaction = (type) => ({
@@ -267,7 +329,7 @@ async function simulate(seed) {
           ? { payment_method: 'CHECK', check_number: `C${documentNumber}` }
           : { payment_method: 'CASH' }),
         ...(random.chance(0.6) ? { receipt_number: `R${documentNumber}` } : {}),
-        ...(random.chance(0.2) ? { class_id: random.pick(classes) } : {}),
+        ...(random.chance(0.2) ? { class_id: offeredClass() } : {}),
       });
       if (!payment || payment.class_id || ctx.credit(id) < 0.0005) return;
       const unpaid = ctx.all(
@@ -348,13 +410,15 @@ async function simulate(seed) {
       }),
     classesOfStudent: () =>
       saveStudentForm(random.pick(students), {
-        classIds: [...new Set(Array.from({ length: random.below(3) }, () => random.pick(classes)))],
+        classIds: [
+          ...new Set(Array.from({ length: random.below(3) }, offeredClass).filter(Boolean)),
+        ],
       }),
     async enrolment() {
-      const classId = random.pick(classes);
+      const classId = offeredClass();
       const id = random.pick(students);
       const { status, deleted_at } = ctx.get('SELECT * FROM students WHERE id = ?', [id]);
-      if (deleted_at || status !== 'active') return;
+      if (!classId || deleted_at || status !== 'active') return;
       const enrolled = ctx
         .all('SELECT student_id FROM class_students WHERE class_id = ?', [classId])
         .map((row) => row.student_id);
@@ -379,6 +443,22 @@ async function simulate(seed) {
       await changeStudent(id, 'fee group', () =>
         step('student-fees:setFeeGroup', { studentId: id, ageGroupId }),
       );
+    },
+    classFee: () =>
+      saveClassForm({
+        monthly_fee: random.pick([20, 33.333, 60]),
+        fee_type: random.pick(['special', 'special', 'standard']),
+      }),
+    classStatus: () =>
+      saveClassForm({ status: random.pick(['active', 'active', 'pending', 'completed']) }),
+    classAgeGroup: () => saveClassForm({ age_group_id: random.pick(groups) }),
+    async deleteOrRestoreClass() {
+      const id = random.pick(classes);
+      if (classRow(id).deleted_at) {
+        await changeClass(id, 'class restored', () => step('classes:restore', id));
+      } else if (random.chance(0.5)) {
+        await changeClass(id, 'class deleted', () => step('classes:delete', id));
+      }
     },
     async feesOfAgeGroup() {
       const group = ctx.get('SELECT * FROM age_groups WHERE id = ?', [random.pick(groups)]);
@@ -503,11 +583,13 @@ async function simulate(seed) {
   function checkNewMonth(billingMonth) {
     for (const id of students) {
       const rows = ctx.all(
-        `SELECT amount FROM student_fee_charges
+        `SELECT amount, amount_paid FROM student_fee_charges
          WHERE student_id = ? AND fee_type = 'MONTHLY' AND billing_month = ?
            AND cancelled_at IS NULL`,
         [id, billingMonth],
       );
+      // A month paid ahead keeps what was agreed when it was paid.
+      if (rows.some((row) => row.amount_paid > 0)) continue;
       const billed = sum(rows, (row) => row.amount);
       const expected = expectedFees(id)?.monthly || 0;
       if (!near(billed, expected)) report('new month', { id, billingMonth, billed, expected });
@@ -525,8 +607,7 @@ async function simulate(seed) {
     month = thisMonth;
 
     for (let i = 1 + random.below(4); i > 0 && problems.length === 0; i -= 1) {
-      const canChange = now.getDate() < BILLED_AHEAD_FROM;
-      await random.pick(canChange && random.chance(0.3) ? branchChoices : moneyChoices)();
+      await random.pick(random.chance(0.3) ? branchChoices : moneyChoices)();
       checkCharges();
       checkTransactions();
       await checkReports();

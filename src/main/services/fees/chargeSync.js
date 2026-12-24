@@ -52,6 +52,23 @@ function releaseChargeRegenerationLock(studentId) {
   log(`[ChargeRegen-Lock] 🔓 Lock released for student ${studentId}`);
 }
 
+const UNPAID_ANNUAL_CHARGE_SQL = `student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
+       AND ${nothingPaidSql()} AND cancelled_at IS NULL`;
+
+/** Removes the annual charge of a student who owes none, while nothing is paid on it. */
+async function removeUnpaidAnnualCharge(studentId, academicYear) {
+  const { changes } = await db.runQuery(
+    `DELETE FROM student_fee_charges
+     WHERE ${UNPAID_ANNUAL_CHARGE_SQL}
+       AND NOT EXISTS (
+         SELECT 1 FROM student_payment_breakdown b
+         WHERE b.student_fee_charge_id = student_fee_charges.id
+       )`,
+    [studentId, academicYear],
+  );
+  return changes || 0;
+}
+
 /**
  * Re-bills this academic year's annual charge of a student at their current age group's fee,
  * as long as nothing has been paid on it (a paid or partly paid charge is never changed, nor a
@@ -65,23 +82,12 @@ function releaseChargeRegenerationLock(studentId) {
  */
 async function rebillUnpaidAnnualCharge(studentId, academicYear) {
   const { annualFee } = await resolveStudentFeeGroup(studentId);
-  const unpaidAnnualCharge = `student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
-       AND ${nothingPaidSql()} AND cancelled_at IS NULL`;
   if (!(annualFee > 0)) {
-    const { changes } = await db.runQuery(
-      `DELETE FROM student_fee_charges
-       WHERE ${unpaidAnnualCharge}
-         AND NOT EXISTS (
-           SELECT 1 FROM student_payment_breakdown b
-           WHERE b.student_fee_charge_id = student_fee_charges.id
-         )`,
-      [studentId, academicYear],
-    );
-    return { updated: 0, removed: changes || 0 };
+    return { updated: 0, removed: await removeUnpaidAnnualCharge(studentId, academicYear) };
   }
   const { changes } = await db.runQuery(
     `UPDATE student_fee_charges SET amount = ?
-     WHERE ${unpaidAnnualCharge} AND amount != ?`,
+     WHERE ${UNPAID_ANNUAL_CHARGE_SQL} AND amount != ?`,
     [annualFee, studentId, academicYear, annualFee],
   );
   return { updated: changes || 0, removed: 0 };
@@ -248,15 +254,11 @@ async function syncStudentCharges(studentId, academicYear, { repriceBilledCharge
 }
 
 /**
- * Bills the months a student was billed in advance (from the charge generation day, before they
- * start) again at the current fees, while nothing is paid on them; a month no longer owed goes.
- * A change of an age group's or the branch's fees applies from the next month: the current month
- * and earlier ones keep the amount they were billed. The caller holds the student's charge lock
- * and a transaction.
- * @param {number} studentId
- * @returns {Promise<{updated: number, removed: number}>}
+ * A student's monthly charges with nothing paid on them, of the months after the current one
+ * (billed in advance), and of the current one too when asked.
+ * @returns {Promise<Array<object>>} The charges, with `month` (1-12).
  */
-async function rebillUnpaidLaterMonths(studentId) {
+async function unpaidMonthsAhead(studentId, { includingThisMonth = false } = {}) {
   const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
   const now = new Date();
   const thisMonth = now.getFullYear() * 12 + now.getMonth();
@@ -266,16 +268,35 @@ async function rebillUnpaidLaterMonths(studentId) {
      WHERE student_id = ? AND fee_type = 'MONTHLY' AND cancelled_at IS NULL`,
     [studentId],
   );
-  let updated = 0;
-  let removed = 0;
-  for (const charge of charges) {
+  return charges.flatMap((charge) => {
     const parts = /^(\d{4})-(\d{4})-(\d{2})$/.exec(charge.billing_month || '');
-    if (!parts || hasPayment(charge.amount_paid)) continue;
+    if (!parts || hasPayment(charge.amount_paid)) return [];
     const month = Number(parts[3]);
     const year = month >= startMonth ? Number(parts[1]) : Number(parts[2]);
-    if (year * 12 + (month - 1) <= thisMonth) continue;
+    const position = year * 12 + (month - 1);
+    const included = includingThisMonth ? position >= thisMonth : position > thisMonth;
+    return included ? [{ ...charge, month }] : [];
+  });
+}
 
-    const fees = await calculateStudentMonthlyCharges(studentId, month, charge.academic_year);
+/**
+ * Bills the months a student was billed in advance (from the charge generation day, before they
+ * start) again at the current fees, while nothing is paid on them; a month no longer owed goes.
+ * A change of an age group's or the branch's fees applies from the next month: the current month
+ * and earlier ones keep the amount they were billed. The caller holds the student's charge lock
+ * and a transaction.
+ * @param {number} studentId
+ * @returns {Promise<{updated: number, removed: number}>}
+ */
+async function rebillUnpaidLaterMonths(studentId) {
+  let updated = 0;
+  let removed = 0;
+  for (const charge of await unpaidMonthsAhead(studentId)) {
+    const fees = await calculateStudentMonthlyCharges(
+      studentId,
+      charge.month,
+      charge.academic_year,
+    );
     if (fees.total > 0) {
       const relatedClassId = fees.relatedClassId ?? null;
       if (
@@ -303,15 +324,64 @@ async function rebillUnpaidLaterMonths(studentId) {
 }
 
 /**
- * After a change of the branch's fees: every paying student's months billed in advance are billed
- * again at the new fees (see rebillUnpaidLaterMonths). A student whose charges another call is
- * updating (its lock is held) is left to that call.
+ * What a student who is not billed any more stops owing, while nothing is paid on it: the months
+ * billed in advance and, once exempt, the current month and this academic year's annual charge.
+ * The caller holds the student's charge lock and a transaction.
+ * @param {{id: number, fee_category: string}} student
+ */
+async function removeChargesNoLongerOwed({ id: studentId, fee_category: feeCategory }) {
+  const isExempt = feeCategory === 'EXEMPT';
+  for (const { id } of await unpaidMonthsAhead(studentId, { includingThisMonth: isExempt })) {
+    await db.runQuery('DELETE FROM student_fee_charges WHERE id = ?', [id]);
+  }
+  if (isExempt) await removeUnpaidAnnualCharge(studentId, await getConfiguredAcademicYear());
+}
+
+/**
+ * The students who are billed: active, not deleted, not exempt.
+ * @param {string} [enrolledIn] Only those enrolled in the classes (`c`) this SQL condition selects.
+ * @param {Array} [params] Its parameters.
+ * @returns {Promise<Array<{id: number}>>}
+ */
+function getBilledStudents(enrolledIn, params = []) {
+  const enrolled = `AND id IN (
+      SELECT cs.student_id FROM class_students cs JOIN classes c ON c.id = cs.class_id
+      WHERE ${enrolledIn})`;
+  return db.allQuery(
+    `SELECT id FROM students
+     WHERE status = 'active' AND deleted_at IS NULL AND fee_category IN ('CAN_PAY', 'SPONSORED')
+     ${enrolledIn ? enrolled : ''}
+     ORDER BY id`,
+    params,
+  );
+}
+
+/**
+ * After a change of the branch's fees: every billed student's months billed in advance are billed
+ * again at the new fees.
  * @returns {Promise<number>} The number of students checked.
  */
 async function rebillLaterMonthsForAllStudents() {
-  const students = await db.allQuery(
-    "SELECT id FROM students WHERE status = 'active' AND deleted_at IS NULL AND fee_category IN ('CAN_PAY', 'SPONSORED') ORDER BY id",
-  );
+  return rebillLaterMonthsOf(await getBilledStudents());
+}
+
+/**
+ * After a class ended or was deleted: its students' months billed in advance are billed again
+ * without it. What they were billed until then stays owed.
+ * @param {number} classId
+ * @returns {Promise<number>} The number of students checked.
+ */
+async function rebillLaterMonthsForClass(classId) {
+  return rebillLaterMonthsOf(await getBilledStudents('c.id = ?', [classId]));
+}
+
+/**
+ * Bills the months billed in advance of some students again (see rebillUnpaidLaterMonths). A
+ * student whose charges another call is updating (its lock is held) is left to that call.
+ * @param {Array<{id: number}>} students
+ * @returns {Promise<number>} The number of students checked.
+ */
+async function rebillLaterMonthsOf(students) {
   for (const student of students) {
     if (!acquireChargeRegenerationLock(student.id)) continue;
     try {
@@ -338,7 +408,8 @@ async function rebillLaterMonthsForAllStudents() {
  *   already billed keep their amount (a change of an age group's fees applies to what is billed
  *   next).
  * @param {boolean} [options.rebillLaterMonths] Also bill the months billed in advance again at
- *   the current fees (see rebillUnpaidLaterMonths).
+ *   the current fees (see rebillUnpaidLaterMonths), or remove what a student who is not billed any
+ *   more stops owing (see removeChargesNoLongerOwed).
  * @returns {Promise<{success: boolean, message: string}>}
  */
 async function triggerChargeRegenerationForStudent(studentId, options = {}) {
@@ -364,6 +435,9 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
 
     if (student.status !== 'active' || student.fee_category === 'EXEMPT') {
       log(`[ChargeRegen] ⚠️ Student ${studentId} not eligible for charges`);
+      if (options.rebillLaterMonths) {
+        await db.withTransaction(() => removeChargesNoLongerOwed(student));
+      }
       return { success: true, message: 'Student not eligible for charges' };
     }
 
@@ -389,19 +463,30 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
 }
 
 /**
+ * Bills the charges of a class's students again after a change to a class that counts for them:
+ * opened, restored, another age group or another fee.
+ * @param {number} classId
+ * @param {object} [options] See triggerChargeRegenerationForStudent.
+ * @returns {Promise<number>} The number of students whose charges were checked.
+ */
+async function triggerChargeRegenerationForClass(classId, options = {}) {
+  const students = await getBilledStudents('c.id = ?', [classId]);
+  for (const student of students) {
+    await triggerChargeRegenerationForStudent(student.id, options);
+  }
+  return students.length;
+}
+
+/**
  * Bills the current charges of an age group's students again after a change to its fees or to
- * how it pays (see triggerChargeRegenerationForStudent): every student with an active class in
- * the group. What is paid is never changed.
+ * how it pays (see triggerChargeRegenerationForStudent): every billed student with an active class
+ * in the group. What is paid is never changed.
  * @param {number} ageGroupId
  * @returns {Promise<number>} The number of students whose charges were checked.
  */
 async function triggerChargeRegenerationForAgeGroup(ageGroupId, options = {}) {
-  const students = await db.allQuery(
-    `SELECT DISTINCT cs.student_id AS id
-     FROM class_students cs
-     JOIN classes c ON c.id = cs.class_id
-     WHERE c.age_group_id = ? AND c.status = 'active' AND c.deleted_at IS NULL
-     ORDER BY cs.student_id`,
+  const students = await getBilledStudents(
+    "c.age_group_id = ? AND c.status = 'active' AND c.deleted_at IS NULL",
     [ageGroupId],
   );
   for (const student of students) {
@@ -613,8 +698,8 @@ async function setStudentFeeGroup(studentId, ageGroupId) {
     studentId,
   ]);
 
-  // Re-bills the unpaid annual charge and the current month.
-  await triggerChargeRegenerationForStudent(studentId);
+  // Re-bills the unpaid annual charge, the current month and the months billed in advance.
+  await triggerChargeRegenerationForStudent(studentId, { rebillLaterMonths: true });
   notifyFinancialDataChanged();
   return resolveStudentFeeGroup(studentId);
 }
@@ -711,7 +796,9 @@ async function resetStudentFeeCharges() {
 
 module.exports = {
   rebillLaterMonthsForAllStudents,
+  rebillLaterMonthsForClass,
   triggerChargeRegenerationForStudent,
+  triggerChargeRegenerationForClass,
   triggerChargeRegenerationForAgeGroup,
   refreshStudentCharges,
   refreshAllStudentCharges,

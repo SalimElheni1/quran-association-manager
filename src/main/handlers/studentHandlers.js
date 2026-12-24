@@ -525,7 +525,7 @@ function registerStudentHandlers() {
           oldStatus !== validatedData.status;
         if (feesMayChange) {
           // Never throws: a billing failure is logged and the update is kept.
-          await chargeSync.triggerChargeRegenerationForStudent(id);
+          await chargeSync.triggerChargeRegenerationForStudent(id, { rebillLaterMonths: true });
         }
 
         return result;
@@ -589,7 +589,7 @@ function registerStudentHandlers() {
       // Back among the students: billed what started while deleted (the annual charge, the
       // current month). Never throws: a billing failure is logged and the restore is kept.
       if (restored.changes > 0) {
-        await chargeSync.triggerChargeRegenerationForStudent(id);
+        await chargeSync.triggerChargeRegenerationForStudent(id, { rebillLaterMonths: true });
       }
       return restored;
     }),

@@ -77,7 +77,10 @@ describe('classes:updateEnrollments', () => {
         userId: 999,
       });
 
-      expect(regenerate).toHaveBeenCalledWith(newcomer, { userId: ctx.user.id });
+      expect(regenerate).toHaveBeenCalledWith(
+        newcomer,
+        expect.objectContaining({ userId: ctx.user.id }),
+      );
     } finally {
       regenerate.mockRestore();
     }
