@@ -566,11 +566,13 @@ test('months: the academic year rolls over in September and keeps last year’s 
     });
 
     await test.step('the dashboard left open moves from August to September', async () => {
+      await openAppOn(state, '2027-08-31T21:00:00');
       const { app, page } = state;
       await openDashboard(page);
       await expectDashboardPeriod(page, 'month', '2027-08-01', '2027-08-31');
-      // Midnight passes with the app open; the dashboard catches up when the window is used again.
-      await setAppDate(app, page, '2027-09-01T08:00:00');
+      // Midnight passes with the app open, within one session (it lasts 8 hours); the dashboard
+      // catches up when the window is used again.
+      await setAppDate(app, page, '2027-09-01T00:30:00');
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expectDashboardPeriod(page, 'month', '2027-09-01', '2027-09-30');
       // The current month can be switched to the current year.
