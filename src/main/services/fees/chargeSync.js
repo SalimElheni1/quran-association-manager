@@ -13,7 +13,12 @@ const {
   getConfiguredAcademicYear,
   resolveFeeAcademicYear,
 } = require('./academicYears');
-const { generateMonthlyFeeCharges, calculateStudentMonthlyCharges } = require('./chargeGeneration');
+const {
+  calculateStudentAnnualFee,
+  billAnnualCharge,
+  generateMonthlyFeeCharges,
+  calculateStudentMonthlyCharges,
+} = require('./chargeGeneration');
 const {
   getBranchFees,
   resolveStudentFeeGroup,
@@ -81,7 +86,7 @@ async function removeUnpaidAnnualCharge(studentId, academicYear) {
  *   removed, else 0.
  */
 async function rebillUnpaidAnnualCharge(studentId, academicYear) {
-  const { annualFee } = await resolveStudentFeeGroup(studentId);
+  const annualFee = await calculateStudentAnnualFee(studentId);
   if (!(annualFee > 0)) {
     return { updated: 0, removed: await removeUnpaidAnnualCharge(studentId, academicYear) };
   }
@@ -123,27 +128,10 @@ async function syncStudentCharges(studentId, academicYear, { repriceBilledCharge
     let updatedCount = 0;
     let removedCount = 0;
 
-    const existingAnnualCharge = await db.getQuery(
-      `
-      SELECT id FROM student_fee_charges
-      WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
-    `,
-      [studentId, academicYear],
-    );
-
-    if (!existingAnnualCharge) {
-      const { annualFee } = await resolveStudentFeeGroup(studentId);
-      if (annualFee > 0) {
-        const { changes } = await db.runQuery(
-          `
-          INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status)
-          VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING
-        `,
-          [studentId, toLocalISODate(), `رسوم سنوية - ${academicYear}`, annualFee, academicYear],
-        );
-        createdCount += changes;
-        if (changes) log(`[ChargeSync] Annual charge billed to student ${studentId}`);
-      }
+    const annualBilled = await billAnnualCharge(studentId, academicYear);
+    if (annualBilled) {
+      createdCount += annualBilled;
+      log(`[ChargeSync] Annual charge billed to student ${studentId}`);
     } else if (repriceBilledCharges) {
       // Still unpaid: billed at the fee of the student's current age group, or removed when the
       // student owes no annual fee any more.
@@ -621,35 +609,14 @@ async function refreshAllStudentCharges(academicYear = null, userId = null) {
 
     let totalChargesGenerated = 0;
     const branchFees = await getBranchFees();
-    const chargeDate = toLocalISODate();
 
     for (const student of students) {
       try {
-        let studentChargesGenerated = 0;
-
-        // Annual check
-        const existingAnnual = await db.getQuery(
-          "SELECT id FROM student_fee_charges WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?",
-          [student.id, currentAcademicYear],
+        totalChargesGenerated += await billAnnualCharge(
+          student.id,
+          currentAcademicYear,
+          branchFees,
         );
-        const { annualFee } = existingAnnual
-          ? { annualFee: 0 }
-          : await resolveStudentFeeGroup(student.id, branchFees);
-        if (!existingAnnual && annualFee > 0) {
-          const { changes } = await db.runQuery(
-            "INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status) VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING",
-            [
-              student.id,
-              chargeDate,
-              `رسوم سنوية - ${currentAcademicYear}`,
-              annualFee,
-              currentAcademicYear,
-            ],
-          );
-          studentChargesGenerated += changes;
-        }
-
-        totalChargesGenerated += studentChargesGenerated;
       } catch (studentError) {
         logError(
           `[refreshAllStudentCharges] Error processing student ${student.id}:`,

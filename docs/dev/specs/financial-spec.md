@@ -105,7 +105,8 @@ Rules:
 
 - A student's `fee_category` is `CAN_PAY`, `SPONSORED` (paid by a sponsor, whose name and phone
   are kept on payments) or `EXEMPT` (never billed). Only active, non-exempt students are billed.
-- `discount_percentage` reduces every fee; the result is rounded to cents.
+- `discount_percentage` reduces every fee, the annual one included; the result is rounded to cents.
+  A fee that comes to 0 (a discount of 100) is not billed.
 - **Fee amounts** come from the student's age group (`annual_fee`, `monthly_fee`); a group with
   empty fees uses the branch fees from the settings (`annual_fee`, `standard_monthly_fee`).
   A student in classes of several age groups with different fees pays the higher one and is

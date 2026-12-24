@@ -14,7 +14,7 @@ const {
   resolveStudentFeeGroup,
 } = require('./feeGroups');
 const {
-  roundCents,
+  applyDiscount,
   hasPayment,
   getCurrentAcademicYear,
   toBillingMonthNumber,
@@ -22,6 +22,45 @@ const {
   buildMonthlyChargeDescription,
 } = require('./feeRules');
 const { internalGetSettingsHandler } = require('../settingsStore');
+
+/**
+ * What a student owes for a school year: the annual fee of their age group (or of the branch), less
+ * their discount.
+ * @param {number} studentId
+ * @param {{annual: number, monthly: number}} [branchFees] Branch amounts, when already loaded.
+ * @returns {Promise<number>}
+ */
+async function calculateStudentAnnualFee(studentId, branchFees = null) {
+  const { annualFee } = await resolveStudentFeeGroup(studentId, branchFees);
+  const student = await db.getQuery('SELECT discount_percentage FROM students WHERE id = ?', [
+    studentId,
+  ]);
+  return applyDiscount(annualFee, student?.discount_percentage);
+}
+
+/**
+ * Bills a student the annual charge of a school year, unless they already have it or owe none.
+ * @param {number} studentId
+ * @param {string} academicYear "YYYY-YYYY"
+ * @param {{annual: number, monthly: number}} [branchFees] Branch amounts, when already loaded.
+ * @returns {Promise<number>} The number of charges billed: 1 or 0.
+ */
+async function billAnnualCharge(studentId, academicYear, branchFees = null) {
+  const existingCharge = await db.getQuery(
+    `SELECT id FROM student_fee_charges WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?`,
+    [studentId, academicYear],
+  );
+  if (existingCharge) return 0;
+
+  const amount = await calculateStudentAnnualFee(studentId, branchFees);
+  if (!(amount > 0)) return 0;
+  const { changes } = await db.runQuery(
+    `INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status)
+     VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING`,
+    [studentId, toLocalISODate(), `رسوم سنوية - ${academicYear}`, amount, academicYear],
+  );
+  return changes;
+}
 
 /**
  * Generates annual fee charges for all eligible students.
@@ -40,26 +79,9 @@ async function generateAnnualFeeCharges(academicYear) {
       "SELECT id FROM students WHERE status = 'active' AND deleted_at IS NULL AND (fee_category = 'CAN_PAY' OR fee_category = 'SPONSORED')",
     );
 
-    const chargeDate = toLocalISODate();
     let createdCount = 0;
-
     for (const student of students) {
-      const existingCharge = await db.getQuery(
-        `SELECT id FROM student_fee_charges WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?`,
-        [student.id, academicYear],
-      );
-
-      if (!existingCharge) {
-        // The annual fee of the student's age group (or the branch fee).
-        const { annualFee } = await resolveStudentFeeGroup(student.id, branchFees);
-        if (!(annualFee > 0)) continue;
-        const { changes } = await db.runQuery(
-          `INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status)
-         VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING`,
-          [student.id, chargeDate, `رسوم سنوية - ${academicYear}`, annualFee, academicYear],
-        );
-        createdCount += changes;
-      }
+      createdCount += await billAnnualCharge(student.id, academicYear, branchFees);
     }
     log(`[FeeGen] Generated ${createdCount} annual charges for ${academicYear}`);
     return { success: true, createdCount };
@@ -162,10 +184,8 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
           if (c.fee_type === 'special' && c.monthly_fee > 0) totalMonthlyFee += c.monthly_fee;
         });
 
+        totalMonthlyFee = applyDiscount(totalMonthlyFee, student.discount_percentage);
         if (totalMonthlyFee > 0) {
-          const discount = student.discount_percentage || 0;
-          if (discount > 0) totalMonthlyFee = roundCents(totalMonthlyFee * (1 - discount / 100));
-
           const relatedClassId = enrolledClasses.length === 1 ? enrolledClasses[0].id : null;
 
           const { changes } = await db.runQuery(
@@ -261,7 +281,7 @@ async function calculateStudentMonthlyCharges(studentId, month, academicYear) {
     // Apply student discount if exists
     if (student?.discount_percentage > 0) {
       const discountAmount = fees.total * (student.discount_percentage / 100);
-      fees.total = roundCents(fees.total * (1 - student.discount_percentage / 100));
+      fees.total = applyDiscount(fees.total, student.discount_percentage);
       log(`[FeeCalc] - Applied discount (${student.discount_percentage}%): -${discountAmount} DT`);
     }
 
@@ -428,6 +448,8 @@ async function checkAndGenerateChargesForAllStudents(settings) {
 }
 
 module.exports = {
+  calculateStudentAnnualFee,
+  billAnnualCharge,
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
   calculateStudentMonthlyCharges,

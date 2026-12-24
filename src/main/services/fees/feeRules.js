@@ -16,6 +16,17 @@ function roundCents(amount) {
 }
 
 /**
+ * A fee less the student's discount. Only a discounted fee is rounded to cents.
+ * @param {number} fee
+ * @param {number|null|undefined} discountPercentage 0 to 100
+ * @returns {number}
+ */
+function applyDiscount(fee, discountPercentage) {
+  const discount = Number(discountPercentage) || 0;
+  return discount > 0 ? roundCents(fee * (1 - discount / 100)) : fee;
+}
+
+/**
  * Whether anything is paid on a charge, to the millime: a float residue such as 8.9e-16, left by
  * reversals before they were rounded, is nothing.
  * @param {number|null|undefined} amountPaid
@@ -151,6 +162,7 @@ function billingOrder(charges, startMonth) {
 
 module.exports = {
   roundCents,
+  applyDiscount,
   hasPayment,
   nothingPaidSql,
   getCurrentAcademicYear,

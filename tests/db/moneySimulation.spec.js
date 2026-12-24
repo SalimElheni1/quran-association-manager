@@ -105,15 +105,14 @@ function expectedFees(studentId) {
   );
   const group = candidates.find((g) => g.id === student.fee_age_group_id) || dearest || branch;
 
-  if (paysYearly) return { annual: group.annual, monthly: 0 };
   const base = classes.length === 0 || standard.length > 0 ? group.monthly : 0;
   const special = sum(classes, (c) => (c.fee_type === 'special' ? c.class_fee : 0));
-  const full = base + special;
   const discount = student.discount_percentage || 0;
+  // Only a discounted fee is rounded, to 2 decimals.
+  const discounted = (fee) => (discount ? Math.round(fee * (1 - discount / 100) * 100) / 100 : fee);
   return {
-    annual: group.annual,
-    // Only a discounted fee is rounded, to 2 decimals.
-    monthly: discount ? Math.round(full * (1 - discount / 100) * 100) / 100 : full,
+    annual: discounted(group.annual),
+    monthly: paysYearly ? 0 : discounted(base + special),
   };
 }
 
