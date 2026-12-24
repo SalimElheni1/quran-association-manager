@@ -12,7 +12,7 @@ const {
   ENROLLED_CLASSES_SQL,
   getBranchFees,
   getConfiguredFeeKinds,
-  getEndedYearlyClass,
+  getPastYearlyClass,
   resolvePaymentFrequency,
   resolveStudentFeeGroup,
 } = require('./feeGroups');
@@ -30,7 +30,8 @@ const { internalGetSettingsHandler } = require('../settingsStore');
 /**
  * What a student owes once per school year, less their discount: the registration fee (the annual
  * fee of their age group, or of the branch) and, when they pay yearly, the yearly fee of their
- * class. A yearly payer whose class has ended or was deleted still owes both for that class.
+ * class. A yearly payer still owes both for a class that has ended or was deleted, or that they
+ * left after a payment for it.
  * @param {number} studentId
  * @param {string} academicYear "YYYY-YYYY"
  * @param {{annual: number, monthly: number}} [branchFees] Branch amounts, when already loaded.
@@ -46,26 +47,26 @@ async function calculateStudentYearlyFees(studentId, academicYear, branchFees = 
   ]);
   const lessDiscount = (fee) => applyDiscount(fee, student?.discount_percentage);
 
-  const ended = await getEndedYearlyClass(studentId, academicYear);
-  if (ended) {
-    const yearlyClassId = ended.class_id;
-    const paidYearly = ended.payment_frequency === 'ANNUAL';
-    const registrationFee = lessDiscount(ended.annual_fee ?? fees.annual);
-    const classYearFee = paidYearly ? lessDiscount(ended.class_year_fee ?? 0) : 0;
+  const past = await getPastYearlyClass(studentId, academicYear);
+  if (past) {
+    const yearlyClassId = past.class_id;
+    const paidYearly = past.payment_frequency === 'ANNUAL';
+    const registrationFee = lessDiscount(past.annual_fee ?? fees.annual);
+    const classYearFee = paidYearly ? lessDiscount(past.class_year_fee ?? 0) : 0;
     // A year whose fee is gone from the age group stays as it was billed.
     if (
-      ended.fee_type === 'CLASS_YEAR' ||
-      wasClassYear(ended.billed, { registrationFee, classYearFee })
+      past.fee_type === 'CLASS_YEAR' ||
+      wasClassYear(past.billed, { registrationFee, classYearFee })
     ) {
-      const amount = paidYearly && ended.class_year_fee > 0 ? classYearFee : ended.billed;
+      const amount = paidYearly && past.class_year_fee > 0 ? classYearFee : past.billed;
       return [
         { feeType: 'ANNUAL', amount: registrationFee, yearlyClassId: null },
         { feeType: 'CLASS_YEAR', amount, yearlyClassId },
       ];
     }
-    const hasFee = paidYearly && (ended.annual_fee ?? fees.annual) > 0;
+    const hasFee = paidYearly && (past.annual_fee ?? fees.annual) > 0;
     return [
-      { feeType: 'ANNUAL', amount: hasFee ? registrationFee : ended.billed, yearlyClassId },
+      { feeType: 'ANNUAL', amount: hasFee ? registrationFee : past.billed, yearlyClassId },
       { feeType: 'CLASS_YEAR', amount: 0, yearlyClassId: null },
     ];
   }

@@ -177,27 +177,28 @@ async function resolvePaymentFrequency(studentId, academicYear, enrolledClasses)
 }
 
 /**
- * The class paid yearly that a student's school year was billed for, once it has ended or was
- * deleted with the student still in it, and in no other standard class. The class's year comes
- * first: the registration fee pays for the year too when the yearly fee was emptied since.
+ * The class paid yearly whose year covers a student who is in no open standard class any more: it
+ * has ended or was deleted, or they left it after a payment for it. The class's year comes first:
+ * the registration fee pays for the year too when the yearly fee was emptied since.
  * @param {number} studentId
  * @param {string} academicYear "YYYY-YYYY"
  * @returns {Promise<{class_id: number, fee_type: string, billed: number, payment_frequency: string,
  *   annual_fee: number|null, class_year_fee: number|null}|undefined>} The charge that pays for the
  *   year (its type and amount), and the fees of the class's age group now.
  */
-async function getEndedYearlyClass(studentId, academicYear) {
+async function getPastYearlyClass(studentId, academicYear) {
   return db.getQuery(
     `SELECT c.id AS class_id, charge.fee_type, charge.amount AS billed,
             ag.payment_frequency, ag.annual_fee, ag.class_year_fee
      FROM student_fee_charges charge
-     JOIN class_students cs
-       ON cs.class_id = charge.related_class_id AND cs.student_id = charge.student_id
-     JOIN classes c ON c.id = cs.class_id AND (c.status != 'active' OR c.deleted_at IS NOT NULL)
+     JOIN classes c ON c.id = charge.related_class_id
+     LEFT JOIN class_students cs ON cs.class_id = c.id AND cs.student_id = charge.student_id
      LEFT JOIN age_groups ag ON ag.id = c.age_group_id
      WHERE charge.student_id = ? AND charge.academic_year = ?
        AND charge.fee_type IN ('ANNUAL', 'CLASS_YEAR')
        AND charge.payment_frequency = 'ANNUAL' AND charge.cancelled_at IS NULL
+       AND CASE WHEN cs.class_id IS NULL THEN charge.amount_paid > 0
+                ELSE c.status != 'active' OR c.deleted_at IS NOT NULL END
        AND NOT EXISTS (
          SELECT 1 FROM class_students other JOIN classes o ON o.id = other.class_id
          WHERE other.student_id = charge.student_id AND o.fee_type = 'standard'
@@ -256,7 +257,7 @@ module.exports = {
   feesDiffer,
   resolveStudentFeeGroup,
   resolvePaymentFrequency,
-  getEndedYearlyClass,
+  getPastYearlyClass,
   getStudentPaymentFrequency,
   getClassesWithSpecialFees,
   getStudentFeeGroupChoice,

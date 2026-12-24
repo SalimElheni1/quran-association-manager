@@ -11,6 +11,7 @@
 //
 // The random numbers come from the seed, so a failure happens again with the same seed. To try
 // others: SIM_SEEDS=21,22 npm run test:db -- --runTestsByPath tests/db/moneySimulation.spec.js
+// The default ones were chosen because they notice when a rule of the yearly classes is broken.
 const { useFeeWorld } = require('./helpers/feeWorld');
 const { addAgeGroup, addClass } = require('./helpers/fixtures');
 const { registerInventoryHandlers } = require('../../src/main/handlers/inventoryHandlers');
@@ -25,7 +26,7 @@ const ctx = useFeeWorld();
 
 beforeAll(() => registerInventoryHandlers());
 
-const SEEDS = (process.env.SIM_SEEDS || '1,2,3').split(',').map(Number);
+const SEEDS = (process.env.SIM_SEEDS || '1,3,108').split(',').map(Number);
 const DAYS = Number(process.env.SIM_DAYS || 840);
 const STUDENTS = 20;
 const REGISTRATION = 'ANNUAL';

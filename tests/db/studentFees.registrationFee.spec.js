@@ -407,17 +407,37 @@ describe('a student who joins a class paid yearly during the year', () => {
     ]);
   });
 
-  test('who leaves it after a payment for it owes nothing more', async () => {
+  test('who leaves it after a payment for it owes nothing more, but a class with its own fee', async () => {
+    // Its yearly fee includes the registration fee.
+    const included = await ctx.groupWithClass({
+      payment_frequency: 'ANNUAL',
+      annual_fee: 0,
+      class_year_fee: 200,
+    });
+    const special = await addClass(ctx, {
+      ...{ age_group_id: monthly.ageGroupId, fee_type: 'special', monthly_fee: 15 },
+    });
     const student = await ctx.addStudent({ classIds: [yearly.classId] });
-    await ctx.pay(student, 100);
+    const allIncluded = await ctx.addStudent({ classIds: [included.classId] });
+    const toSpecial = await ctx.addStudent({ classIds: [included.classId] });
+    for (const id of [student, allIncluded, toSpecial]) await ctx.pay(id, 100);
     ctx.today(2026, 11, 5);
 
     await saveStudent(student, { classIds: [] });
-    await billEverything(student);
+    await saveStudent(allIncluded, { classIds: [] });
+    await saveStudent(toSpecial, { classIds: [special] });
+    for (const id of [student, allIncluded, toSpecial]) await billEverything(id);
 
-    expect(billed(student)).toEqual([
-      [REGISTRATION, 20, 20],
-      [CLASS_YEAR, 300, 80],
+    expect([student, allIncluded, toSpecial].map(billed)).toEqual([
+      [
+        [REGISTRATION, 20, 20],
+        [CLASS_YEAR, 300, 80],
+      ],
+      [[CLASS_YEAR, 200, 100]],
+      [
+        [CLASS_YEAR, 200, 100],
+        [MONTH, 15, 0],
+      ],
     ]);
   });
 
