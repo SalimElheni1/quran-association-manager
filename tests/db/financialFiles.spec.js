@@ -51,12 +51,17 @@ async function save(name) {
 // The right-to-left marks that the long dates hold.
 const withoutMarks = (value) => (typeof value === 'string' ? value.replace(/\u200f/g, '') : value);
 
-/** The rows of a saved Excel report: the values of the filled cells, merged cells once. */
-async function savedRows(name) {
+/** The sheet of a saved Excel report. */
+async function savedSheet(name) {
   const book = new ExcelJS.Workbook();
   await book.xlsx.readFile(await save(name));
+  return book.worksheets[0];
+}
+
+/** The rows of a saved Excel report: the values of the filled cells, merged cells once. */
+async function savedRows(name) {
   const rows = [];
-  book.worksheets[0].eachRow((row) => {
+  (await savedSheet(name)).eachRow((row) => {
     const values = [];
     row.eachCell((cell) => {
       const repeated = cell.isMerged && cell.master.address !== cell.address;
@@ -210,6 +215,23 @@ test('the financial summary file: the totals and the lines that make them up', a
     ['استرجاع رسوم', '60.000 د.ت'],
     ['كراء وفواتير', '40.500 د.ت'],
   ]);
+});
+
+test('the financial summary file is laid out to be printed', async () => {
+  const sheet = await savedSheet('summary.xlsx');
+  const cell = (start) => {
+    let found;
+    sheet.eachRow((row) => {
+      const first = row.getCell(1);
+      if (String(first.value).startsWith(start)) found = first;
+    });
+    return found;
+  };
+
+  expect(cell('التقرير المالي').font).toMatchObject({ size: 16, bold: true });
+  expect(cell('التقرير المالي').alignment).toMatchObject({ horizontal: 'center' });
+  // One long line lists every income: without wrapping, the page shows only its beginning.
+  expect(cell('التبرعات العينية (').alignment).toMatchObject({ wrapText: true });
 });
 
 test('the Word report: the same totals and lines', async () => {

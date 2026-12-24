@@ -141,8 +141,9 @@ function applyArabicStyling(worksheet) {
   worksheet.views = [{ rightToLeft: true }];
   worksheet.eachRow((row) => {
     row.eachCell((cell) => {
-      cell.alignment = { horizontal: 'right', vertical: 'middle' };
-      cell.font = { name: 'Traditional Arabic', size: 12 };
+      // What the report set on a cell (bold, size, centring, wrapping) stays.
+      cell.alignment = { horizontal: 'right', vertical: 'middle', ...cell.alignment };
+      cell.font = { name: 'Traditional Arabic', size: 12, ...cell.font };
     });
   });
 }

@@ -1,9 +1,12 @@
 // users:add / users:update against a real database, with the real validation: the roles a
 // Superadmin gives an account are checked like every other field.
 const { useRealDb } = require('./helpers/realDb');
+const { registerAuthHandlers } = require('../../src/main/handlers/authHandlers');
 const { registerUserHandlers } = require('../../src/main/handlers/userHandlers');
 
-const ctx = useRealDb({ register: [registerUserHandlers] });
+const ctx = useRealDb({
+  register: [registerUserHandlers, () => registerAuthHandlers(async () => {})],
+});
 
 const rolesOf = (userId) =>
   ctx
@@ -71,5 +74,34 @@ describe('users:update: roles', () => {
     await update({ first_name: 'Samira' });
 
     expect(rolesOf(userId)).toEqual(['SessionSupervisor']);
+  });
+});
+
+// The first-run setup takes letters, digits and «_».
+describe('a user name with «_»', () => {
+  test('is accepted by the users screen', async () => {
+    await update({ username: 'samira_b' });
+
+    expect(ctx.get('SELECT username FROM users WHERE id = ?', [userId])).toEqual({
+      username: 'samira_b',
+    });
+  });
+
+  test('does not stop the first Superadmin from saving their profile', async () => {
+    ctx.run("UPDATE users SET username = 'admin_1' WHERE id = ?", [ctx.user.id]);
+    const { profile } = await ctx.invoke('auth:getProfile');
+    const names = { first_name: 'منى', last_name: 'التونسي' };
+    const numbers = { national_id: '12345678', phone_number: '22123456' };
+
+    const result = await ctx.invoke('auth:updateProfile', {
+      profileData: { ...profile, ...names, ...numbers },
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(ctx.get('SELECT * FROM users WHERE id = ?', [ctx.user.id])).toMatchObject({
+      username: 'admin_1',
+      ...names,
+      ...numbers,
+    });
   });
 });
