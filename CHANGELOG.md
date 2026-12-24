@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-22
+## [1.5.0] - 2026-12-24
 
 The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`); the screens,
 the billing rules and the stored data stay the same, apart from the fixes below. No database
@@ -19,8 +19,23 @@ migration in this version.
   the reports count it on its own line. It does not settle a student's charges: fees billed in the
   app are still paid from the student fees tab.
 
+### Changed
+
+- **The income list is filtered by «نوع المدخول»** instead of the category: student fees, cash
+  donation, membership, monthly registration, activity, in-kind donation and other income. Student
+  fees could not be filtered before, and memberships and activities came with the donations.
+- The fee rules, transactions, Excel import, export and restore each have their own modules, with no
+  import loop left between them; `tests/architecture.spec.js` keeps it so.
+
 ### Fixed
 
+- **An income printed again from the list is a receipt («وصل استلام»)**, no longer a payment order
+  («إذن بالدفع»), and a receipt names a membership, monthly registration or activity instead of
+  «التبرعات النقدية».
+- **Income list:** amounts are green, not red; student fees and in-kind donations show their type in
+  Arabic instead of `fee_payment` or «-».
+- **Expenses list:** fee refunds («استرجاع رسوم») can be filtered, and the «نوع المدخول» column is gone.
+- **Both lists** number their rows on from one page to the next.
 - **The Word export shows the national logo in the installed app.** It looked for the app's own
   logo in a folder that exists only in development, so the document had one only if a logo had been
   uploaded in the settings.
@@ -39,11 +54,6 @@ migration in this version.
 
 - **Teachers, users and classes:** a search is sent once typing pauses, as for the students, and a
   changed filter asks the database once instead of twice.
-
-### Changed
-
-- The fee rules, transactions, Excel import, export and restore each have their own modules, with no
-  import loop left between them; `tests/architecture.spec.js` keeps it so.
 
 ## [1.4.4] - 2026-12-21
 

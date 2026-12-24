@@ -37,28 +37,6 @@ function TransactionTable({
     return <Badge bg={variants[method] || 'secondary'}>{labels[method] || method}</Badge>;
   };
 
-  const getTranslatedIncomeType = (transaction) => {
-    // Special handling for student fee transactions with CUSTOM receipt_type
-    if (transaction.category === 'رسوم الطلاب' && transaction.receipt_type === 'CUSTOM') {
-      return 'رسوم الطلاب';
-    }
-
-    // Use the translated receipt_type from backend if available
-    if (transaction.receipt_type_display && transaction.receipt_type_display !== 'CUSTOM') {
-      return transaction.receipt_type_display;
-    }
-
-    // Fallback translations
-    const translations = {
-      MONTHLY: 'رسوم شهرية',
-      ANNUAL: 'رسوم سنوية',
-      SPECIAL: 'رسوم خاصة',
-      'رسوم الطلاب': 'رسوم الطلاب',
-    };
-
-    return translations[transaction.receipt_type] || transaction.receipt_type || '-';
-  };
-
   if (loading) {
     return (
       <div className="text-center p-4">
@@ -93,7 +71,8 @@ function TransactionTable({
     );
   }
 
-  const isIncomeTable = transactions.length > 0 && transactions[0].type === 'INCOME';
+  const isIncomeTable = transactions[0].type === 'INCOME';
+  const firstNumber = pagination ? (pagination.page - 1) * pagination.limit + 1 : 1;
 
   const tableComponent = (
     <Table striped bordered hover responsive className="transactions-table">
@@ -103,7 +82,7 @@ function TransactionTable({
           <th>التاريخ</th>
           {!compact && <th>رقم الوصل</th>}
           <th>الفئة</th>
-          {!compact && <th>نوع المدخول</th>}
+          {!compact && isIncomeTable && <th>نوع المدخول</th>}
           <th>المبلغ</th>
           {!compact && <th>طريقة الدفع</th>}
           {!compact && <th>إجراءات</th>}
@@ -112,19 +91,19 @@ function TransactionTable({
       <tbody>
         {transactions.map((transaction, index) => (
           <tr key={transaction.id}>
-            <td>{index + 1}</td>
+            <td>{firstNumber + index}</td>
             <td>{formatDate(transaction.transaction_date)}</td>
             {!compact && <td>{transaction.voucher_number || '-'}</td>}
             <td>
-              {isIncomeTable ? transaction.category || '-' : transaction.category}
+              {transaction.category || '-'}
               {transaction.voided_at && (
                 <Badge bg="secondary" className="ms-2">
                   ملغاة
                 </Badge>
               )}
             </td>
-            {!compact && <td>{getTranslatedIncomeType(transaction)}</td>}
-            <td className={transaction.type === 'INCOME' ? 'text-success' : 'text-danger'}>
+            {!compact && isIncomeTable && <td>{transaction.income_type || '-'}</td>}
+            <td className={isIncomeTable ? 'text-success' : 'text-danger'}>
               {formatTND(transaction.amount)} د.ت
             </td>
             {!compact && <td>{getPaymentMethodBadge(transaction.payment_method)}</td>}

@@ -86,3 +86,47 @@ describe('transactions:get, filters', () => {
     expect(ids(await page({ showVoided: true, page: 1 }))).toEqual([voided.id]);
   });
 });
+
+describe('transactions:get, income types', () => {
+  const { INCOME_TYPE_LABELS } = require('../../src/main/services/finance/incomeTypes');
+
+  test('every income has exactly one of the types the screen filters by', async () => {
+    const cash = 'التبرعات النقدية';
+    const stored = (category, receiptType) =>
+      Number(
+        ctx.run(
+          `INSERT INTO transactions (type, category, receipt_type, amount, transaction_date, account_id)
+           VALUES ('INCOME', ?, ?, 10, '2026-10-05', 1)`,
+          [category, receiptType],
+        ).lastInsertRowid,
+      );
+    const expected = {
+      'رسوم الطلاب': [stored('رسوم الطلاب', 'fee_payment'), stored('رسوم الطلاب', null)],
+      'تبرع نقدي': [stored(cash, 'تبرع'), stored(cash, null), stored(cash, '')],
+      انخراط: [stored(cash, 'انخراط')],
+      'ترسيم شهري': [stored(cash, 'ترسيم شهري')],
+      نشاط: [stored(cash, 'نشاط')],
+      'تبرع عيني': [stored('التبرعات العينية', null)],
+      // «معلوم الترسيم» is a category of older versions.
+      'مداخيل أخرى': [stored('مداخيل أخرى', null), stored('معلوم الترسيم', null)],
+    };
+    await add({ type: 'EXPENSE', category: 'نفقات متنوعة' });
+    expect(Object.keys(expected).sort()).toEqual([...INCOME_TYPE_LABELS].sort());
+
+    for (const [incomeType, rows] of Object.entries(expected)) {
+      const result = await page({ incomeType, page: 1, limit: 25 });
+      expect(ids(result).sort((a, b) => a - b)).toEqual(rows);
+      expect(result.total).toBe(rows.length);
+      expect(new Set(result.transactions.map((t) => t.income_type))).toEqual(new Set([incomeType]));
+    }
+  });
+
+  test('a row keeps its type as a code, and an expense has no income type', async () => {
+    await add();
+    await add({ type: 'EXPENSE', category: 'نفقات متنوعة' });
+    const [income] = (await page({ page: 1 })).transactions;
+    const [expense] = (await page({ type: 'EXPENSE', page: 1 })).transactions;
+    expect(income.type).toBe('INCOME');
+    expect(expense).toMatchObject({ type: 'EXPENSE', income_type: null });
+  });
+});

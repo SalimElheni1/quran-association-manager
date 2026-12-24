@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
+import { CASH_INCOME_TYPES } from '@renderer/utils/incomeTypes';
 import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
 import InKindFields from '@renderer/components/financial/transactionForm/InKindFields';
 import MoneyFields from '@renderer/components/financial/transactionForm/MoneyFields';
@@ -10,7 +11,6 @@ import {
   CASH_DONATION_CATEGORY,
   CASH_LIMIT_MESSAGE,
   formTitle,
-  INCOME_TYPES,
   initialFormData,
   toSavedTransaction,
 } from '@renderer/components/financial/transactionForm/transactionForm';
@@ -173,7 +173,7 @@ function TransactionModal({
                   required
                 >
                   <option value="">اختر نوع المدخول</option>
-                  {INCOME_TYPES.map((incomeType) => (
+                  {CASH_INCOME_TYPES.map((incomeType) => (
                     <option key={incomeType} value={incomeType}>
                       {incomeType}
                     </option>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, Button } from 'react-bootstrap';
 import PrintIcon from '@renderer/components/icons/PrintIcon';
 import { formatTND } from '@renderer/utils/money';
+import { receiptCategory } from '@renderer/utils/incomeTypes';
 import {
   IN_KIND_CATEGORY,
   parseInKindDetails,
@@ -68,7 +69,9 @@ function VoucherPrintModal({ show, transaction, onHide }) {
               </tr>
               <tr>
                 <th>الفئة:</th>
-                <td>{transaction.category || transaction.category_name || 'رسوم الطلاب'}</td>
+                <td>
+                  {receiptCategory(transaction) || transaction.category_name || 'رسوم الطلاب'}
+                </td>
               </tr>
               <tr>
                 <th>المبلغ:</th>

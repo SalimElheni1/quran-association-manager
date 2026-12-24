@@ -2,9 +2,6 @@ import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
 import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
 
 export const CASH_DONATION_CATEGORY = 'التبرعات النقدية';
-// «نوع المدخول» of a cash income. Keep in step with TRANSACTION_RECEIPT_TYPES in
-// src/main/excelImport/transactionRow.js, which refuses any other in an imported file.
-export const INCOME_TYPES = ['تبرع', 'انخراط', 'ترسيم شهري', 'نشاط'];
 export const CASH_LIMIT_MESSAGE = 'المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي';
 
 /** What the form starts with: a new transaction, or the stored one to edit. */

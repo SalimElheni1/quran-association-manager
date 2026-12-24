@@ -113,6 +113,16 @@ test.describe('financials', () => {
     const row = activePane(page).locator('tbody tr', { hasText: 'E2E-REG-1' });
     await expect(row).toContainText('ترسيم شهري');
 
+    // The filter tells it from a donation, and the reprinted receipt is a receipt, not a payment order.
+    await addIncome(page, { voucher: 'E2E-DON-1', amount: 20 });
+    const filter = activePane(page).getByRole('combobox', { name: 'نوع المدخول' });
+    await filter.selectOption('ترسيم شهري');
+    await expect(activePane(page).locator('tbody tr')).toHaveCount(1);
+    await expect(row.locator('td.text-success')).toBeVisible();
+    await row.getByRole('button', { name: 'طباعة الوصل' }).click();
+    await expect(modal(page).locator('.voucher-table')).toContainText('ترسيم شهري');
+    await closeVoucherModal(page, 'وصل استلام');
+
     await openTab(page, 'لوحة التحكم');
     await expect(activePane(page)).toContainText('ترسيم شهري');
   });

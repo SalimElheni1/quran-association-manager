@@ -35,7 +35,8 @@ One row per movement of money.
 | `category` | A category name (`categories`, per type). Defaults: income «التبرعات النقدية», «التبرعات العينية», «مداخيل أخرى»; expenses «منح ومرتبات», «كراء وفواتير», «الفعاليات والتكوين والتنقلات», «المسابقات والجوائز», «لوازم مكتبية وصيانة», «نفقات متنوعة». |
 | `payment_method` | `CASH`, `CHECK` (`check_number`) or `TRANSFER`; NULL for in-kind donations |
 | `voucher_number` | Unique among transactions that are not voided, typed by the user (required, except for in-kind donations); can be corrected when editing. Excel imports without one get `R-YYYY-NNNN` (income) / `P-YYYY-NNNN` (expense) from `voucherService.js`. |
-| `receipt_number`, `receipt_type` | Receipt from a receipt book, when one is used |
+| `receipt_number` | Receipt from a receipt book, when one is used |
+| `receipt_type` | For a cash income, its type: تبرع, انخراط, ترسيم شهري or نشاط. `fee_payment` on fee payments and refunds. |
 | `account_id` | The account the money goes into or out of. It must exist and be active (`is_active`) when it is set; a transaction on an account deactivated since stays editable. |
 | `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…) |
 | `donor_cin` | The donor's (or payee's) national ID card number: 8 digits, optional (migration 065). Printed on the receipt; personal data, never logged. |
@@ -65,6 +66,10 @@ Rules:
   number. Their type, category, amount, date, account, voucher (receipt) number, payment method,
   cheque number, student (`related_entity_*`) and `receipt_type` are refused. Voiding a payment
   from the ledger voids it the way the fees tab does; a refund cannot be voided on its own.
+- **Income type** («نوع المدخول» in the income list, `income_type` in `transactions:get`, and its
+  `incomeType` filter): one label per income, derived from `category` and `receipt_type` by
+  `INCOME_TYPE_SQL` (`services/finance/incomeTypes.js`). Categories of older versions come under
+  «مداخيل أخرى».
 - **Void, not delete (migration 061):** deleting a transaction voids it (`voided_at` /
   `voided_by`). It stays in history marked «ملغاة» («عرض الملغاة» on the income and expense
   lists), its amount is taken back out of the account balance, and it no longer counts in totals,

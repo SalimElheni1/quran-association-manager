@@ -2,10 +2,48 @@ import React from 'react';
 import { Row, Col, Form, InputGroup } from 'react-bootstrap';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
 import { useCategories } from '@renderer/hooks/useCategories';
+import { INCOME_TYPE_LABELS } from '@renderer/utils/incomeTypes';
+
+// Recorded by the student fees tab only: not a category the expense form offers.
+const FEE_REFUND_CATEGORY = 'استرجاع رسوم';
+
+/** Incomes are filtered by what the table shows under «نوع المدخول». */
+const IncomeTypeSelect = ({ value, onChange }) => (
+  <Form.Select
+    value={value || ''}
+    onChange={(e) => onChange('incomeType', e.target.value)}
+    className="filter-select"
+    aria-label="نوع المدخول"
+  >
+    <option value="">كل الأنواع</option>
+    {INCOME_TYPE_LABELS.map((label) => (
+      <option key={label} value={label}>
+        {label}
+      </option>
+    ))}
+  </Form.Select>
+);
+
+const ExpenseCategorySelect = ({ value, onChange }) => {
+  const { categories } = useCategories('EXPENSE');
+  return (
+    <Form.Select
+      value={value || ''}
+      onChange={(e) => onChange('category', e.target.value)}
+      className="filter-select"
+      aria-label="الفئة"
+    >
+      <option value="">كل الفئات</option>
+      {[...categories.map((category) => category.name), FEE_REFUND_CATEGORY].map((name) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </Form.Select>
+  );
+};
 
 function TransactionFilters({ type, filters, onChange }) {
-  const { categories } = useCategories(type);
-
   // Other filters change what the pages hold: start again from the first page.
   const handleChange = (field, value) => {
     onChange({ ...filters, [field]: value, page: 1 });
@@ -29,18 +67,11 @@ function TransactionFilters({ type, filters, onChange }) {
         </Col>
 
         <Col xs={12} md={3} lg={3}>
-          <Form.Select
-            value={filters.category || ''}
-            onChange={(e) => handleChange('category', e.target.value)}
-            className="filter-select"
-          >
-            <option value="">كل الفئات</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.name}>
-                {cat.name}
-              </option>
-            ))}
-          </Form.Select>
+          {type === 'INCOME' ? (
+            <IncomeTypeSelect value={filters.incomeType} onChange={handleChange} />
+          ) : (
+            <ExpenseCategorySelect value={filters.category} onChange={handleChange} />
+          )}
         </Col>
 
         <Col xs={6} md={2} lg={2}>

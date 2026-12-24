@@ -184,6 +184,12 @@ test.describe('student fees', () => {
 
     await page.getByRole('tab', { name: 'المداخيل' }).click();
     const row = page.locator('.tab-pane.active tbody tr', { hasText: 'FEE-INCOME' });
+    await page
+      .locator('.tab-pane.active')
+      .getByRole('combobox', { name: 'نوع المدخول' })
+      .selectOption('رسوم الطلاب');
+    await expect(row).toBeVisible();
+    await expect(row).not.toContainText('fee_payment');
 
     // Changing its amount here would leave the student's charges out of step: refused
     await row.getByRole('button', { name: 'تعديل العملية' }).click();

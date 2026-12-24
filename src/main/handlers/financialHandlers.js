@@ -12,6 +12,7 @@ const { requireRoles } = require('../authMiddleware');
 const { getUserIdForEvent } = require('../sessionManager');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { translateTransaction, translateArray } = require('../utils/translations');
+const { INCOME_TYPE_SQL } = require('../services/finance/incomeTypes');
 const {
   DUPLICATE_VOUCHER_MESSAGE,
   isDuplicateVoucherError,
@@ -40,10 +41,11 @@ async function handleGetTransactions(event, filters) {
       return [];
     }
 
-    const { type, category, startDate, endDate, accountId, searchTerm } = filters || {};
+    const { type, category, incomeType, startDate, endDate, accountId, searchTerm } = filters || {};
 
     let sql = `
-      SELECT t.*, a.name as account_name, u.username as created_by
+      SELECT t.*, a.name as account_name, u.username as created_by,
+             CASE WHEN t.type = 'INCOME' THEN ${INCOME_TYPE_SQL} END as income_type
       FROM transactions t
       LEFT JOIN accounts a ON t.account_id = a.id
       LEFT JOIN users u ON t.created_by_user_id = u.id
@@ -58,6 +60,10 @@ async function handleGetTransactions(event, filters) {
     if (category) {
       sql += ' AND t.category = ?';
       params.push(category);
+    }
+    if (incomeType) {
+      sql += ` AND t.type = 'INCOME' AND ${INCOME_TYPE_SQL} = ?`;
+      params.push(incomeType);
     }
     // Each bound applies on its own: «from» alone or «until» alone is a valid filter.
     if (startDate) {
