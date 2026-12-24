@@ -3,9 +3,9 @@
 // failed once the bug is fixed. Then change `test.failing` to `test` and move it to the spec of
 // its feature.
 const path = require('path');
-const ExcelJS = require('exceljs');
 const { dialog } = require('electron');
 const { useFeeWorld } = require('../helpers/feeWorld');
+const { importRows: importSheetRows } = require('../helpers/importSheet');
 const { registerAttendanceHandlers } = require('../../../src/main/handlers/attendanceHandlers');
 const { registerImportHandlers } = require('../../../src/main/handlers/importHandlers');
 const { registerInventoryHandlers } = require('../../../src/main/handlers/inventoryHandlers');
@@ -34,21 +34,7 @@ beforeEach(() => {
   ctx.run("INSERT INTO students (name, matricule, status) VALUES ('طالب', 'S-0901', 'active')");
 });
 
-let fileCounter = 0;
-
-/** Imports one sheet holding the given rows (`{ header: cell value }`), as the wizard does. */
-async function importRows(sheetName, ...rows) {
-  const headers = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet(sheetName);
-  sheet.addRow([sheetName]);
-  sheet.addRow(headers);
-  rows.forEach((row) => sheet.addRow(headers.map((header) => row[header] ?? null)));
-  const file = path.join(ctx.dir, `known-bugs-${++fileCounter}.xlsx`);
-  await book.xlsx.writeFile(file);
-  const { data } = await ctx.invoke('import:excel', file, [sheetName]);
-  return data;
-}
+const importRows = (sheetName, ...rows) => importSheetRows(ctx, sheetName, ...rows);
 
 // A date typed in Excel: the cell holds a date, not text.
 const dateCell = new Date(Date.UTC(2015, 4, 10));
@@ -102,6 +88,29 @@ describe('finding 13: a cell that holds a real Excel date', () => {
     const [table, column] = stored.split('.');
     expect(ctx.get(`SELECT ${column} AS date FROM ${table} ORDER BY rowid DESC LIMIT 1`)).toEqual({
       date: '2015-05-10',
+    });
+  });
+});
+
+describe('finding 13: a cell that holds a formula or partly formatted text', () => {
+  // What Excel shows in both cells is 30 or «سالم التونسي».
+  test.failing('is read as the value Excel shows', async () => {
+    const formula = await importRows('المخزون', {
+      'اسم العنصر': 'كراسي',
+      الفئة: 'أثاث',
+      الكمية: 10,
+      'قيمة الوحدة': { formula: '300/10', result: 30 },
+    });
+    const formatted = await importRows('الطلاب', {
+      'الاسم واللقب': {
+        richText: [{ text: 'سالم ', font: { bold: true } }, { text: 'التونسي' }],
+      },
+    });
+
+    expect([...formula.errors, ...formatted.errors]).toEqual([]);
+    expect(ctx.get('SELECT unit_value FROM inventory_items')).toEqual({ unit_value: 30 });
+    expect(ctx.get('SELECT name FROM students ORDER BY id DESC LIMIT 1')).toEqual({
+      name: 'سالم التونسي',
     });
   });
 });
@@ -215,4 +224,39 @@ test.failing('finding 31: an imported student is billed like one added by hand',
 
   expect(ctx.billedMonths(byHand)).toEqual(['2026-2027-10']);
   expect(ctx.billedMonths(id)).toEqual(['2026-2027-10']);
+});
+
+// The template has a column for the record's number in these two sheets as well, but the import
+// does not read it there.
+describe('finding 33: a corrected row that holds the number of its record', () => {
+  test.failing('does not record the money a second time', async () => {
+    const donation = {
+      النوع: 'مدخول',
+      الفئة: 'التبرعات النقدية',
+      'نوع الوصل': 'تبرع',
+      المبلغ: 100,
+      التاريخ: '2026-10-05',
+      'طريقة الدفع': 'نقدي',
+    };
+    await importRows('العمليات المالية', donation);
+    const { matricule } = ctx.get('SELECT matricule FROM transactions');
+
+    await importRows('العمليات المالية', {
+      'الرقم التسلسلي': matricule,
+      ...donation,
+      الوصف: 'تبرع لشراء المصاحف',
+    });
+
+    expect(ctx.accountBalance()).toBe(100);
+  });
+
+  test.failing('does not add the quantity to the stock again', async () => {
+    const item = { 'اسم العنصر': 'كراسي', الفئة: 'أثاث', الكمية: 10, 'قيمة الوحدة': 30 };
+    await importRows('المخزون', item);
+    const { matricule } = ctx.get('SELECT matricule FROM inventory_items');
+
+    await importRows('المخزون', { 'الرقم التعريفي': matricule, ...item, 'قيمة الوحدة': 35 });
+
+    expect(ctx.get('SELECT quantity FROM inventory_items')).toEqual({ quantity: 10 });
+  });
 });

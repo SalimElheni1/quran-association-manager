@@ -2,17 +2,24 @@
 // yet. Each test describes the right behaviour and is marked `test.failing`: Jest reports it as
 // failed once the bug is fixed. Then change `test.failing` to `test` and move it to the spec of
 // its feature.
+const path = require('path');
+const ExcelJS = require('exceljs');
+const { dialog } = require('electron');
 const { useFeeWorld } = require('../helpers/feeWorld');
 const { registerAttendanceHandlers } = require('../../../src/main/handlers/attendanceHandlers');
 const { registerAuthHandlers } = require('../../../src/main/handlers/authHandlers');
 const { registerUserHandlers } = require('../../../src/main/handlers/userHandlers');
 const { fetchExportData } = require('../../../src/main/exportManager');
+const {
+  registerFinancialExportHandlers,
+} = require('../../../src/main/services/financialExportService');
 
 const ctx = useFeeWorld();
 
 beforeAll(() => {
   registerAttendanceHandlers();
   registerAuthHandlers(async () => {});
+  registerFinancialExportHandlers();
   registerUserHandlers();
 });
 
@@ -150,4 +157,29 @@ describe('refunded payments', () => {
 
     expect(result).toBe('استرجاع بطلب من الولي');
   });
+});
+
+test.failing('finding 32: the Excel financial summary keeps the layout it is given', async () => {
+  jest.useRealTimers();
+  const file = path.join(ctx.dir, 'summary.xlsx');
+  jest.spyOn(dialog, 'showSaveDialog').mockResolvedValueOnce({ filePath: file });
+  await ctx.invoke('financial-export:financial-summary', {
+    period: { startDate: '2026-10-01', endDate: '2026-10-31' },
+  });
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(file);
+  const sheet = book.worksheets[0];
+  const below = (label) => {
+    let found;
+    sheet.eachRow((row, number) => {
+      if (row.getCell(1).value === label) found = number + 1;
+    });
+    return sheet.getCell(found, 1);
+  };
+
+  // The title is large, bold and centred, and the line that lists every income wraps: without
+  // that, the page shows only its beginning.
+  expect(sheet.getCell('A3').font).toMatchObject({ size: 16, bold: true });
+  expect(sheet.getCell('A3').alignment).toMatchObject({ horizontal: 'center' });
+  expect(below('المداخيل:').alignment).toMatchObject({ wrapText: true });
 });
