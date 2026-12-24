@@ -5,6 +5,7 @@ const { generateMatricule } = require('../services/matriculeService');
 const { requireRoles } = require('../authMiddleware');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
+const { searchCondition } = require('../utils/searchKey');
 const { handleAddTransaction } = require('./financialHandlers');
 
 // --- Generic Error Handler ---
@@ -28,8 +29,9 @@ async function handleGetInventoryItems(_, filters = {}) {
   const params = [];
 
   if (search) {
-    sql += ' AND (item_name LIKE ? OR category LIKE ? OR location LIKE ? OR matricule LIKE ?)';
-    params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+    const found = searchCondition(['item_name', 'category', 'location', 'matricule'], search);
+    sql += ` AND ${found.sql}`;
+    params.push(...found.params);
   }
 
   if (category && category !== 'الكل') {

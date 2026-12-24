@@ -16,6 +16,7 @@ const {
   clearPendingDbKey,
 } = require('../main/keyManager');
 const { log, error: logError, warn: logWarn } = require('../main/logger');
+const { searchKey } = require('../main/utils/searchKey');
 
 // --- Refactor: `db` is now a better-sqlite3 instance ---
 let db; // This will hold our database connection object
@@ -493,6 +494,9 @@ async function initializeDatabase({ migrations } = {}) {
     if (getPendingDbKey() && !openWithKey(dbPath, getPendingDbKey())) {
       clearPendingDbKey();
     }
+
+    // search_key(text): how the search boxes compare names.
+    db.function('search_key', { deterministic: true }, searchKey);
 
     // PRAGMAs
     db.pragma('journal_mode = WAL');

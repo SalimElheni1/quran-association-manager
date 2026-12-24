@@ -8,6 +8,7 @@ const { error: logError } = require('../logger');
 const { toSqliteValues, invalidDataError, getUserRoleNames } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { translateUser } = require('../utils/translations');
+const { searchCondition } = require('../utils/searchKey');
 const sessionManager = require('../sessionManager');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { LAST_SUPERADMIN_MESSAGE, isLastActiveSuperadmin } = require('../services/superadminRule');
@@ -49,10 +50,12 @@ function registerUserHandlers() {
       const params = [];
 
       if (filters?.searchTerm) {
-        sql +=
-          ' AND (u.username LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ? OR u.matricule LIKE ?)';
-        const searchTerm = `%${filters.searchTerm}%`;
-        params.push(searchTerm, searchTerm, searchTerm, searchTerm);
+        const search = searchCondition(
+          ['u.username', 'u.first_name', 'u.last_name', 'u.matricule'],
+          filters.searchTerm,
+        );
+        sql += ` AND ${search.sql}`;
+        params.push(...search.params);
       }
       if (filters?.statusFilter && filters.statusFilter !== 'all') {
         sql += ' AND u.status = ?';

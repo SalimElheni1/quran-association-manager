@@ -5,6 +5,7 @@ const { log, error: logError } = require('../logger');
 const { toSqliteValues, invalidDataError } = require('../utils/handlerData');
 const { mapCategory } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
 const chargeSync = require('../services/fees/chargeSync');
@@ -92,8 +93,9 @@ function registerClassHandlers() {
     `;
     const params = [];
     if (filters?.searchTerm) {
-      sql += ' AND c.name LIKE ?';
-      params.push(`%${filters.searchTerm}%`);
+      const search = searchCondition(['c.name'], filters.searchTerm);
+      sql += ` AND ${search.sql}`;
+      params.push(...search.params);
     }
     if (filters?.status) {
       sql += ' AND c.status = ?';

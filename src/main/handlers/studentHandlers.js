@@ -21,6 +21,7 @@ const { toSqliteValues, invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { translateStudent } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const sessionManager = require('../sessionManager');
 const { CHANNEL_ROLES } = require('../ipcSecurity');
@@ -162,8 +163,9 @@ function registerStudentHandlers() {
           const params = [];
 
           if (filters?.searchTerm) {
-            conditions.push('(s.name LIKE ? OR s.matricule LIKE ?)');
-            params.push(`%${filters.searchTerm}%`, `%${filters.searchTerm}%`);
+            const search = searchCondition(['s.name', 's.matricule'], filters.searchTerm);
+            conditions.push(search.sql);
+            params.push(...search.params);
           }
           if (filters?.genderFilter && filters.genderFilter !== 'all') {
             conditions.push('s.gender = ?');

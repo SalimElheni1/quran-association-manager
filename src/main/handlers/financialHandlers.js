@@ -10,6 +10,7 @@ const { error: logError } = require('../logger');
 const { invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { getUserIdForEvent } = require('../sessionManager');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { translateTransaction, translateArray } = require('../utils/translations');
 const { INCOME_TYPE_SQL } = require('../services/finance/incomeTypes');
@@ -79,9 +80,12 @@ async function handleGetTransactions(event, filters) {
       params.push(accountId);
     }
     if (searchTerm) {
-      sql +=
-        ' AND (t.description LIKE ? OR t.related_person_name LIKE ? OR t.voucher_number LIKE ?)';
-      params.push(`%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`);
+      const search = searchCondition(
+        ['t.description', 't.related_person_name', 't.voucher_number', 't.matricule'],
+        searchTerm,
+      );
+      sql += ` AND ${search.sql}`;
+      params.push(...search.params);
     }
 
     // Check if pagination is requested
