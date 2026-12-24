@@ -1,152 +1,402 @@
 # Full review of release 1.5.0 (December 2026)
 
 A review of the whole app at `release-1.5.0` (`de9c416`): main process, database, money, people,
-imports and exports, and the screens. A finding is listed here only after it was reproduced
-against a real, migrated SQLite database through the IPC handlers the app registers, or in the
-running app. The app's code was not changed by this review.
+imports and exports, and the screens. The app's code was not changed; the review adds tests and
+this report.
 
-The earlier reviews (`review-2026-10.md`, `review-2026-12.md`, `review-2026-12-structure.md`) and
-their open items are not repeated.
+A numbered finding is listed only after it was reproduced, against a real, migrated SQLite database
+through the IPC handlers the app registers, or in the running app. What is known only from reading
+the code has its own section at the end. The earlier reviews (`review-2026-10.md`,
+`review-2026-12.md`, `review-2026-12-structure.md`) and their open items are not repeated.
 
-## Progress
+## Summary
 
-> Working section, removed when the review is finished. A resumed session reads this first.
+- **The money logic holds up.** Random school years, six years of data for 1,000 students, the
+  real-world scenario and the report files read back by hand show no error in payments, credits,
+  refunds, voids, account balances or report totals. What goes wrong with money is around it: fees
+  that are not billed again after a late change (6, 7, 18), receipts cut by the printer (11), rows
+  imported twice (33).
+- **Backups are the weak point.** A database that ever ran a version from 1.0.1-beta to 1.1.0 makes
+  backups that can't be restored (1). A protection key made of digits only does not work (2). A
+  failed backup counts as a backup (4), and a restore that stops half-way leaves an app that can't
+  start (3).
+- **The Excel import is the least reliable feature** (13, 14, 15, 24, 25, 31, 33).
+- **The security layer was found sound**: sessions, roles, the IPC guard, passwords, navigation.
 
-- [x] Baseline of the untouched branch.
-- [x] Main process and screens read in full.
-- [x] Database checks: backup and restore, billing, attendance, imports, exports.
-- [x] Upgrade from the databases of old releases, then backup and restore.
-- [x] Suspected screen bugs checked in the running app.
-- [ ] Last small suspects (reports, searches, validation messages, logos, log file).
-- [ ] Real-world end-to-end run and a multi-year data set with money invariants.
-- [ ] Missing tests, then the final report (this list goes away).
+There are 34 numbered findings: 2 critical, 13 high and 19 medium. They are in the order in which
+fixing them is suggested. Findings 19, 22, 26 and 34 need a decision from the association first.
 
-## Baseline
+### What a branch can do today
 
-On 2026-12-24, before any change:
+- **Finding 1.** Restore a recent backup on another computer that holds no data to keep. If the
+  answer is «هذه النسخة الاحتياطية من إصدار أحدث من البرنامج», the branch is affected. Keep the
+  backups: a fixed version opens the ones already made.
+- **Finding 2.** Choose a protection key that contains a word, not only digits, then make a new
+  backup. The sign of the bug: the window that asks for the key comes back at every login.
+- **Finding 34.** If the branch used the app before October 2025, look at its income and expenses of
+  September 2025. If they are empty, that money is still in the database, but hidden.
+
+## What was checked
 
 | Check | Result |
 |---|---|
-| `npm run lint` | clean |
+| `npm run lint`, `vite build` | clean |
+| Jest, before this review | main process 1,103 tests, renderer 281: all pass |
+| `npm run test:db`, before this review | 365 tests pass |
+| Playwright, before this review | 134 tests pass |
+| Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass: 128 students, September to January, a year rollover, a backup restored on a fresh install |
+| Random school years (840 days each, about 750 operations, every total checked after each one) | 21 different runs, no money error |
+| The same simulation with 8 bugs put into a copy of the app on purpose | all 8 caught |
+| 1,000 students, 6 years, 72,000 payments (40.7 MB) | billing 158 ms, fees list 127 ms, a year of transactions 30 ms, a payment 11 ms, backup 6.9 s, restore 18 s |
+| Databases of 11 older releases, upgraded directly or step by step, backed up and restored | every row is kept; findings 1, 34 and L1 |
+| Cash ledger, financial summary, inventory files, Word report, read back | every figure matches a hand calculation |
+
+The simulation only changes fees and classes before the 25th of a month, because of findings 6
+and 7.
+
+The review ran on Linux. Not checked: the Windows installer and its updates, the Windows key store, a
+real printer (receipts were printed to PDF), and files held open by Excel on Windows.
+
+## Critical
+
+**1. Backups of the oldest databases can't be restored.** Versions 1.0.1-beta to 1.1.0 shipped
+migrations 011 to 024 under numbers that were shifted by one on 2025-10-11. A database that ever ran
+one of them keeps the old names in its `migrations` table. Since 1.4.2 every backup lists those
+names, and `readBackupMigrations` (`src/main/backupRestore/backupPackage.js:154`) refuses a name it
+does not know: «هذه النسخة الاحتياطية من إصدار أحدث من البرنامج».
+
+- Reproduced with databases built from the real schema and migrations of v1.0.3-beta, 1.0.3-beta
+  and v1.1.0, upgraded directly or through later releases. They open in 1.5.0 with every row, the
+  backup reports success, and the restore refuses it.
+- Manual, scheduled and pre-restore safety backups are all affected.
+- The README says one branch has used the app daily since August 2025, so it very likely ran one of
+  these versions.
+- Databases first installed with v1.1.3-beta or a later release restore correctly.
+- Fix: list only the migrations the app has today (`backupManager.js:163`), and accept the 14 old
+  names when reading. The second part also opens the backups already made. The names are in
+  `tests/db/known-bugs/backups.spec.js`.
+
+**2. A backup protection key made of digits only does not work.** Saving `22123456` reports success,
+but every setting that looks like a number is read back as a Number
+(`src/main/services/settingsStore.js:43`), and the code that uses the key expects text.
+
+- The settings then say that no key is set, and the window asking for one returns at every login.
+- A manual backup reports success but is encrypted with this computer's own key, so another computer
+  can't restore it with the protection key.
+- Every scheduled backup fails: «The "key" argument must be of type string».
+- Fix: keep a setting as text when its default is text.
+
+## High
+
+**3. A restore that stops half-way leaves an app that can't start.** Simulated: the disk fills up
+while the new database is being built. The message says «بقيت البيانات السابقة كما هي», but the next
+start fails with «file is not a database». The data is still there: `initializeDatabase`
+(`src/db/db.js:531`) forgets the connection without closing it, and `putPreviousDatabaseBack`
+(`src/main/backupRestore/databaseFiles.js:69`) leaves the new database's `-wal` beside the old one.
+Fix: close the connection, and remove `-wal` and `-shm` before putting the old file back.
+
+**4. A failed backup counts as a backup.** A failure is stored with the time of the attempt
+(`backupManager.js:292`), and neither the scheduler nor the reminder looks at `success`. A weekly
+backup that fails once is not tried again for 7 days, a monthly one for 30. In 60 days of failing
+daily backups the reminder never appeared. Fix: store and use the time of the last success.
+
+**5. Enter on «إلغاء» starts the restore.** In the restore's password window, with the password typed
+and the focus on «إلغاء», Enter replaces the database and restarts the app.
+`PasswordPromptModal.jsx:30` listens for Enter on the whole window. Fix: a real form with a submit
+button.
+
+**6. A change made after next month was billed leaves next month wrong.** Next month is billed from
+the 25th (`charge_generation_day`). On 27 October:
+
+- a 50% discount: October becomes 20, November stays 40;
+- a student moved from a special class (90) to the standard fee (40): November stays 90;
+- a student moved to an age group that pays yearly: the year's 300 is billed and November's 40 stays.
+
+The start-up in November does not correct it. Fix: pass `rebillLaterMonths` from `students:update`
+and `students:restore` (`studentHandlers.js:526`, `:590`), `classes:updateEnrollments`
+(`classHandlers.js:278`) and the fee group choice (`chargeSync.js:617`).
+
+**7. Editing or deleting a class never updates charges.** A special class changed from 90 to 60 on
+27 October keeps November at 90, and deleting the class keeps its charges. A class moved to a yearly
+age group on 5 October keeps October's unpaid 40, and the next start-up adds the year's 300 on top.
+Fix: bill the class's students again in `classes:update`, `classes:delete` and `classes:restore`.
+
+**8. Correcting an old attendance day deletes other students' records.** The page lists only students
+still active and enrolled, but `attendance:save` deletes the whole day first
+(`attendanceHandlers.js:83`). In a class of four where one has since left, one moved class and one was
+deleted, correcting the fourth leaves one record out of four. Fix: delete only the records of the
+students the page lists.
+
+**9. Editing an imported class can blank the whole app.** The import keeps a schedule it can't read
+(«السبت من 8 إلى 10») as plain text (`classRow.js:157`). «تعديل» on that class throws in
+`ClassFormModal.jsx:103`, nothing catches it, and the window stays empty until a restart. Fix: refuse
+such a schedule at import, read it safely in the form, and add an error boundary around the pages.
+
+**10. Unticking every role of a user makes them Administrator**, without a word
+(`UserFormModal.jsx:94`). Fix: refuse to save without a role.
+
+**11. Printed receipts are cut.** The receipt is printed inside its window, so it starts in the middle
+of the page and is limited to one page. On A4 the stamp box of the shortest receipt is cut in half;
+with a long description, or on A5, the signature and the stamp are missing. Fix: in
+`VoucherPrintModal.css`, hide everything else with `display: none` and give the window a normal
+position when printing.
+
+**12. Saving an age group also saves the other settings.** Its window sits inside the settings form,
+and its submit reaches that form. A half-typed yearly fee of 9 was stored, and billed to every
+student, by saving an age group. Fix: `e.stopPropagation()` in `AgeGroupsTab.jsx:134`.
+
+**13. A real Excel date is refused by the import** of students, teachers, classes, inventory,
+attendance and users: «SQLite3 can only bind numbers, strings, bigints, buffers, and null». Typing a
+date in Excel makes such a cell. A formula, or a cell with partly formatted text, refuses its row too.
+Only «العمليات المالية» reads cells correctly. Fix: read every sheet with `utils/importValues.js`.
+
+**14. A phone or identity number typed as a number is stored as `22123456.0`** (students, teachers,
+users). Saving such a student again is then refused, even without a change: «رقم الهاتف يجب أن يتكون من
+8 أرقام». Same fix as 13.
+
+**15. Inventory quantities typed as text are glued together.** 10 in stock plus `'5'` makes 105
+(`inventoryRow.js:48`). Same fix as 13.
+
+## Medium
+
+**16. No scheduled backup when the folder is missing at start.** With a USB stick plugged in after the
+app was opened, the scheduler never starts (`backupManager.js:394`) and nobody is told. Fix: check the
+folder at each run, not at start.
+
+**17. A backup is written straight over the file it replaces.** When the disk fills up meanwhile, a
+good 7,191-byte backup becomes a broken 100-byte one (`backupManager.js:267`). Fix: write to a
+temporary file, then rename it.
+
+**18. A student who leaves still owes the month billed ahead.** Set inactive on 27 October, the
+student keeps November's 40. A student who becomes exempt shows 80 owed on the details and 0 in the
+fees list. Fix: remove the unpaid months billed ahead (`chargeSync.js:366`).
+
+**19. A fee receipt can't have the number of an expense voucher** _(decision)_. With expense voucher
+101 recorded, a fee payment with receipt 101 is refused, while a donation with receipt 101 is accepted
+(`feePayments.js:65`). The user guide says that a number is used once across fees, income and
+expenses; the database allows it once per type. The code and the guide should agree on one rule.
+
+**20. A user name accepted by the setup can block the profile.** The first-run setup accepts
+`admin_1`; the profile then refuses every save, in English. Fix: use the setup's rule in
+`validationSchemas.js:155`.
+
+**21. Refunded payments are exported like normal ones.** A fees export of 40 and a refunded 600 adds
+up to 640 (`exportData.js:334`). Fix: leave refunded payments out, or mark them.
+
+**22. Cancelling an in-kind donation leaves its items in stock** _(decision)_, and the message does not
+say so. Either take them out, or tell the user to correct the stock.
+
+**23. A refund can't be edited at all**, not even its description, although the refusal says that the
+description can be: `voucher_number` is required and a refund has none
+(`validationSchemas.js:277`).
+
+**24. Words the import does not know are stored as typed, or refused in English.**
+
+- Stored: gender «ولد», status «نشط » with a space, civil status «متزوجة» (from the app's own
+  template), capacity «عشرون», class status «مفتوح».
+- Refused with a database message: fee category «معفى», attendance «متأخر», and for users «متطوع»,
+  «نشط» and «عزباء».
+- Dates typed as `05/10/2026` are stored as they are. In attendance they count as a success and show
+  as 10/05/2026.
+- Fix: accept a list of known words and dates per column, and refuse the rest in Arabic with the
+  accepted values.
+
+**25. «إنشاء قالب Excel» always fails on the attendance page**: no template sheet has that name
+(`export/excelTemplate.js:30`).
+
+**26. Guardian, emergency contact, health and school can't be exported from any screen** _(decision)_.
+The students page still hands these columns to the export window (`StudentsPage.jsx:235`), which
+stopped using them with the age groups of November 2025 (`e356876`). Bring them back, or remove them.
+
+**27. After eight hours the session ends without the app saying so.** Pages stay open with empty
+lists, some saying «لا يوجد طلاب مسجلون حالياً» as if the data were gone. The user has to press «خروج»
+and log in again. Fix: send the existing `force-logout` event when there is no session
+(`ipcSecurity.js:315`).
+
+**28. An emptied fee can't be saved.** The answer is «"annual_fee" must be a number» and nothing is
+stored. The billing-day box shows 25 again when it is emptied, and saving fails too
+(`FeesTab.jsx:105`). Fix: treat an empty box as 0, and as 25 for the day.
+
+**29. Students ticked for one class are still ticked for the next.** Ticks made in the enrolment
+window and then cancelled come back for the next class opened. Fix: clear them when
+`EnrollmentModal.jsx` opens.
+
+**30. Searches miss names written differently.** «احمد» does not find «أحمد بن علي», nor «فاطمه»
+«فاطمة», nor «هدي» «هدى», nor «محمد» «مُحمّد». A space before or after the name finds nothing, `%` and
+`_` list everybody, and the transactions search ignores the number shown in its list. Fix: compare
+names in one normal form.
+
+**31. Imported students have no charges until the next start-up.** Fix: bill them at the end of
+`studentRow.js`.
+
+**32. Two Excel reports lose their layout.** In «التقرير المالي» and «سجل الجرد» the bold, centred and
+wrapped cells are reset at the end (`financialExportService.js:321`, `:472`). The line listing the
+incomes is cut on the page after about 4 of 7. Fix: keep what a cell already has.
+
+**33. Importing a corrected row a second time counts it twice.** «المخزون» and «العمليات المالية» have
+a number column in the template, but the import ignores it: 100 dinars become 200, 10 items become 20,
+the corrections are lost, and the wizard reports success. Fix: correct the record that has that
+number, as the students sheet does.
+
+**34. Money recorded with versions 1.0.x is no longer shown anywhere** _(decision)_. Up to 1.0.3-beta,
+payments, donations, expenses and salaries went into four tables that 1.1.0 stopped using in October
+2025. The code that would copy them into `transactions` (`migrateToUnifiedTransactions`, in v1.1.0
+only) was never called.
+
+- Reproduced with databases of 1.0.0-beta and 1.0.3-beta, upgraded directly or step by step. The rows
+  are still there, and backups keep them, but the financial summary, the transactions and the
+  student's payments of September 2025 are empty.
+- Before copying them, ask the branch whether it typed those weeks in again: they would count twice.
+
+## Low
+
+Reproduced, but rare or with little effect.
+
+**Backups**
+
+- L1. A database born with v1.0.0-beta and upgraded straight to 1.1.0 or later keeps the old layout of
+  the unused `salaries` table. If that table has a row, the backup can't be restored; the previous
+  data is put back.
+- L2. A backup made while the computer's clock was ahead stops weekly and monthly backups, and the
+  reminder, until that date.
+- L3. A restore bills the current month even when automatic billing is switched off. When only special
+  classes have a fee, it bills nothing; the next start-up does.
+
+**Fees and transactions**
+
+- L4. A 100% discount creates an unpaid charge of 0 dinars every month.
+- L5. A fee of 12.345 shows as 12.35, and paying 12.350 leaves a credit of 0.005.
+- L6. A refund of 600 is not marked as needing two signatures, while the payment is.
+- L7. Years such as 0202 and 2062 are accepted in transaction dates, and 0012 in birth dates. Such a
+  transaction is missing from the reports of its real period.
+- L8. A student without any charge counts as «مدفوع».
+- L9. The form refuses a 12% discount, because the box moves in steps of 5.
+- L10. The payment history shows `CASH`, `CHECK` and `TRANSFER`; the receipt of a cheque has no cheque
+  number.
+- L11. Enter in the read-only year box of «توليد رسوم الطلاب» reloads the window and logs the user out.
+
+**Reports and exports**
+
+- L12. The cash ledger always prints «الرصيد البنكي» 0.000 (`cashLedgerExport.js:173`) and counts
+  transfers and cheques as «السيولة». No screen adds a bank account, so this is also a decision for
+  the association.
+- L13. The ledger of a year, or of a chosen period, is titled and named after its first month.
+  Receipts `1/2026` and `2/2026` of one day print as «من عدد :001 إلى عدد 002».
+- L14. In the Word report the columns of the expenses table run from left to right.
+- L15. A user with two roles appears twice in the users export.
+- L16. English in exported files: roles, the class status `completed`, and the titles "Classes
+  Report", "Inventory Report", "Student-fees Report", "Income Report" and "Expenses Report".
+- L17. Cancelling an export shows a red error in English («Export canceled by user.»); an empty export
+  says «No data available for the selected criteria.».
+
+**Import**
+
+- L18. A second student with the same name but another birth date is refused. A teacher without an
+  identity number, or a class, is added again at each import.
+- L19. The name of a deleted student is refused as «موجود بالفعل» without saying that the student is
+  deleted. Correcting a deleted student by number reports success, but the student stays hidden.
+- L20. Inventory cells «عشرة», «12,500», −4 and 2.5 are stored as typed.
+- L21. `.xls` files are offered but always fail. Errors name the row in English («Row 3»). The wizard
+  says «تم الاستيراد بنجاح» in green when every row failed.
+- L22. The template's note about the number column never reaches the file, and its first example row is
+  bold instead of the header.
+- L23. A fees row with «رسوم خاصة» fails («no such column: matricule»), the template's own example too.
+  No screen offers that import.
+
+**People, classes and inventory**
+
+- L24. Saving a student while one of their classes is deleted loses that enrolment, also after the
+  class is restored.
+- L25. «تسجيل المجموعات المختارة» also enrols inactive members and skips the age check. It only
+  concerns groups made with older versions.
+- L26. A class over its capacity gives no warning. Completed classes are offered in the student form.
+- L27. `inventory:add` accepts an empty name and quantities such as −3 and 1.5; the form accepts −3
+  too. In the in-kind quantity box, erasing and typing 5 gives 15.
+- L28. Accepted without a warning: the same name and birth date twice, the same teacher identity
+  number twice, two age groups with one name, a student name made of spaces. The name of a deleted
+  group is refused without saying that the group is deleted.
+
+**Messages**
+
+- L29. Electron's prefix and English validation texts reach the user, for example «Error invoking
+  remote method 'in-kind-categories:add': Error: فشل في إضافة الفئة» and «"email" must be a valid
+  email». About 25 places show `err.message` as it is, in the financial pages, settings, profile,
+  accounts, and the import and export windows. One shared function that cleans the message would
+  cover them.
+
+**Documentation**
+
+- L30. `security.md`, `architecture.md`, `deployment.md` and `building.md` say there is no
+  auto-updater, but the About page downloads and installs updates (`updateHandlers.js`).
+  `development.md` says Electron 32; the app uses 45.
+- L31. The user manual does not mention the backup key asked for at first run.
+  `import-export-map.md` has a broken second Classes table and allows a schedule in free text, which
+  is what causes finding 9.
+
+## From reading the code only
+
+Not reproduced, or not looked at in the running app.
+
+- `generateAllFeeCharges` ignores a failure of its monthly part and reports success. After a read
+  error, `calculateStudentMonthlyCharges` returns 0 and the unpaid month is then deleted.
+- `db.js:547` answers «Incorrect password or corrupt database.» to every failure at start, a full
+  disk or a failed migration included. The keychain message (`keyManager.js:300`) is in English too.
+- `app-logs.txt` has no size limit. The identity numbers of donors (`sponsor_cin`, `donor_cin`) are
+  not in the pattern that hides sensitive fields (`logger.js:8`).
+- `recordStudentPayment` still writes to `process.stderr`.
+- Exporting over a file open in Excel gives «Export failed: EBUSY» or, for the ledgers, a message
+  without the reason.
+- An uploaded logo is announced as saved but is kept only after «حفظ جميع التغييرات», and there is no
+  way to remove a logo.
+- The student's details show no emergency contact, health, classes or fee category, and an empty
+  enrolment date shows as 1970.
+- A class outside the student's age range is not shown in the student form, and «تحديد الكل» or
+  «إلغاء تحديد الكل» removes it without a word.
+- The enrolment window says «تم تسجيل … بنجاح» before anything is saved. A student taken out and put
+  back in the same window gets «عمر الطالب غير محدد», because birth dates are not loaded for enrolled
+  students. The gender in one of its messages is in English.
+- The classes page opens the «add» form when loading a class to edit fails.
+- The payment and charges windows close on a click outside, and what was typed is lost. Escape can
+  close the import wizard while it works.
+- A refunded payment prints as a normal receipt.
+- Adding a user shows no success message.
+- The «توليد الرسوم» option warns of duplicate fees, but it only replaces this month's unpaid charge.
+- Fixed or wrong texts: the release date «١ سبتمبر ٢٠٢٥» for every version, PDF reports promised on the
+  About page, and roles and a bank field in the setup guide that do not exist.
+
+## Tests added
+
+| File | What it checks |
+|---|---|
+| `tests/db/moneySimulation.spec.js` | Three random school years through the real handlers; the money must add up after every step. Other seeds: see the file's header |
+| `tests/db/financialFiles.spec.js` | The ledger, the summary, the inventory files and the Word report, read back figure by figure |
+| `tests/db/importSheets.spec.js` | The app's own template is accepted, classes are read as people write them, a row with a number corrects that record only |
+| `tests/db/classEligibility.spec.js` | The four places that decide who fits a class agree, birthdays included |
+| `tests/db/known-bugs/`, `tests/renderer/known-bugs/`, `tests/e2e/known-bugs.e2e.js` | 58 tests, one or more for each numbered finding except 19, 22, 26 and 34 |
+
+The known-bug tests describe the right behaviour and are marked `test.failing` (Jest) or
+`test.fail()` (Playwright): they pass while the bug exists and fail once it is fixed. The fix then
+removes the mark, and the test guards it from there on.
+
+Before pushing, the full suites were run again with these tests:
+
+| Suite | Result |
+|---|---|
 | Jest, main process | 58 suites, 1,103 tests pass |
-| Jest, renderer | 40 suites, 281 tests pass |
-| `npm run test:db` | 37 suites, 365 tests pass |
-| `vite build` | succeeds |
-| Playwright end-to-end | 134 tests pass |
+| Jest, renderer | 41 suites, 289 tests pass |
+| `npm run test:db` | 45 suites, 455 tests pass |
+| Playwright | 136 tests pass |
 
-## Findings
+## Trial fixes
 
-Severity: **critical** (data can't be recovered), **high** (money or data is wrong, or a safeguard
-does not work), **medium** (wrong in a narrower case), **low**.
+The fixes suggested above were tried in a copy of the app, for every numbered finding except 19, 22,
+26 and 34. They are not part of this branch.
 
-### Backups and restore
-
-- **critical — backups of the oldest databases can't be restored.** Versions 1.0.1-beta to 1.1.0
-  shipped migrations 011 to 024 under numbers that were shifted by one on 2025-10-11. A database
-  that ever ran one of them keeps the old names in its `migrations` table. Every backup lists
-  those names (since 1.4.2), and `readBackupMigrations`
-  (`src/main/backupRestore/backupPackage.js`) refuses a name it does not know: «هذه النسخة
-  الاحتياطية من إصدار أحدث من البرنامج».
-  - Reproduced with databases built from the real schema and migrations of v1.0.3-beta,
-    1.0.3-beta and v1.1.0, upgraded directly or through v1.1.3-beta, v1.2.9, v1.3.1 and v1.4.3.
-    They open in 1.5.0 with every row, the backup reports success, and the restore refuses it.
-  - Manual, scheduled and pre-restore safety backups are all affected.
-  - Databases first installed with v1.1.3-beta or later restore correctly.
-  - With the old names removed from the table, the same backups restore with every row.
-- **critical — a backup protection key made of digits only does not work.** Saving `98765432`
-  reports success, but `getSetting`/`getAllSettings` turn every setting that looks like a number
-  into a Number (`src/main/services/settingsStore.js:43`), and the key's readers expect text.
-  - The settings screen then says no key is set, and «reveal» finds none.
-  - A manual backup reports success but is encrypted with this computer's own key, so it can't be
-    restored on another computer with the protection key.
-  - Every scheduled backup fails: «The "key" argument must be of type string».
-- **high — a restore that stops half-way leaves the app unable to start.** Simulated: the disk
-  fills up while the new database is being built. The message says the previous data is untouched
-  (`بقيت البيانات السابقة كما هي`), but the next start fails with «file is not a database».
-  - `initializeDatabase` (`src/db/db.js`) forgets the connection without closing it, and
-    `putPreviousDatabaseBack` leaves the new database's `-wal` beside the old one.
-  - The data is still there: without that `-wal` file the same database opens, complete.
-- **high — a failed backup counts as a backup.** A failure is stored with the time of the attempt
-  (`src/main/backupManager.js`), and neither the scheduler nor the reminder looks at `success`.
-  After one failure a weekly backup is not tried again for 7 days, a monthly one for 30. In 60
-  days of failing daily backups the reminder was shown on none of them.
-- **high — Enter on «إلغاء» starts the restore.** In the restore's password window, with the
-  password typed and the focus on «إلغاء», Enter replaces the database and restarts the app
-  (`PasswordPromptModal.jsx` listens for Enter on the whole window).
-- **medium — no scheduled backup when the folder is missing at start.** With a USB stick plugged
-  in after the app was opened, the scheduler never starts (`startScheduler`); nothing tells the
-  user.
-- **medium — a backup is written straight over its target.** When the disk fills up while a backup
-  replaces an existing file, a good 7,191-byte backup becomes a broken 100-byte one.
-- **low — a backup made while the computer's clock was ahead** stops weekly and monthly backups,
-  and the reminder, until that date.
-- **low — a restore bills the current month** even when automatic billing is switched off.
-
-### Student fees
-
-- **high — a change made after next month was billed leaves next month wrong.** From the 25th
-  (`charge_generation_day`) next month is already billed. On 27 October:
-  - a 50% discount: October becomes 20, November stays 40;
-  - a student moved from a special class (90) to the standard fee (40): November stays 90;
-  - a student moved to an age group that pays annually: the year's 300 is billed and November's
-    monthly 40 stays.
-
-  The start-up in November does not correct it. `students:update` and `classes:updateEnrollments`
-  call `triggerChargeRegenerationForStudent` without `rebillLaterMonths`.
-- **high — editing or deleting a class never updates charges.** A special class changed from 90 to
-  60 on 27 October keeps November at 90, and deleting the class keeps its charges. A class moved
-  to an annual age group on 5 October keeps October's unpaid 40, and the next start-up adds the
-  annual 300 on top.
-- **medium — a student who leaves still owes the month billed ahead.** Set inactive on 27 October,
-  the student keeps November's 40. A student who becomes exempt shows 80 owed on the details
-  page and 0 in the fees list.
-- **medium — a fee receipt can't have the number of an expense voucher.** With expense voucher 101
-  recorded, a fee payment with receipt 101 is refused, while a donation with receipt 101 is
-  accepted (`assertReceiptNumberIsFree` in `feePayments.js` does not look at the type).
-
-### Attendance, classes and users
-
-- **high — correcting an old attendance day deletes other students' records.** The page lists only
-  students still active and enrolled, and `attendance:save` deletes the whole day before it writes
-  what the page sent. In a class of four where one student has since left, one moved class and one
-  was deleted, correcting the fourth leaves one record out of four.
-- **high — editing an imported class can blank the whole app.** The import keeps a schedule it
-  can't read («السبت من 8 إلى 10») as plain text. «تعديل» on that class then throws in
-  `ClassFormModal.jsx`, no error boundary catches it, and the window stays empty until a restart.
-- **high — unticking every role of a user makes them Administrator**, without a word
-  (`UserFormModal.jsx`).
-- **medium — a user name accepted by the setup can block the profile.** The first-run setup accepts
-  `admin_1`; the profile then refuses every save («"username" must only contain alpha-numeric
-  characters»).
-
-### Money screens and receipts
-
-- **high — printed receipts are cut.** The receipt is printed inside its pop-up, so it starts in
-  the middle of the page and is limited to one page. On A4 the stamp box of the shortest receipt is
-  cut in half; with a long description, or on A5, the signature and the stamp are missing.
-- **high — saving an age group also saves the other settings.** The dialog sits inside the settings
-  form, and its submit reaches it. A half-typed annual fee of 9 on the fees tab was stored, and
-  billed to every student, by saving an age group.
-- **medium — refunded payments are exported like normal ones**: a fees export of 40 and a refunded
-  600 adds up to 640.
-- **medium — cancelling an in-kind donation leaves its items in stock**, and the message does not
-  say so.
-- **medium — a refund can't be edited at all**, not even its description, although the refusal says
-  that the description can be.
-
-### Excel import and export
-
-- **high — a real Excel date cell is refused** in students, teachers, classes, inventory, attendance
-  and users: «SQLite3 can only bind numbers, strings, bigints, buffers, and null».
-- **high — a phone or CIN typed as a number is stored as `22123456.0`** (students, teachers, users),
-  and the person can then no longer be saved: «رقم الهاتف يجب أن يتكون من 8 أرقام».
-- **high — inventory quantities typed as text are glued together**: 10 in stock plus `'5'` makes 105.
-- **medium — words the import does not know are stored as typed** or refused with an English
-  database message (gender «ولد», status «نشط » with a space, fee category «معفى», «متأخر»).
-- **medium — «إنشاء قالب Excel» always fails on the attendance page.**
-- **medium — guardian, emergency contact, health and school can't be exported from any screen.**
-
-### After eight hours
-
-- **medium — the session ends without the app saying so.** Every page stays open with empty lists
-  and «مطلوب تسجيل الدخول.»; the user has to press «خروج» and log in again.
+- The 58 known-bug tests pass with them, as plain tests.
+- Lint is clean, and the other suites pass: 1,392 Jest tests, 452 database tests, 135 of 136
+  Playwright tests. `backup-reminder.e2e.js` failed once while three parts ran side by side, then
+  passed 29 times out of 29.
+- The money simulation passes with fees and classes changed on any day of the month: 14 runs. With
+  today's code, both runs tried that way fail, as findings 6 and 7 predict.
+- Five existing test files had to follow, because they check how the old code worked: SQL text, mocked
+  functions, a migration name that never existed.

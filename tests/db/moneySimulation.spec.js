@@ -9,7 +9,7 @@
 //   - each student is billed what `expectedFees` works out on its own from the written rules.
 //
 // The random numbers come from the seed, so a failure happens again with the same seed. To try
-// others: SIM_SEEDS=21,22 SIM_DAYS=840 npm run test:db -- moneySimulation
+// others: SIM_SEEDS=21,22 npm run test:db -- --runTestsByPath tests/db/moneySimulation.spec.js
 //
 // Fees and classes only change before the 25th of a month: the month billed ahead does not follow
 // a later change yet (findings 6 and 7 of docs/dev/review-2026-12-release-1.5.0.md).

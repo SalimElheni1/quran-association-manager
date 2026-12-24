@@ -95,6 +95,23 @@ it('shows the value', () => {
 
 Stub any extra `window.electronAPI` method a component calls in the test itself.
 
+### Money simulation
+
+`tests/db/moneySimulation.spec.js` plays random school years through the real handlers (payments,
+refunds, voids, discounts, class changes…) and checks after every step that the money adds up. It
+runs three seeds with `npm run test:db`. After a change to fees, transactions or reports, try others:
+
+```bash
+SIM_SEEDS=21,22 npm run test:db -- --runTestsByPath tests/db/moneySimulation.spec.js
+```
+
+### Known bugs
+
+`tests/db/known-bugs/`, `tests/renderer/known-bugs/` and `tests/e2e/known-bugs.e2e.js` hold the bugs
+of [the release 1.5.0 review](../review-2026-12-release-1.5.0.md) that are not fixed yet. Each test
+describes the right behaviour and is marked `test.failing` (Jest) or `test.fail()` (Playwright), so
+it passes while the bug exists and fails once it is fixed. The fix then removes the mark.
+
 ## End-to-end tests (Playwright + Electron)
 
 Specs live in `tests/e2e/` and end in `.e2e.js`, so Jest never picks them up. They run against
