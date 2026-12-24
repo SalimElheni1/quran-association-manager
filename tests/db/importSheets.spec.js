@@ -2,16 +2,23 @@
 // accepted as it is, a class is read the way a person writes it, and a row holding the number of
 // an existing record changes that record only.
 const path = require('path');
-const { useRealDb } = require('./helpers/realDb');
+const ExcelJS = require('exceljs');
+const { dialog } = require('electron');
+const { useFeeWorld } = require('./helpers/feeWorld');
 const { importRows } = require('./helpers/importSheet');
 const { addTeacher } = require('./helpers/fixtures');
 const { generateExcelTemplate } = require('../../src/main/exportManager');
 const { registerImportHandlers } = require('../../src/main/handlers/importHandlers');
 const { registerTeacherHandlers } = require('../../src/main/handlers/teacherHandlers');
 
-const ctx = useRealDb({ register: [registerImportHandlers, registerTeacherHandlers] });
+const ctx = useFeeWorld();
 
-beforeEach(() => ctx.resetDatabase());
+beforeAll(() => {
+  registerImportHandlers();
+  registerTeacherHandlers();
+});
+
+beforeEach(() => ctx.today(2026, 10, 5));
 
 const accepted = (count) => ({ successCount: count, errorCount: 0, errors: [] });
 const refused = (message) => ({ successCount: 0, errorCount: 1, errors: [message] });
@@ -25,12 +32,13 @@ test('the example rows of the app’s own template are accepted, sheet after she
   await generateExcelTemplate(file, {});
 
   const results = {};
-  // The class of the template belongs to one of its teachers.
+  // The class of the template belongs to one of its teachers, and the attendance is its students'.
   for (const sheet of [
     'المعلمون',
     'الطلاب',
     'المستخدمون',
     'الفصول',
+    'الحضور',
     'المجموعات',
     'المخزون',
     'العمليات المالية',
@@ -43,10 +51,25 @@ test('the example rows of the app’s own template are accepted, sheet after she
     الطلاب: accepted(5),
     المستخدمون: accepted(2),
     الفصول: accepted(1),
+    الحضور: accepted(2),
     المجموعات: accepted(2),
     المخزون: accepted(2),
     'العمليات المالية': accepted(4),
   });
+});
+
+// The attendance page asks for its own sheet, which the template of everything has too.
+test('the attendance page gives a template with its sheet only', async () => {
+  const filePath = path.join(ctx.dir, 'attendance.xlsx');
+  jest.spyOn(dialog, 'showSaveDialog').mockResolvedValueOnce({ canceled: false, filePath });
+
+  expect(await ctx.invoke('generate-import-template', { sheetName: 'الحضور' })).toEqual({
+    success: true,
+  });
+
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(filePath);
+  expect(book.worksheets.map((sheet) => sheet.name)).toEqual(['الحضور']);
 });
 
 describe('the classes sheet', () => {
@@ -117,6 +140,15 @@ describe('the classes sheet', () => {
 });
 
 describe('a row with the number of an existing record', () => {
+  const item = { 'اسم العنصر': 'كراسي', الفئة: 'أثاث', 'قيمة الوحدة': 30 };
+  const donation = {
+    النوع: 'مدخول',
+    الفئة: 'التبرعات النقدية',
+    'نوع الوصل': 'تبرع',
+    المبلغ: 100,
+    التاريخ: '2026-10-05',
+    'طريقة الدفع': 'نقدي',
+  };
   // One record of each sheet, a correction of it, and the columns that show both.
   const cases = [
     {
@@ -143,9 +175,28 @@ describe('a row with the number of an existing record', () => {
       before: ['G-0001', 'مجموعة الصباح', 'مراجعة'],
       after: ['G-0001', 'مجموعة المساء', 'مراجعة'],
     },
+    {
+      sheet: 'المخزون',
+      first: { ...item, الكمية: 10, 'موقع التخزين': 'القاعة' },
+      correction: { ...item, الكمية: 12, 'قيمة الوحدة': 35 },
+      sql: 'SELECT matricule, quantity, unit_value, total_value, location FROM inventory_items',
+      before: ['INV-0001', 10, 30, 300, 'القاعة'],
+      after: ['INV-0001', 12, 35, 420, 'القاعة'],
+    },
+    {
+      sheet: 'العمليات المالية',
+      number: 'الرقم التسلسلي',
+      first: { ...donation, 'رقم الوصل': 'V-1' },
+      correction: { ...donation, المبلغ: 80, الوصف: 'تبرع لشراء المصاحف' },
+      sql: `SELECT t.matricule, t.amount, t.description, t.voucher_number, a.current_balance
+            FROM transactions t JOIN accounts a ON a.id = t.account_id`,
+      before: ['I-2026-001', 100, null, 'V-1', 100],
+      after: ['I-2026-001', 80, 'تبرع لشراء المصاحف', 'V-1', 80],
+    },
   ];
 
-  describe.each(cases)('«$sheet»', ({ sheet, first, correction, sql, before, after }) => {
+  describe.each(cases)('«$sheet»', ({ sheet, first, correction, sql, before, after, number }) => {
+    const numbered = (matricule) => ({ [number || 'الرقم التعريفي']: matricule });
     const stored = () => ctx.all(sql).map((row) => Object.values(row));
 
     test('changes the filled cells of that record and keeps the rest', async () => {
@@ -153,19 +204,73 @@ describe('a row with the number of an existing record', () => {
       expect(stored()).toEqual([before]);
 
       const [matricule] = before;
-      expect(await imported(sheet, { 'الرقم التعريفي': matricule, ...correction })).toEqual(
-        accepted(1),
-      );
+      expect(await imported(sheet, { ...numbered(matricule), ...correction })).toEqual(accepted(1));
       expect(stored()).toEqual([after]);
     });
 
     test('is refused when no record has that number', async () => {
-      const result = await imported(sheet, { 'الرقم التعريفي': 'X-9999', ...first });
+      const result = await imported(sheet, { ...numbered('X-9999'), ...first });
 
       expect(result).toMatchObject({ successCount: 0, errorCount: 1 });
       expect(result.errors[0]).toContain('"X-9999"');
       expect(stored()).toEqual([]);
     });
+  });
+
+  test('a corrected transaction follows the rules of the income and expense screens', async () => {
+    const sheet = 'العمليات المالية';
+    await imported(sheet, { ...donation, 'رقم الوصل': 'V-1' }, { ...donation, 'رقم الوصل': 'V-2' });
+    const corrected = (cells) =>
+      imported(sheet, { 'الرقم التسلسلي': 'I-2026-002', ...donation, ...cells });
+
+    expect(await corrected({ 'رقم الوصل': 'V-1' })).toEqual(
+      refused(`[${sheet}] Row 3: رقم الوصل موجود مسبقاً. الرجاء استخدام رقم آخر`),
+    );
+    expect((await corrected({ المبلغ: 600 })).errors[0]).toContain('500');
+    ctx.run("UPDATE transactions SET voided_at = '2026-10-06' WHERE matricule = 'I-2026-002'");
+    expect(await corrected({ المبلغ: 90 })).toEqual(
+      refused(`[${sheet}] Row 3: لا يمكن تعديل عملية ملغاة.`),
+    );
+    expect(ctx.accountBalance()).toBe(200);
+  });
+});
+
+describe('the fees of the students sheet', () => {
+  const billed = () =>
+    ctx
+      .all(
+        `SELECT s.name, c.billing_month, c.amount FROM student_fee_charges c
+         JOIN students s ON s.id = c.student_id ORDER BY s.name, c.billing_month`,
+      )
+      .map((row) => Object.values(row));
+  const PAYS = { 'الاسم واللقب': 'مريم' };
+
+  beforeEach(() => ctx.branchFees(60, 40));
+
+  test('an imported student is billed at once, like one added by hand', async () => {
+    await ctx.addStudent({ name: 'أحمد' });
+    await imported('الطلاب', PAYS, { 'الاسم واللقب': 'هدى', 'فئة الرسوم': 'معفى' });
+
+    expect(billed()).toEqual([
+      ['أحمد', null, 60],
+      ['أحمد', '2026-2027-10', 40],
+      ['مريم', null, 60],
+      ['مريم', '2026-2027-10', 40],
+    ]);
+  });
+
+  test('a corrected phone number bills nothing again, another fee category does', async () => {
+    await imported('الطلاب', PAYS);
+    ctx.branchFees(60, 50); // applies from the next month
+
+    await imported('الطلاب', { 'الرقم التعريفي': 'S-0001', ...PAYS, 'رقم الهاتف': 22123456 });
+    expect(billed()).toEqual([
+      ['مريم', null, 60],
+      ['مريم', '2026-2027-10', 40],
+    ]);
+
+    await imported('الطلاب', { 'الرقم التعريفي': 'S-0001', ...PAYS, 'فئة الرسوم': 'معفى' });
+    expect(billed()).toEqual([]);
   });
 });
 

@@ -6,7 +6,7 @@ const { error: logError } = require('../logger');
 const { withTransaction, runQuery, getQuery } = require('../../db/db');
 const crypto = require('crypto');
 const { generateMatricule } = require('../services/matriculeService');
-const { getCellValueByHeader } = require('./cells');
+const { readRow, text, day, word, STATUSES, CIVIL_STATUSES } = require('./cells');
 
 // The roles a users sheet may give.
 const IMPORTABLE_ROLES = ['Superadmin', 'Administrator', 'FinanceManager', 'SessionSupervisor'];
@@ -17,41 +17,45 @@ function generateImportPassword() {
   return Array.from(crypto.randomBytes(10), (byte) => alphabet[byte % alphabet.length]).join('');
 }
 
+const COLUMNS = {
+  matricule: text('الرقم التعريفي'),
+  role: text('الدور'),
+  username: text('اسم المستخدم'),
+  first_name: text('الاسم الأول'),
+  last_name: text('اللقب'),
+  employment_type: word('نوع التوظيف', { متطوع: 'volunteer', بعقد: 'contract', عقد: 'contract' }),
+  date_of_birth: day('تاريخ الميلاد'),
+  national_id: text('رقم الهوية'),
+  email: text('البريد الإلكتروني'),
+  phone_number: text('رقم الهاتف'),
+  occupation: text('المهنة'),
+  civil_status: word('الحالة الاجتماعية', CIVIL_STATUSES),
+  start_date: day('تاريخ البدء'),
+  end_date: day('تاريخ الانتهاء'),
+  status: word('الحالة', STATUSES),
+  notes: text('ملاحظات'),
+};
+
 async function processUserRow(row, headerRow) {
   try {
-    const matricule = getCellValueByHeader(headerRow, row, 'الرقم التعريفي');
+    const { data: cells, refusal } = readRow(headerRow, row, COLUMNS);
+    if (refusal) return { success: false, message: refusal };
+    const { matricule, role: roleValue, ...data } = cells;
 
-    // Get the role from the template (might be in English)
-    const roleValue = getCellValueByHeader(headerRow, row, 'الدور');
-    // Map common role names to database format if needed
+    // The words the users screen, the template and the exports show for each role.
     const roleMappings = {
-      Superadmin: 'Superadmin',
-      Administrator: 'Administrator',
-      FinanceManager: 'FinanceManager',
-      SessionSupervisor: 'SessionSupervisor',
-      Manager: 'Administrator', // Fallback mapping for template
+      'مدير النظام': 'Superadmin',
+      'مدير عام': 'Superadmin',
+      'الهيئة المديرة': 'Administrator',
       مدير: 'Administrator',
+      Manager: 'Administrator',
+      'مسؤول مالي': 'FinanceManager',
       محاسب: 'FinanceManager',
+      'مشرف حصص': 'SessionSupervisor',
+      'مشرف جلسات': 'SessionSupervisor',
     };
 
     const mappedRole = Object.hasOwn(roleMappings, roleValue) ? roleMappings[roleValue] : roleValue;
-
-    const data = {
-      username: getCellValueByHeader(headerRow, row, 'اسم المستخدم'),
-      first_name: getCellValueByHeader(headerRow, row, 'الاسم الأول'),
-      last_name: getCellValueByHeader(headerRow, row, 'اللقب'),
-      employment_type: getCellValueByHeader(headerRow, row, 'نوع التوظيف'),
-      date_of_birth: getCellValueByHeader(headerRow, row, 'تاريخ الميلاد'),
-      national_id: getCellValueByHeader(headerRow, row, 'رقم الهوية'),
-      email: getCellValueByHeader(headerRow, row, 'البريد الإلكتروني'),
-      phone_number: getCellValueByHeader(headerRow, row, 'رقم الهاتف'),
-      occupation: getCellValueByHeader(headerRow, row, 'المهنة'),
-      civil_status: getCellValueByHeader(headerRow, row, 'الحالة الاجتماعية'),
-      start_date: getCellValueByHeader(headerRow, row, 'تاريخ البدء'),
-      end_date: getCellValueByHeader(headerRow, row, 'تاريخ الانتهاء'),
-      status: getCellValueByHeader(headerRow, row, 'الحالة'),
-      notes: getCellValueByHeader(headerRow, row, 'ملاحظات'),
-    };
 
     if (
       !data.username ||

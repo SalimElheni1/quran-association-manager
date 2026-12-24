@@ -7,16 +7,13 @@
 const { ipcMain, BrowserWindow } = require('electron');
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
-const { invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { getUserIdForEvent } = require('../sessionManager');
-const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
+const { searchCondition } = require('../utils/searchKey');
 const { translateTransaction, translateArray } = require('../utils/translations');
 const { INCOME_TYPE_SQL } = require('../services/finance/incomeTypes');
 const {
-  DUPLICATE_VOUCHER_MESSAGE,
-  isDuplicateVoucherError,
   addTransaction,
   updateTransaction,
   voidTransaction,
@@ -177,13 +174,7 @@ async function handleUpdateTransaction(event, id, transaction) {
 
     return translateTransaction(updatedTransaction);
   } catch (error) {
-    if (error.isJoi) {
-      throw invalidDataError(error);
-    }
-    if (isDuplicateVoucherError(error)) {
-      throw new Error(DUPLICATE_VOUCHER_MESSAGE);
-    }
-    logError('Error in handleUpdateTransaction:', error);
+    if (!error.userFacing) logError('Error in handleUpdateTransaction:', error);
     throw new Error(error.message || 'فشل في تحديث العملية المالية');
   }
 }

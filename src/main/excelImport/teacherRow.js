@@ -5,34 +5,29 @@
 const { error: logError } = require('../logger');
 const { runQuery, getQuery } = require('../../db/db');
 const { generateMatricule } = require('../services/matriculeService');
-const { getColumnIndex, getCellValueByHeader, GENDER_MAP_AR_TO_EN } = require('./cells');
+const { readRow, text, day, count, word, GENDERS } = require('./cells');
+
+const COLUMNS = {
+  matricule: text('الرقم التعريفي'),
+  name: text('الاسم واللقب'),
+  national_id: text('رقم الهوية'),
+  contact_info: text('رقم الهاتف'),
+  email: text('البريد الإلكتروني'),
+  gender: word('الجنس', GENDERS),
+  address: text('العنوان'),
+  date_of_birth: day('تاريخ الميلاد'),
+  educational_level: text('المستوى التعليمي'),
+  specialization: text('التخصص'),
+  years_of_experience: count('سنوات الخبرة'),
+  availability: text('أوقات التوفر'),
+  notes: text('ملاحظات'),
+};
 
 async function processTeacherRow(row, headerRow) {
   try {
-    const genderIdx = getColumnIndex(headerRow, 'الجنس');
-    if (genderIdx > 0) {
-      const genderCell = row.getCell(genderIdx);
-      if (genderCell && genderCell.value) {
-        genderCell.value = GENDER_MAP_AR_TO_EN[genderCell.value] || genderCell.value;
-      }
-    }
-
-    const matricule = getCellValueByHeader(headerRow, row, 'الرقم التعريفي');
-
-    const data = {
-      name: getCellValueByHeader(headerRow, row, 'الاسم واللقب'),
-      national_id: getCellValueByHeader(headerRow, row, 'رقم الهوية'),
-      contact_info: getCellValueByHeader(headerRow, row, 'رقم الهاتف'),
-      email: getCellValueByHeader(headerRow, row, 'البريد الإلكتروني'),
-      gender: getCellValueByHeader(headerRow, row, 'الجنس'),
-      address: getCellValueByHeader(headerRow, row, 'العنوان'),
-      date_of_birth: getCellValueByHeader(headerRow, row, 'تاريخ الميلاد'),
-      educational_level: getCellValueByHeader(headerRow, row, 'المستوى التعليمي'),
-      specialization: getCellValueByHeader(headerRow, row, 'التخصص'),
-      years_of_experience: getCellValueByHeader(headerRow, row, 'سنوات الخبرة'),
-      availability: getCellValueByHeader(headerRow, row, 'أوقات التوفر'),
-      notes: getCellValueByHeader(headerRow, row, 'ملاحظات'),
-    };
+    const { data: cells, refusal } = readRow(headerRow, row, COLUMNS);
+    if (refusal) return { success: false, message: refusal };
+    const { matricule, ...data } = cells;
 
     if (!data.name) return { success: false, message: 'اسم المعلم مطلوب.' };
 

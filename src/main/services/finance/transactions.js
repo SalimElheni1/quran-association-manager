@@ -37,6 +37,16 @@ function isDuplicateVoucherError(error) {
   );
 }
 
+/** A refusal: its Arabic message is for the user, in the screens and in the Excel import. */
+const refusal = (message) => Object.assign(new Error(message), { userFacing: true });
+
+/** The refusal behind invalid data or a voucher number in use; any other error as it is. */
+function asRefusal(error) {
+  if (error.isJoi) return refusal(invalidDataError(error).message);
+  if (isDuplicateVoucherError(error)) return refusal(DUPLICATE_VOUCHER_MESSAGE);
+  return error;
+}
+
 /**
  * Records an income or expense and moves its account's balance, in one transaction: what the
  * income and expense screens (transactions:add) and the Excel import do.
@@ -114,13 +124,7 @@ async function addTransaction(transaction, userId) {
       return insertResult.id;
     });
   } catch (error) {
-    if (error.isJoi) {
-      throw Object.assign(invalidDataError(error), { userFacing: true });
-    }
-    if (isDuplicateVoucherError(error)) {
-      throw Object.assign(new Error(DUPLICATE_VOUCHER_MESSAGE), { userFacing: true });
-    }
-    throw error;
+    throw asRefusal(error);
   }
 }
 
@@ -128,90 +132,98 @@ async function addTransaction(transaction, userId) {
  * Changes a transaction and moves its account's balance from the old amount to the new one.
  * @param {number} id
  * @param {object} transaction - the transactions:update payload
- * @throws {Error} a refusal, with an Arabic message, or Joi's error for invalid data
+ * @throws {Error} a refusal has `userFacing: true` and an Arabic message, as addTransaction's
  */
 async function updateTransaction(id, transaction) {
-  await db.withTransaction(async () => {
-    const input = withoutPaymentIfInKind(transaction);
+  try {
+    await db.withTransaction(async () => {
+      const input = withoutPaymentIfInKind(transaction);
 
-    // Get old transaction to reverse balance
-    const oldTransaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [id]);
-    if (!oldTransaction) {
-      throw new Error('العملية المالية غير موجودة');
-    }
-    if (oldTransaction.voided_at) {
-      throw new Error('لا يمكن تعديل عملية ملغاة.');
-    }
+      // Get old transaction to reverse balance
+      const oldTransaction = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [id]);
+      if (!oldTransaction) {
+        throw refusal('العملية المالية غير موجودة');
+      }
+      if (oldTransaction.voided_at) {
+        throw refusal('لا يمكن تعديل عملية ملغاة.');
+      }
 
-    // Validate data
-    const validatedData = await transactionValidationSchema.validateAsync(input, {
-      abortEarly: false,
-      stripUnknown: false,
+      // Validate data
+      const validatedData = await transactionValidationSchema.validateAsync(input, {
+        abortEarly: false,
+        stripUnknown: false,
+      });
+      const transactionDay = storedDay(validatedData.transaction_date);
+
+      // An in-kind donation keeps what it shares with the item added to the inventory with it.
+      if (changesInKindItem(oldTransaction, validatedData)) {
+        throw refusal(IN_KIND_LOCKED_MESSAGE);
+      }
+
+      // A fee payment (or its refund) keeps what it shares with the student's fee records;
+      // only its other details may be edited here.
+      const { payment, isFeeRefund } = await findFeeLink(oldTransaction);
+      if ((payment || isFeeRefund) && changesFeeRecord(oldTransaction, validatedData)) {
+        throw refusal(FEE_LINKED_EDIT_MESSAGE);
+      }
+
+      // The cash limit applies to the amount and method being set: a transaction recorded
+      // before the rule (or by the fees tab) can still have its other details corrected.
+      if (changesPayment(oldTransaction, validatedData)) {
+        validate500TndRule(validatedData.amount, validatedData.payment_method);
+      }
+
+      const accountChanged = Number(validatedData.account_id) !== Number(oldTransaction.account_id);
+      await assertAccountUsable(validatedData.account_id, { allowInactive: !accountChanged });
+
+      // Reverse old balance
+      await updateAccountBalance(
+        oldTransaction.account_id,
+        oldTransaction.type,
+        -oldTransaction.amount,
+      );
+
+      // Update transaction
+      const sql = `
+      UPDATE transactions SET
+        type = ?, category = ?, amount = ?, transaction_date = ?, description = ?,
+        payment_method = ?, check_number = ?, voucher_number = ?, account_id = ?,
+        related_person_name = ?, related_entity_type = ?, related_entity_id = ?,
+        requires_dual_signature = ?, receipt_type = ?, donor_cin = ?,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `;
+
+      await db.runQuery(sql, [
+        validatedData.type,
+        validatedData.category,
+        validatedData.amount,
+        transactionDay,
+        validatedData.description,
+        validatedData.payment_method || null,
+        validatedData.check_number || null,
+        validatedData.voucher_number || null,
+        validatedData.account_id,
+        validatedData.related_person_name || null,
+        validatedData.related_entity_type || null,
+        validatedData.related_entity_id || null,
+        requiresDualSignature(validatedData),
+        validatedData.receipt_type || null,
+        validatedData.donor_cin || null,
+        id,
+      ]);
+
+      // Apply new balance using the validated (new) type, so an INCOME→EXPENSE
+      // (or account change) edit reverses and re-applies with the correct sign.
+      await updateAccountBalance(
+        validatedData.account_id,
+        validatedData.type,
+        validatedData.amount,
+      );
     });
-    const transactionDay = storedDay(validatedData.transaction_date);
-
-    // An in-kind donation keeps what it shares with the item added to the inventory with it.
-    if (changesInKindItem(oldTransaction, validatedData)) {
-      throw new Error(IN_KIND_LOCKED_MESSAGE);
-    }
-
-    // A fee payment (or its refund) keeps what it shares with the student's fee records;
-    // only its other details may be edited here.
-    const { payment, isFeeRefund } = await findFeeLink(oldTransaction);
-    if ((payment || isFeeRefund) && changesFeeRecord(oldTransaction, validatedData)) {
-      throw new Error(FEE_LINKED_EDIT_MESSAGE);
-    }
-
-    // The cash limit applies to the amount and method being set: a transaction recorded
-    // before the rule (or by the fees tab) can still have its other details corrected.
-    if (changesPayment(oldTransaction, validatedData)) {
-      validate500TndRule(validatedData.amount, validatedData.payment_method);
-    }
-
-    const accountChanged = Number(validatedData.account_id) !== Number(oldTransaction.account_id);
-    await assertAccountUsable(validatedData.account_id, { allowInactive: !accountChanged });
-
-    // Reverse old balance
-    await updateAccountBalance(
-      oldTransaction.account_id,
-      oldTransaction.type,
-      -oldTransaction.amount,
-    );
-
-    // Update transaction
-    const sql = `
-    UPDATE transactions SET
-      type = ?, category = ?, amount = ?, transaction_date = ?, description = ?,
-      payment_method = ?, check_number = ?, voucher_number = ?, account_id = ?,
-      related_person_name = ?, related_entity_type = ?, related_entity_id = ?,
-      requires_dual_signature = ?, receipt_type = ?, donor_cin = ?,
-      updated_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-  `;
-
-    await db.runQuery(sql, [
-      validatedData.type,
-      validatedData.category,
-      validatedData.amount,
-      transactionDay,
-      validatedData.description,
-      validatedData.payment_method || null,
-      validatedData.check_number || null,
-      validatedData.voucher_number || null,
-      validatedData.account_id,
-      validatedData.related_person_name || null,
-      validatedData.related_entity_type || null,
-      validatedData.related_entity_id || null,
-      requiresDualSignature(validatedData),
-      validatedData.receipt_type || null,
-      validatedData.donor_cin || null,
-      id,
-    ]);
-
-    // Apply new balance using the validated (new) type, so an INCOME→EXPENSE
-    // (or account change) edit reverses and re-applies with the correct sign.
-    await updateAccountBalance(validatedData.account_id, validatedData.type, validatedData.amount);
-  });
+  } catch (error) {
+    throw asRefusal(error);
+  }
 }
 
 const FEE_LINKED_MESSAGE =
@@ -297,12 +309,12 @@ const ALREADY_VOIDED_MESSAGE = 'هذه العملية ملغاة بالفعل.';
 async function voidTransaction(transactionId, userId) {
   const existing = await db.getQuery('SELECT * FROM transactions WHERE id = ?', [transactionId]);
   if (existing && existing.voided_at) {
-    throw Object.assign(new Error(ALREADY_VOIDED_MESSAGE), { userFacing: true });
+    throw refusal(ALREADY_VOIDED_MESSAGE);
   }
   if (existing) {
     const { payment, isFeeRefund } = await findFeeLink(existing);
     if (isFeeRefund) {
-      throw Object.assign(new Error(FEE_LINKED_MESSAGE), { userFacing: true });
+      throw refusal(FEE_LINKED_MESSAGE);
     }
     if (payment) {
       // Void it the way the student fees tab does: charges, credit, balance and the
@@ -310,7 +322,7 @@ async function voidTransaction(transactionId, userId) {
       try {
         await feePayments.deleteStudentPayment(payment.id, userId);
       } catch (feeError) {
-        throw Object.assign(new Error(feeError.message), { userFacing: true });
+        throw refusal(feeError.message);
       }
       return { voidedFeePayment: true };
     }
@@ -331,7 +343,7 @@ async function voidTransaction(transactionId, userId) {
       [toLocalISODateTime(), userId, transactionId],
     );
     if (changes !== 1) {
-      throw Object.assign(new Error(ALREADY_VOIDED_MESSAGE), { userFacing: true });
+      throw refusal(ALREADY_VOIDED_MESSAGE);
     }
 
     // Reverse balance
@@ -342,8 +354,6 @@ async function voidTransaction(transactionId, userId) {
 }
 
 module.exports = {
-  DUPLICATE_VOUCHER_MESSAGE,
-  isDuplicateVoucherError,
   addTransaction,
   updateTransaction,
   voidTransaction,

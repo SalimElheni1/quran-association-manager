@@ -5,76 +5,55 @@
 const { error: logError } = require('../logger');
 const { runQuery, getQuery } = require('../../db/db');
 const { generateMatricule } = require('../services/matriculeService');
-const { getColumnIndex, getCellValueByHeader, GENDER_MAP_AR_TO_EN } = require('./cells');
+const chargeSync = require('../services/fees/chargeSync');
+const { readRow, text, day, word, GENDERS, STATUSES, CIVIL_STATUSES } = require('./cells');
+
+const COLUMNS = {
+  matricule: text('الرقم التعريفي'),
+  name: text('الاسم واللقب'),
+  date_of_birth: day('تاريخ الميلاد'),
+  gender: word('الجنس', GENDERS),
+  address: text('العنوان'),
+  contact_info: text('رقم الهاتف'),
+  email: text('البريد الإلكتروني'),
+  status: word('الحالة', STATUSES),
+  national_id: text('رقم الهوية'),
+  memorization_level: text('مستوى الحفظ'),
+  notes: text('ملاحظات'),
+  parent_name: text('اسم ولي الأمر (طفل)'),
+  guardian_relation: text('صلة القرابة (طفل)'),
+  parent_contact: text('هاتف ولي الأمر (طفل)'),
+  guardian_email: text('البريد الإلكتروني للولي (طفل)'),
+  emergency_contact_name: text('جهة الاتصال في حالات الطوارئ (طفل)'),
+  emergency_contact_phone: text('هاتف الطوارئ (طفل)'),
+  health_conditions: text('الحالة الصحية (طفل)'),
+  school_name: text('اسم المدرسة (طفل)'),
+  grade_level: text('المستوى الدراسي (طفل)'),
+  educational_level: text('المستوى التعليمي (راشد)'),
+  occupation: text('المهنة (راشد)'),
+  civil_status: word('الحالة الاجتماعية (راشد)', CIVIL_STATUSES),
+  related_family_members: text('أفراد العائلة المسجلون (راشد)'),
+  fee_category: word('فئة الرسوم', {
+    'يستطيع الدفع': 'CAN_PAY',
+    'قادر على الدفع': 'CAN_PAY',
+    يدفع: 'CAN_PAY',
+    مكفول: 'SPONSORED',
+    'طالب مكفول': 'SPONSORED',
+    'معفى من الرسوم': 'EXEMPT',
+    'معفى من الدفع': 'EXEMPT',
+    معفى: 'EXEMPT',
+  }),
+  sponsor_name: text('اسم الكفيل'),
+  sponsor_phone: text('هاتف الكفيل'),
+  sponsor_cin: text('رقم هوية الكفيل'),
+  financial_assistance_notes: text('ملاحظات المساعدة المالية'),
+};
 
 async function processStudentRow(row, headerRow) {
   try {
-    const genderIdx = getColumnIndex(headerRow, 'الجنس');
-    if (genderIdx > 0) {
-      const genderCell = row.getCell(genderIdx);
-      if (genderCell && genderCell.value) {
-        genderCell.value = GENDER_MAP_AR_TO_EN[genderCell.value] || genderCell.value;
-      }
-    }
-
-    const statusIdx = getColumnIndex(headerRow, 'الحالة');
-    if (statusIdx > 0) {
-      const statusCell = row.getCell(statusIdx);
-      if (statusCell && statusCell.value) {
-        statusCell.value = STATUS_MAP_AR_TO_EN[statusCell.value] || statusCell.value;
-      }
-    }
-
-    const civilStatusIdx = getColumnIndex(headerRow, 'الحالة الاجتماعية (راشد)');
-    if (civilStatusIdx > 0) {
-      const civilStatusCell = row.getCell(civilStatusIdx);
-      if (civilStatusCell && civilStatusCell.value) {
-        const civilStatusMap = {
-          أعزب: 'single',
-          متزوج: 'married',
-          مطلق: 'divorced',
-          أرمل: 'widowed',
-        };
-        civilStatusCell.value = civilStatusMap[civilStatusCell.value] || civilStatusCell.value;
-      }
-    }
-
-    const matricule = getCellValueByHeader(headerRow, row, 'الرقم التعريفي');
-
-    const data = {
-      name: getCellValueByHeader(headerRow, row, 'الاسم واللقب'),
-      date_of_birth: getCellValueByHeader(headerRow, row, 'تاريخ الميلاد'),
-      gender: getCellValueByHeader(headerRow, row, 'الجنس'),
-      address: getCellValueByHeader(headerRow, row, 'العنوان'),
-      contact_info: getCellValueByHeader(headerRow, row, 'رقم الهاتف'),
-      email: getCellValueByHeader(headerRow, row, 'البريد الإلكتروني'),
-      status: getCellValueByHeader(headerRow, row, 'الحالة'),
-      national_id: getCellValueByHeader(headerRow, row, 'رقم الهوية'),
-      memorization_level: getCellValueByHeader(headerRow, row, 'مستوى الحفظ'),
-      notes: getCellValueByHeader(headerRow, row, 'ملاحظات'),
-      parent_name: getCellValueByHeader(headerRow, row, 'اسم ولي الأمر (طفل)'),
-      guardian_relation: getCellValueByHeader(headerRow, row, 'صلة القرابة (طفل)'),
-      parent_contact: getCellValueByHeader(headerRow, row, 'هاتف ولي الأمر (طفل)'),
-      guardian_email: getCellValueByHeader(headerRow, row, 'البريد الإلكتروني للولي (طفل)'),
-      emergency_contact_name: getCellValueByHeader(
-        headerRow,
-        row,
-        'جهة الاتصال في حالات الطوارئ (طفل)',
-      ),
-      emergency_contact_phone: getCellValueByHeader(headerRow, row, 'هاتف الطوارئ (طفل)'),
-      health_conditions: getCellValueByHeader(headerRow, row, 'الحالة الصحية (طفل)'),
-      school_name: getCellValueByHeader(headerRow, row, 'اسم المدرسة (طفل)'),
-      grade_level: getCellValueByHeader(headerRow, row, 'المستوى الدراسي (طفل)'),
-      educational_level: getCellValueByHeader(headerRow, row, 'المستوى التعليمي (راشد)'),
-      occupation: getCellValueByHeader(headerRow, row, 'المهنة (راشد)'),
-      civil_status: getCellValueByHeader(headerRow, row, 'الحالة الاجتماعية (راشد)'),
-      related_family_members: getCellValueByHeader(headerRow, row, 'أفراد العائلة المسجلون (راشد)'),
-      fee_category: getCellValueByHeader(headerRow, row, 'فئة الرسوم'),
-      sponsor_name: getCellValueByHeader(headerRow, row, 'اسم الكفيل'),
-      sponsor_phone: getCellValueByHeader(headerRow, row, 'هاتف الكفيل'),
-      sponsor_cin: getCellValueByHeader(headerRow, row, 'رقم هوية الكفيل'),
-      financial_assistance_notes: getCellValueByHeader(headerRow, row, 'ملاحظات المساعدة المالية'),
-    };
+    const { data: cells, refusal } = readRow(headerRow, row, COLUMNS);
+    if (refusal) return { success: false, message: refusal };
+    const { matricule, ...data } = cells;
 
     if (!data.name) return { success: false, message: 'اسم الطالب مطلوب.' };
 
@@ -82,9 +61,10 @@ async function processStudentRow(row, headerRow) {
 
     if (matricule) {
       // Update existing record
-      const existingStudent = await getQuery('SELECT id FROM students WHERE matricule = ?', [
-        matricule,
-      ]);
+      const existingStudent = await getQuery(
+        'SELECT id, status, fee_category FROM students WHERE matricule = ?',
+        [matricule],
+      );
       if (!existingStudent) {
         return { success: false, message: `الطالب بالرقم التعريفي "${matricule}" غير موجود.` };
       }
@@ -96,6 +76,16 @@ async function processStudentRow(row, headerRow) {
       const setClauses = fields.map((field) => `${field} = ?`).join(', ');
       const values = [...fields.map((k) => data[k]), matricule];
       await runQuery(`UPDATE students SET ${setClauses} WHERE matricule = ?`, values);
+      // What the student pays changed: billed again, as the student form does (students:update).
+      // Never throws: a billing failure is logged and the row is kept.
+      const paysDifferently = ['status', 'fee_category'].some(
+        (field) => fields.includes(field) && data[field] !== existingStudent[field],
+      );
+      if (paysDifferently) {
+        await chargeSync.triggerChargeRegenerationForStudent(existingStudent.id, {
+          rebillLaterMonths: true,
+        });
+      }
       return { success: true };
     }
     // Insert new record
@@ -116,18 +106,22 @@ async function processStudentRow(row, headerRow) {
     const placeholders = allFields.map(() => '?').join(', ');
     const values = allFields.map((k) => allData[k]);
 
-    await runQuery(
+    const added = await runQuery(
       `INSERT INTO students (${allFields.join(', ')}) VALUES (${placeholders})`,
       values,
     );
+    // Billed like a student added by hand (students:add).
+    try {
+      await chargeSync.refreshStudentCharges(added.id);
+    } catch (error) {
+      logError('Failed to bill an imported student:', error);
+    }
     return { success: true };
   } catch (error) {
     logError('Error processing student row:', error);
     return { success: false, message: `حدث خطأ غير متوقع: ${error.message}` };
   }
 }
-
-const STATUS_MAP_AR_TO_EN = { نشط: 'active', 'غير نشط': 'inactive' };
 
 module.exports = {
   processStudentRow,
