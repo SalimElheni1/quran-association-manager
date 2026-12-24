@@ -80,10 +80,14 @@ function registerAttendanceHandlers() {
   ipcMain.handle('attendance:save', async (_event, { classId, date, records }) => {
     try {
       await db.withTransaction(async () => {
-        await db.runQuery('DELETE FROM attendance WHERE class_id = ? AND date = ?', [
-          classId,
-          date,
-        ]);
+        // Only the students the page lists (attendance:getStudentsForClass): it does not show, or
+        // send, those who were there that day and have since left, moved or been deleted.
+        await db.runQuery(
+          `DELETE FROM attendance WHERE class_id = ? AND date = ? AND student_id IN (
+             SELECT s.id FROM students s JOIN class_students cs ON cs.student_id = s.id
+             WHERE cs.class_id = ? AND s.status = 'active' AND s.deleted_at IS NULL)`,
+          [classId, date, classId],
+        );
         if (records && Object.keys(records).length > 0) {
           const placeholders = Object.keys(records)
             .map(() => '(?, ?, ?, ?)')
@@ -92,8 +96,12 @@ function registerAttendanceHandlers() {
           Object.entries(records).forEach(([studentId, status]) => {
             params.push(classId, parseInt(studentId), date, status);
           });
-          const sql = `INSERT INTO attendance (class_id, student_id, date, status) VALUES ${placeholders}`;
-          await db.runQuery(sql, params);
+          // A student who left after the page was opened still has the mark of before.
+          await db.runQuery(
+            `INSERT INTO attendance (class_id, student_id, date, status) VALUES ${placeholders}
+             ON CONFLICT (class_id, student_id, date) DO UPDATE SET status = excluded.status`,
+            params,
+          );
         }
       });
       log('Attendance saved successfully');

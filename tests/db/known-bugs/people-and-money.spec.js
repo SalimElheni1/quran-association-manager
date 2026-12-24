@@ -6,7 +6,6 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const { dialog } = require('electron');
 const { useFeeWorld } = require('../helpers/feeWorld');
-const { registerAttendanceHandlers } = require('../../../src/main/handlers/attendanceHandlers');
 const { registerAuthHandlers } = require('../../../src/main/handlers/authHandlers');
 const { registerUserHandlers } = require('../../../src/main/handlers/userHandlers');
 const { fetchExportData } = require('../../../src/main/exportManager');
@@ -17,57 +16,12 @@ const {
 const ctx = useFeeWorld();
 
 beforeAll(() => {
-  registerAttendanceHandlers();
   registerAuthHandlers(async () => {});
   registerFinancialExportHandlers();
   registerUserHandlers();
 });
 
 beforeEach(() => ctx.today(2026, 10, 5));
-
-test.failing(
-  'finding 8: correcting one student of an old day keeps the others’ attendance',
-  async () => {
-    const { classId } = await ctx.groupWithClass();
-    const add = (name) => ctx.addStudent({ name, classIds: [classId] });
-    const left = await add('انقطع');
-    const moved = await add('انتقل');
-    const deleted = await add('حُذف');
-    const corrected = await add('يُصحَّح');
-    const day = { classId, date: '2026-10-05' };
-    const everyone = [left, moved, deleted, corrected];
-    await ctx.invoke('attendance:save', {
-      ...day,
-      records: Object.fromEntries(everyone.map((id) => [id, 'present'])),
-    });
-
-    ctx.today(2026, 11, 20);
-    ctx.run("UPDATE students SET status = 'inactive' WHERE id = ?", [left]);
-    await ctx.invoke('classes:updateEnrollments', {
-      classId,
-      studentIds: [left, deleted, corrected],
-    });
-    await ctx.invoke('students:delete', deleted);
-
-    // What the attendance page does: it sends the students it lists, with their status of the day.
-    const listed = await ctx.invoke('attendance:getStudentsForClass', classId);
-    const saved = await ctx.invoke('attendance:getForDate', day);
-    const records = Object.fromEntries(listed.map(({ id }) => [id, saved[id] || 'present']));
-    await ctx.invoke('attendance:save', { ...day, records: { ...records, [corrected]: 'absent' } });
-
-    const status = Object.fromEntries(
-      ctx
-        .all('SELECT student_id, status FROM attendance WHERE date = ?', [day.date])
-        .map((row) => [row.student_id, row.status]),
-    );
-    expect(status).toEqual({
-      [left]: 'present',
-      [moved]: 'present',
-      [deleted]: 'present',
-      [corrected]: 'absent',
-    });
-  },
-);
 
 test.failing(
   'finding 20: a user name the first-run setup accepts can save its profile',
