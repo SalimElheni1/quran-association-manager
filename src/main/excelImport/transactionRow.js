@@ -5,8 +5,9 @@
 const { withTransaction, allQuery } = require('../../db/db');
 const { getColumnIndex, getCellValueByHeader, CASH_ACCOUNT_ID, isBlank } = require('./cells');
 
-// The receipt types the income form offers for a cash donation.
-const TRANSACTION_RECEIPT_TYPES = ['تبرع', 'انخراط', 'نشاط'];
+// The receipt types the income form offers for a cash income (INCOME_TYPES in the renderer's
+// transactionForm.js).
+const TRANSACTION_RECEIPT_TYPES = ['تبرع', 'انخراط', 'ترسيم شهري', 'نشاط'];
 
 const IN_KIND_DONATIONS = 'التبرعات العينية';
 

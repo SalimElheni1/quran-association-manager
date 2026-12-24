@@ -13,6 +13,12 @@ The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.m
 the billing rules and the stored data stay the same, apart from the fixes below. No database
 migration in this version.
 
+### Added
+
+- **A new income type, «ترسيم شهري»**, in the income form and the Excel import. The dashboard and
+  the reports count it on its own line. It does not settle a student's charges: fees billed in the
+  app are still paid from the student fees tab.
+
 ### Fixed
 
 - **The Word export shows the national logo in the installed app.** It looked for the app's own

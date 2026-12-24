@@ -5,10 +5,11 @@
 const path = require('path');
 const ExcelJS = require('exceljs');
 const { useRealDb } = require('./helpers/realDb');
+const { registerFinancialHandlers } = require('../../src/main/handlers/financialHandlers');
 const { registerImportHandlers } = require('../../src/main/handlers/importHandlers');
 const sessionManager = require('../../src/main/sessionManager');
 
-const ctx = useRealDb({ register: [registerImportHandlers] });
+const ctx = useRealDb({ register: [registerImportHandlers, registerFinancialHandlers] });
 
 const USER_HEADERS = [
   'اسم المستخدم',
@@ -327,6 +328,33 @@ describe('import:excel: the transactions sheet', () => {
       }),
     ]);
     expect(balance()).toBe(997.5);
+  });
+
+  test('every income type of the form is accepted, and the dashboard counts each on its own', async () => {
+    const types = ['تبرع', 'انخراط', 'ترسيم شهري', 'نشاط'];
+    const file = await workbook(
+      'العمليات المالية',
+      TRANSACTION_HEADERS,
+      types.map((type, index) => ({
+        النوع: 'مدخول',
+        الفئة: 'التبرعات النقدية',
+        'نوع الوصل': type,
+        المبلغ: 10 * (index + 1),
+        التاريخ: '2026-10-05',
+        'طريقة الدفع': 'نقدي',
+        'رقم الوصل': `TYPE-${index}`,
+      })),
+    );
+
+    const { result } = await importAsFinanceManager(file);
+
+    expect(result.data).toMatchObject({ successCount: 4, errors: [] });
+    const summary = await ctx.invoke('financial:get-summary', {
+      startDate: '2026-10-01',
+      endDate: '2026-10-31',
+    });
+    const lines = Object.fromEntries(summary.incomeByCategory.map((l) => [l.category, l.total]));
+    expect(lines).toEqual({ تبرع: 10, انخراط: 20, 'ترسيم شهري': 30, نشاط: 40 });
   });
 
   test('a sheet without the optional columns is imported', async () => {

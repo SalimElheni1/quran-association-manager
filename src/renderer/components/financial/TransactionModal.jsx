@@ -10,6 +10,7 @@ import {
   CASH_DONATION_CATEGORY,
   CASH_LIMIT_MESSAGE,
   formTitle,
+  INCOME_TYPES,
   initialFormData,
   toSavedTransaction,
 } from '@renderer/components/financial/transactionForm/transactionForm';
@@ -172,9 +173,11 @@ function TransactionModal({
                   required
                 >
                   <option value="">اختر نوع المدخول</option>
-                  <option value="تبرع">تبرع</option>
-                  <option value="انخراط">انخراط</option>
-                  <option value="نشاط">نشاط</option>
+                  {INCOME_TYPES.map((incomeType) => (
+                    <option key={incomeType} value={incomeType}>
+                      {incomeType}
+                    </option>
+                  ))}
                 </Form.Select>
               </Form.Group>
             </Row>

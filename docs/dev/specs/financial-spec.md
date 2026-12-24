@@ -83,7 +83,7 @@ Rules:
   `created_by_user_id`. Before that the row is read with `utils/importValues.js`: a date cell or
   `YYYY-MM-DD` / `DD/MM/YYYY` text (a day not in the calendar is refused), an amount with a
   decimal comma or point; the category must be an active one of the row's type and the receipt
-  type one the income form offers (تبرع، انخراط، نشاط); an in-kind donation needs no payment
+  type one the income form offers (تبرع، انخراط، ترسيم شهري، نشاط); an in-kind donation needs no payment
   method. A row without a voucher number gets `voucherService.generateVoucherNumber(type, year)`
   of its own date. Optional columns are read by header and may be missing. A refused row is
   reported as `[العمليات المالية] Row N: <reason>` and the other rows are still imported.
