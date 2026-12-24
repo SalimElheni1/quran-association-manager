@@ -26,6 +26,16 @@ const daysOfWeek = [
   { key: 'Sunday', label: 'الأحد' },
 ];
 
+/** The sessions of a stored schedule; null when it holds none, or text that is not a schedule. */
+const storedSchedule = (schedule) => {
+  try {
+    const sessions = JSON.parse(schedule);
+    return Array.isArray(sessions) && sessions.length > 0 ? sessions : null;
+  } catch {
+    return null;
+  }
+};
+
 function ClassFormModal({ show, handleClose, onSave, classData }) {
   const [formData, setFormData] = useState({});
   const [teachers, setTeachers] = useState([]);
@@ -97,20 +107,17 @@ function ClassFormModal({ show, handleClose, onSave, classData }) {
         ...classData,
         start_date: start,
         end_date: end,
-        // Ensure schedule is an array, even if it's empty or null from the DB
-        schedule:
-          classData.schedule && classData.schedule !== '[]'
-            ? JSON.parse(classData.schedule)
-            : [
-                {
-                  day: '',
-                  time: '',
-                  timeMode: '',
-                  prayerTime: '',
-                  customTimeFrom: '',
-                  customTimeTo: '',
-                },
-              ],
+        // Ensure schedule is an array, even if it's empty, null or free text (imported) in the DB
+        schedule: storedSchedule(classData.schedule) || [
+          {
+            day: '',
+            time: '',
+            timeMode: '',
+            prayerTime: '',
+            customTimeFrom: '',
+            customTimeTo: '',
+          },
+        ],
       });
     } else {
       setFormData(initialData);

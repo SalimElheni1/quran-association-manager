@@ -26,6 +26,9 @@ import { useBackupRestore } from '@renderer/components/settings/useBackupRestore
 // The association transfer key, named for what it does for the user.
 const BACKUP_KEY_LABEL = 'رمز حماية النسخ الاحتياطية (رمز النقل)';
 
+// What is saved for a box left empty: no fee, and the usual billing day.
+const EMPTY_BOXES = { annual_fee: 0, standard_monthly_fee: 0, charge_generation_day: 25 };
+
 const SettingsPage = () => {
   const { state } = useLocation();
   const { user } = useAuth();
@@ -75,11 +78,15 @@ const SettingsPage = () => {
   const saveSettings = async (nextSettings = settings) => {
     setIsSubmitting(true);
     try {
-      const filteredSettings = { ...nextSettings };
+      const filled = Object.fromEntries(
+        Object.entries(EMPTY_BOXES).filter(([name]) => nextSettings[name] === ''),
+      );
+      const filteredSettings = { ...nextSettings, ...filled };
       delete filteredSettings.adultAgeThreshold;
       delete filteredSettings.adult_age_threshold;
       const response = await window.electronAPI.updateSettings(filteredSettings);
       if (response.success) {
+        setSettings((prev) => ({ ...prev, ...filled }));
         toast.success(response.message);
         window.dispatchEvent(new Event('settings-updated'));
       } else {

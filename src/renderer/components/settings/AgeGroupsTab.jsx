@@ -133,6 +133,8 @@ const AgeGroupsTab = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // The tab is inside the settings page's form: React passes this submit on to it.
+    e.stopPropagation();
     setSaving(true);
 
     try {

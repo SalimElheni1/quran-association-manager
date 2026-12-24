@@ -122,3 +122,28 @@ test.describe('expense list', () => {
     await expect(expenseRow(page, PAPER.voucher)).toHaveCount(1);
   });
 });
+
+test('a receipt is printed whole, from the top of the page', async ({ authedPage: page }) => {
+  await navigate(page, 'الشؤون المالية');
+  await openTab(page, 'المداخيل');
+  await activePane(page).getByRole('button', { name: 'إضافة مدخول' }).click();
+  const form = modal(page);
+  await form.locator('input[name="voucher_number"]').fill('V-1');
+  await form.locator('select[name="receipt_type"]').selectOption('تبرع');
+  await form.locator('input[name="amount"]').fill('125.500');
+  await form.locator('input[name="related_person_name"]').fill('متبرع كريم');
+  await form.locator('textarea[name="description"]').fill('تبرع لفائدة الفرع');
+  await form.getByRole('button', { name: 'حفظ' }).click();
+  await expect(modal(page).locator('.modal-title')).toHaveText('وصل استلام');
+
+  // The page as it is printed: an A4 sheet, 210 × 297 mm at 96 dpi.
+  await page.emulateMedia({ media: 'print' });
+  await page.setViewportSize({ width: 794, height: 1123 });
+  const receipt = await page.locator('.voucher-print').boundingBox();
+
+  expect(receipt.y).toBeLessThan(60);
+  expect(receipt.y + receipt.height).toBeLessThanOrEqual(1123);
+  // Nothing else takes room on it.
+  await expect(page.locator('.app-container')).toBeHidden();
+  await expect(modal(page).locator('.modal-footer')).toBeHidden();
+});

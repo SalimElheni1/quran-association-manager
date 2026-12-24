@@ -14,7 +14,7 @@ const FeesTab = ({ settings, onChange }) => (
             <Form.Control
               type="number"
               name="annual_fee"
-              value={settings.annual_fee || ''}
+              value={settings.annual_fee ?? ''}
               onChange={onChange}
               min="0"
               step="0.001"
@@ -33,7 +33,7 @@ const FeesTab = ({ settings, onChange }) => (
             <Form.Control
               type="number"
               name="standard_monthly_fee"
-              value={settings.standard_monthly_fee || ''}
+              value={settings.standard_monthly_fee ?? ''}
               onChange={onChange}
               min="0"
               step="0.001"
@@ -102,7 +102,7 @@ const FeesTab = ({ settings, onChange }) => (
           <Form.Control
             type="number"
             name="charge_generation_day"
-            value={settings.charge_generation_day || 25}
+            value={settings.charge_generation_day ?? 25}
             onChange={onChange}
             min="1"
             max="28"
