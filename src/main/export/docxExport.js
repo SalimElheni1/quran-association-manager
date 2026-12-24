@@ -192,7 +192,11 @@ async function generateDocx(title, columns, data, outputPath, headerData) {
         properties: {
           page: {
             margin: { top: 720, right: 720, bottom: 720, left: 720 },
-            orientation: columns.length > 5 ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
+            // From five columns on, as the export window announces.
+            size: {
+              orientation:
+                columns.length > 4 ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
+            },
           },
         },
         headers: {

@@ -1,5 +1,5 @@
 // generateDocx writes a real Word file: the logos in it, in development and in the installed app
-// (where the app's own images are in dist/renderer, not in public/).
+// (where the app's own images are in dist/renderer, not in public/), and its page.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -60,5 +60,37 @@ describe('logos in the Word export', () => {
     for (const nationalLogoPath of ['nothing.png', 'logo.svg', '../secret.png', '']) {
       expect(await imagesInExport({ nationalLogoPath })).toBe(0);
     }
+  });
+});
+
+describe('the page of the Word export', () => {
+  let dir;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'docx-export-'));
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  // [width, height] of the page of an export with this many columns, in twips.
+  async function pageSize(columnCount) {
+    const file = path.join(dir, 'export.docx');
+    const columns = Array.from({ length: columnCount }, (_, i) => ({
+      header: `عمود ${i + 1}`,
+      key: `column_${i + 1}`,
+    }));
+    await generateDocx('الطلاب', columns, [{ column_1: 'أحمد' }], file, {});
+    const xml = new PizZip(fs.readFileSync(file)).file('word/document.xml').asText();
+    const [size] = /<w:pgSz [^>]*>/.exec(xml);
+    return ['w', 'h'].map((side) => Number(new RegExp(` w:${side}="([0-9]+)"`).exec(size)[1]));
+  }
+
+  // The export window: «سيتم إنشاء التقرير بالوضع الأفقي» when more than four columns are ticked.
+  it.each([5, 30])('is landscape with %i columns, as the export window says', async (columns) => {
+    const [width, height] = await pageSize(columns);
+    expect(width).toBeGreaterThan(height);
+  });
+
+  it('is portrait with four columns', async () => {
+    const [width, height] = await pageSize(4);
+    expect(height).toBeGreaterThan(width);
   });
 });

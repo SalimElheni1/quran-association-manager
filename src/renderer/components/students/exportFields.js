@@ -1,31 +1,8 @@
-/** The columns the students export offers: for adults, and for kids and teens. */
-export const studentsAdultFields = [
+/** The columns the students export offers, those of a child («طفل») and of an adult included. */
+export const studentsFields = [
   { key: 'matricule', label: 'الرقم التعريفي' },
   { key: 'name', label: 'الاسم واللقب' },
   { key: 'national_id', label: 'رقم الهوية' },
-  { key: 'date_of_birth', label: 'تاريخ الميلاد' },
-  { key: 'gender', label: 'الجنس' },
-  { key: 'address', label: 'العنوان' },
-  { key: 'contact_info', label: 'رقم الهاتف' },
-  { key: 'email', label: 'البريد الإلكتروني' },
-  { key: 'enrollment_date', label: 'تاريخ التسجيل' },
-  { key: 'status', label: 'الحالة' },
-  { key: 'memorization_level', label: 'مستوى الحفظ' },
-  { key: 'notes', label: 'ملاحظات' },
-  { key: 'educational_level', label: 'المستوى التعليمي (راشد)' },
-  { key: 'occupation', label: 'المهنة (راشد)' },
-  { key: 'civil_status', label: 'الحالة الاجتماعية (راشد)' },
-  { key: 'related_family_members', label: 'أفراد العائلة المسجلون (راشد)' },
-  { key: 'fee_category', label: 'فئة الرسوم' },
-  { key: 'sponsor_name', label: 'اسم الكفيل' },
-  { key: 'sponsor_phone', label: 'هاتف الكفيل' },
-  { key: 'sponsor_cin', label: 'رقم هوية الكفيل' },
-  { key: 'financial_assistance_notes', label: 'ملاحظات المساعدة المالية' },
-];
-
-export const studentsKidsFields = [
-  { key: 'matricule', label: 'الرقم التعريفي' },
-  { key: 'name', label: 'الاسم واللقب' },
   { key: 'date_of_birth', label: 'تاريخ الميلاد' },
   { key: 'gender', label: 'الجنس' },
   { key: 'address', label: 'العنوان' },
@@ -42,9 +19,12 @@ export const studentsKidsFields = [
   { key: 'emergency_contact_name', label: 'جهة الاتصال في حالات الطوارئ (طفل)' },
   { key: 'emergency_contact_phone', label: 'هاتف الطوارئ (طفل)' },
   { key: 'health_conditions', label: 'الحالة الصحية (طفل)' },
-  { key: 'national_id', label: 'رقم الهوية' },
   { key: 'school_name', label: 'اسم المدرسة (طفل)' },
   { key: 'grade_level', label: 'المستوى الدراسي (طفل)' },
+  { key: 'educational_level', label: 'المستوى التعليمي (راشد)' },
+  { key: 'occupation', label: 'المهنة (راشد)' },
+  { key: 'civil_status', label: 'الحالة الاجتماعية (راشد)' },
+  { key: 'related_family_members', label: 'أفراد العائلة المسجلون (راشد)' },
   { key: 'fee_category', label: 'فئة الرسوم' },
   { key: 'sponsor_name', label: 'اسم الكفيل' },
   { key: 'sponsor_phone', label: 'هاتف الكفيل' },
