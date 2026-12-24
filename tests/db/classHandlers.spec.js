@@ -87,6 +87,40 @@ describe('classes:updateEnrollments', () => {
   });
 });
 
+describe('a deleted class', () => {
+  test('gets its students back when restored, also those saved in the meantime', async () => {
+    const age_group_id = await addAgeGroup(ctx);
+    const [deleted, left, joined] = [
+      await addClass(ctx, { age_group_id }),
+      await addClass(ctx, { age_group_id }),
+      await addClass(ctx, { age_group_id }),
+    ];
+    const student = {
+      name: 'طالب',
+      gender: 'Male',
+      date_of_birth: '2000-01-01',
+      status: 'active',
+      fee_category: 'CAN_PAY',
+    };
+    const id = await addStudent(ctx, { ...student, classIds: [deleted, left] });
+    const classesShown = async () =>
+      (await ctx.invoke('students:getById', id)).classes.map((c) => c.id).sort((a, b) => a - b);
+
+    await ctx.invoke('classes:delete', deleted);
+    const whileDeleted = await classesShown();
+    // The form shows the classes left: the student moves from one to another.
+    await ctx.invoke('students:update', id, { ...student, classIds: [joined] });
+    const moved = await classesShown();
+    await ctx.invoke('classes:restore', deleted);
+
+    expect({ whileDeleted, moved, restored: await classesShown() }).toEqual({
+      whileDeleted: [left],
+      moved: [joined],
+      restored: [deleted, joined],
+    });
+  });
+});
+
 describe('ageGroups:delete', () => {
   test('is refused while a class uses the age group, and allowed once none does', async () => {
     const ageGroupId = await addAgeGroup(ctx);

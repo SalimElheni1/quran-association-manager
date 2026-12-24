@@ -123,6 +123,8 @@ Rules:
 | `academic_year` | `YYYY-YYYY`, from the configured start month (`academic_year_start_month`, default 9) |
 | `billing_month` | For monthly charges, the academic year then the calendar month, `YYYY-YYYY-MM` (January 2027 is `2026-2027-01`); one charge per student and month |
 | `amount`, `amount_paid`, `status` | `UNPAID`, `PARTIALLY_PAID` or `PAID` |
+| `payment_frequency` | On an annual charge, `ANNUAL` when it pays for the whole year of a class paid yearly |
+| `related_class_id` | That class; on a monthly charge, the student's class when they have only one |
 | `source_payment_id` | For `CREDIT` rows, the payment that created it |
 
 Billing rules:
@@ -147,6 +149,14 @@ Billing rules:
   longer owes the unpaid current month and annual charge either.
 - **A new class fee** (special classes) applies from the next month, as an age group's does. **A
   class that ends or is deleted** leaves what its students were billed until then.
+- **A student who pays yearly owes nothing more for the academic year once their class has ended or
+  was deleted.** The annual charge they were billed covers it, paid or not: no month is billed until
+  they are in another class or the next academic year starts. While nothing is paid on that charge,
+  it is billed again at the yearly fee of that class's age group, as long as it has one. Two cases
+  are not covered: a student taken out of the class before paying anything is billed as a student
+  without a class, and a registration fee paid before joining the class pays for no year. Such a
+  charge is marked when it is billed (`payment_frequency`, `related_class_id`); migration 067 marked
+  the ones billed by older versions.
 - **One charge per student and month, one annual charge per student and academic year**
   (cancelled ones included: restoring a deleted student brings them back). Charges are generated
   inside a transaction, transactions run one at a time, and the unique indexes

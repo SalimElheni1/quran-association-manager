@@ -17,12 +17,13 @@ const ENROLLED_CLASSES_SQL = `
 `;
 
 // The age groups of a student's active classes, with their fee amounts (NULL = branch amount),
-// payment system, and whether the student has a standard class in the group (only those set
-// the student's payment system and fee group, see resolvePaymentFrequencyFromClasses and
+// payment system, and the student's standard class in the group, if any (only those set the
+// student's payment system and fee group, see resolvePaymentFrequencyFromClasses and
 // resolveStudentFeeGroup).
 const ENROLLED_FEE_GROUPS_SQL = `
   SELECT ag.id, ag.name, ag.min_age, ag.annual_fee, ag.monthly_fee, ag.payment_frequency,
-         MAX(CASE WHEN c.fee_type = 'standard' THEN 1 ELSE 0 END) AS has_standard
+         MAX(CASE WHEN c.fee_type = 'standard' THEN 1 ELSE 0 END) AS has_standard,
+         MAX(CASE WHEN c.fee_type = 'standard' THEN c.id END) AS standard_class_id
   FROM classes c
   JOIN class_students cs ON c.id = cs.class_id
   JOIN age_groups ag ON ag.id = c.age_group_id
@@ -87,6 +88,7 @@ async function resolveStudentFeeGroup(studentId, branchFees = null) {
     annualFee: row.annual_fee ?? fees.annual,
     monthlyFee: row.monthly_fee ?? fees.monthly,
     paysAnnually: row.payment_frequency === 'ANNUAL' && Number(row.has_standard) === 1,
+    classId: row.standard_class_id ?? null,
   }));
 
   if (groups.length === 0) {
@@ -122,6 +124,54 @@ async function resolveStudentFeeGroup(studentId, branchFees = null) {
     groups,
     needsChoice: amountsDiffer && !chosen,
   };
+}
+
+/**
+ * How a student pays for a school year: yearly while one of their standard classes is paid yearly.
+ * Once it has ended, was deleted or they left it, what they were billed for the year covers it (an
+ * annual charge marked ANNUAL, see billAnnualCharge) until they are in another class.
+ * @param {number} studentId
+ * @param {string} academicYear "YYYY-YYYY"
+ * @param {Array<object>} enrolledClasses The student's active classes (ENROLLED_CLASSES_SQL).
+ * @returns {Promise<'MONTHLY'|'ANNUAL'>}
+ */
+async function resolvePaymentFrequency(studentId, academicYear, enrolledClasses) {
+  if (enrolledClasses.length > 0) return resolvePaymentFrequencyFromClasses(enrolledClasses);
+  const yearCovered = await db.getQuery(
+    `SELECT 1 AS found FROM student_fee_charges
+     WHERE student_id = ? AND academic_year = ? AND fee_type = 'ANNUAL'
+       AND payment_frequency = 'ANNUAL' AND cancelled_at IS NULL`,
+    [studentId, academicYear],
+  );
+  return yearCovered?.found ? 'ANNUAL' : 'MONTHLY';
+}
+
+/**
+ * The class paid yearly that a student's school year was billed for, once it has ended or was
+ * deleted with the student still in it, and in no other standard class.
+ * @param {number} studentId
+ * @param {string} academicYear "YYYY-YYYY"
+ * @returns {Promise<{class_id: number, billed: number, payment_frequency: string,
+ *   annual_fee: number|null}|undefined>} What was billed for the year, and how the class's age
+ *   group is paid now.
+ */
+async function getEndedYearlyClass(studentId, academicYear) {
+  return db.getQuery(
+    `SELECT c.id AS class_id, charge.amount AS billed, ag.payment_frequency, ag.annual_fee
+     FROM student_fee_charges charge
+     JOIN class_students cs
+       ON cs.class_id = charge.related_class_id AND cs.student_id = charge.student_id
+     JOIN classes c ON c.id = cs.class_id AND (c.status != 'active' OR c.deleted_at IS NOT NULL)
+     LEFT JOIN age_groups ag ON ag.id = c.age_group_id
+     WHERE charge.student_id = ? AND charge.academic_year = ? AND charge.fee_type = 'ANNUAL'
+       AND charge.payment_frequency = 'ANNUAL' AND charge.cancelled_at IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM class_students other JOIN classes o ON o.id = other.class_id
+         WHERE other.student_id = charge.student_id AND o.fee_type = 'standard'
+           AND o.status = 'active' AND o.deleted_at IS NULL
+       )`,
+    [studentId, academicYear],
+  );
 }
 
 /**
@@ -169,6 +219,8 @@ module.exports = {
   getBranchFees,
   getConfiguredFeeKinds,
   resolveStudentFeeGroup,
+  resolvePaymentFrequency,
+  getEndedYearlyClass,
   getStudentPaymentFrequency,
   getClassesWithSpecialFees,
   getStudentFeeGroupChoice,

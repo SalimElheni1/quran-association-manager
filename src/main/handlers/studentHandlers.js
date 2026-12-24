@@ -414,9 +414,14 @@ function registerStudentHandlers() {
             'SELECT fee_category, status, discount_percentage FROM students WHERE id = ?',
             [id],
           );
+          // The form shows the student's classes that are not deleted, and only those change: the
+          // student stays enrolled in a deleted class, for when it is restored.
           const oldClassIds = (
-            (await db.allQuery('SELECT class_id FROM class_students WHERE student_id = ?', [id])) ||
-            []
+            (await db.allQuery(
+              `SELECT cs.class_id FROM class_students cs JOIN classes c ON c.id = cs.class_id
+               WHERE cs.student_id = ? AND ${notDeleted('c')}`,
+              [id],
+            )) || []
           ).map((row) => row.class_id);
           const oldFeeCategory = currentStudent?.fee_category;
           const oldStatus = currentStudent?.status;
@@ -462,10 +467,14 @@ function registerStudentHandlers() {
           }
 
           // Update student classes
-          await db.runQuery('DELETE FROM class_students WHERE student_id = ?', [id]);
+          await db.runQuery(
+            `DELETE FROM class_students WHERE student_id = ?
+             AND class_id IN (SELECT id FROM classes WHERE ${notDeleted()})`,
+            [id],
+          );
           if (classIds && classIds.length > 0) {
             const insertClassSql =
-              'INSERT INTO class_students (class_id, student_id) VALUES (?, ?)';
+              'INSERT OR IGNORE INTO class_students (class_id, student_id) VALUES (?, ?)';
             for (const classId of classIds) {
               await db.runQuery(insertClassSql, [classId, id]);
             }

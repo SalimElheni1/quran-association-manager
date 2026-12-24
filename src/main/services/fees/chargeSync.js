@@ -57,8 +57,9 @@ function releaseChargeRegenerationLock(studentId) {
   log(`[ChargeRegen-Lock] 🔓 Lock released for student ${studentId}`);
 }
 
-const UNPAID_ANNUAL_CHARGE_SQL = `student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
-       AND ${nothingPaidSql()} AND cancelled_at IS NULL`;
+const ANNUAL_CHARGE_SQL = `student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?
+       AND cancelled_at IS NULL`;
+const UNPAID_ANNUAL_CHARGE_SQL = `${ANNUAL_CHARGE_SQL} AND ${nothingPaidSql()}`;
 
 /** Removes the annual charge of a student who owes none, while nothing is paid on it. */
 async function removeUnpaidAnnualCharge(studentId, academicYear) {
@@ -75,26 +76,41 @@ async function removeUnpaidAnnualCharge(studentId, academicYear) {
 }
 
 /**
- * Re-bills this academic year's annual charge of a student at their current age group's fee,
- * as long as nothing has been paid on it (a paid or partly paid charge is never changed, nor a
- * charge cancelled with its deleted student). When the student owes no annual fee any more (e.g.
- * moved from an age group that pays annually to one without an annual fee), the unpaid charge
- * goes.
+ * Re-bills this academic year's annual charge of a student as it is owed now (see
+ * calculateStudentAnnualFee), as long as nothing has been paid on it (the amount of a paid or
+ * partly paid charge is never changed, nor a charge cancelled with its deleted student). When the
+ * student owes no annual fee any more (e.g. moved from an age group that pays annually to one
+ * without an annual fee), the unpaid charge goes.
  * @param {number} studentId
  * @param {string} academicYear
  * @returns {Promise<{updated: number, removed: number}>} 1 when the charge was re-billed or
  *   removed, else 0.
  */
 async function rebillUnpaidAnnualCharge(studentId, academicYear) {
-  const annualFee = await calculateStudentAnnualFee(studentId);
-  if (!(annualFee > 0)) {
+  const { amount, yearlyClassId } = await calculateStudentAnnualFee(studentId, academicYear);
+  if (!(amount > 0)) {
     return { updated: 0, removed: await removeUnpaidAnnualCharge(studentId, academicYear) };
   }
   const { changes } = await db.runQuery(
     `UPDATE student_fee_charges SET amount = ?
      WHERE ${UNPAID_ANNUAL_CHARGE_SQL} AND amount != ?`,
-    [annualFee, studentId, academicYear, annualFee],
+    [amount, studentId, academicYear, amount],
   );
+  // Whose year it pays for, as billAnnualCharge marks it. A charge with a payment on it pays for the
+  // year of a class paid yearly when it is that fee, not a registration fee paid before joining.
+  if (yearlyClassId) {
+    await db.runQuery(
+      `UPDATE student_fee_charges SET payment_frequency = 'ANNUAL', related_class_id = ?
+       WHERE ${ANNUAL_CHARGE_SQL} AND (${nothingPaidSql()} OR amount >= ?)`,
+      [yearlyClassId, studentId, academicYear, amount],
+    );
+  } else {
+    await db.runQuery(
+      `UPDATE student_fee_charges SET payment_frequency = 'MONTHLY', related_class_id = NULL
+       WHERE ${UNPAID_ANNUAL_CHARGE_SQL} AND payment_frequency = 'ANNUAL'`,
+      [studentId, academicYear],
+    );
+  }
   return { updated: changes || 0, removed: 0 };
 }
 

@@ -74,6 +74,8 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
         `رسوم سنوية - ${academicYear}`,
         100,
         academicYear,
+        'MONTHLY',
+        null,
       ]);
       expect(inserts[1][0]).toContain("'MONTHLY'");
       expect(inserts[1][1][3]).toBe(50);
