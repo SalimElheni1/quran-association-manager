@@ -1,0 +1,559 @@
+// Random school years through the real IPC handlers. Every few days a small branch opens the app
+// (which bills what is due) and does some of what a branch does: payments, refunds, voids,
+// donations, expenses, discounts, changes of class… After each step the money must add up:
+//   - what a student paid is what their charges received, and each charge has the right status;
+//   - the fee transactions are the payments and the refunds, no more and no less;
+//   - each account holds its opening balance plus its transactions;
+//   - the dashboard, the Excel summary, the Word report and the cash ledger agree on any period;
+//   - the fees list and the student's details agree;
+//   - each student is billed what `expectedFees` works out on its own from the written rules.
+//
+// The random numbers come from the seed, so a failure happens again with the same seed. To try
+// others: SIM_SEEDS=21,22 SIM_DAYS=840 npm run test:db -- moneySimulation
+//
+// Fees and classes only change before the 25th of a month: the month billed ahead does not follow
+// a later change yet (findings 6 and 7 of docs/dev/review-2026-12-release-1.5.0.md).
+const { useFeeWorld } = require('./helpers/feeWorld');
+const { addAgeGroup, addClass } = require('./helpers/fixtures');
+const { registerInventoryHandlers } = require('../../src/main/handlers/inventoryHandlers');
+const { onAppStartup } = require('../../src/main/feeChargeScheduler');
+const { internalGetSettingsHandler } = require('../../src/main/services/settingsStore');
+const { getFinancialSummaryData } = require('../../src/main/services/financialExportService');
+const { getWordReportData } = require('../../src/main/services/financialWordExportService');
+const { getCashLedgerData } = require('../../src/main/services/cashLedgerExport');
+const { recomputeAccountBalances } = require('../../src/main/services/finance/accounts');
+
+const ctx = useFeeWorld();
+
+beforeAll(() => registerInventoryHandlers());
+
+const SEEDS = (process.env.SIM_SEEDS || '1,2,3').split(',').map(Number);
+const DAYS = Number(process.env.SIM_DAYS || 840);
+const STUDENTS = 20;
+const YEARS = ['2024-2025', '2025-2026', '2026-2027'];
+// Next month is billed from this day (the default charge_generation_day).
+const BILLED_AHEAD_FROM = 25;
+
+// What the app may refuse during a run. Anything else, an SQL error for example, is a problem.
+const EXPECTED_REFUSALS = [
+  'هذا الطالب محذوف. استعِده أولاً لتسجيل دفعة له.',
+  'لا يمكن إلغاء أو استرجاع هذه الدفعة لأن رصيدها الزائد استُعمل في دفعة لاحقة.',
+  'لا يمكن حذف دفعة مسترجعة',
+  'هذه العملية مرتبطة برسوم الطلاب.',
+];
+
+const near = (a, b, tolerance = 0.0011) => Math.abs((a || 0) - (b || 0)) < tolerance;
+const sum = (list, read) => list.reduce((total, item) => total + read(item), 0);
+const pad = (number) => String(number).padStart(2, '0');
+const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (d, days) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 10);
+
+function academicYear(d) {
+  const first = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+  return `${first}-${first + 1}`;
+}
+
+/** A small seeded random generator (mulberry32): the same seed gives the same numbers. */
+function randomFrom(seed) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const below = (n) => Math.floor(next() * n);
+  return { below, chance: (p) => next() < p, pick: (list) => list[below(list.length)] };
+}
+
+/**
+ * What a student owes for a month and for a school year today, from the tables and the rules of
+ * the user guide, without the app's own fee code. Null for a student who pays nothing.
+ */
+function expectedFees(studentId) {
+  const student = ctx.get('SELECT * FROM students WHERE id = ?', [studentId]);
+  if (student.deleted_at || student.status !== 'active' || student.fee_category === 'EXEMPT') {
+    return null;
+  }
+  const setting = (key) =>
+    Number(ctx.get('SELECT value FROM settings WHERE key = ?', [key])?.value) || 0;
+  const branch = { annual: setting('annual_fee'), monthly: setting('standard_monthly_fee') };
+  const classes = ctx.all(
+    `SELECT c.fee_type, c.monthly_fee AS class_fee, g.id AS group_id, g.payment_frequency,
+            g.annual_fee, g.monthly_fee
+     FROM class_students cs
+     JOIN classes c ON c.id = cs.class_id
+     JOIN age_groups g ON g.id = c.age_group_id
+     WHERE cs.student_id = ? AND c.status = 'active' AND c.deleted_at IS NULL`,
+    [studentId],
+  );
+  const standard = classes.filter((c) => c.fee_type === 'standard');
+  const paysYearly = standard.some((c) => c.payment_frequency === 'ANNUAL');
+
+  // The age group the fees come from: that of a standard class if there is one. Between several,
+  // the one chosen for the student, else one that pays yearly, else the most expensive.
+  const candidates = (standard.length ? standard : classes).map((c) => ({
+    id: c.group_id,
+    yearly: paysYearly && c.payment_frequency === 'ANNUAL',
+    annual: c.annual_fee ?? branch.annual,
+    monthly: c.monthly_fee ?? branch.monthly,
+  }));
+  const [dearest] = [...candidates].sort(
+    (a, b) =>
+      b.yearly - a.yearly ||
+      (a.yearly ? b.annual - a.annual : 0) ||
+      b.monthly - a.monthly ||
+      b.annual - a.annual,
+  );
+  const group = candidates.find((g) => g.id === student.fee_age_group_id) || dearest || branch;
+
+  if (paysYearly) return { annual: group.annual, monthly: 0 };
+  const base = classes.length === 0 || standard.length > 0 ? group.monthly : 0;
+  const special = sum(classes, (c) => (c.fee_type === 'special' ? c.class_fee : 0));
+  const full = base + special;
+  const discount = student.discount_percentage || 0;
+  return {
+    annual: group.annual,
+    // Only a discounted fee is rounded, to 2 decimals.
+    monthly: discount ? Math.round(full * (1 - discount / 100) * 100) / 100 : full,
+  };
+}
+
+/** Runs one branch from September 2024 and returns what went wrong. */
+async function simulate(seed) {
+  const random = randomFrom(seed);
+  const problems = [];
+  const steps = [];
+  let now;
+  let documentNumber = 0;
+
+  const setDay = (day) => {
+    now = day;
+    ctx.today(day.getFullYear(), day.getMonth() + 1, day.getDate());
+  };
+  const report = (what, detail) =>
+    problems.push({ seed, day: isoDate(now), what, detail, after: steps.slice(-3) });
+
+  /** Calls a channel; returns null when the app refuses, which must be for a known reason. */
+  async function step(channel, ...args) {
+    try {
+      const result = await ctx.invoke(channel, ...args);
+      steps.push(`${isoDate(now)} ${channel} ${JSON.stringify(args)}`);
+      return result;
+    } catch (error) {
+      if (!EXPECTED_REFUSALS.some((message) => error.message.startsWith(message))) {
+        report(`${channel} was refused`, { args, message: error.message });
+      }
+      return null;
+    }
+  }
+
+  // --- the branch ---
+  setDay(new Date(2024, 8, 2, 10));
+  ctx.branchFees(30, 40, {
+    auto_charge_generation_enabled: 'true',
+    charge_generation_day: BILLED_AHEAD_FROM,
+    academic_year_start_month: 9,
+  });
+  const groups = [
+    await addAgeGroup(ctx, { min_age: 5, max_age: 12 }),
+    await addAgeGroup(ctx, { min_age: 13, max_age: 17, monthly_fee: 27.5, annual_fee: 0 }),
+    await addAgeGroup(ctx, { min_age: 18, payment_frequency: 'ANNUAL', annual_fee: 300 }),
+  ];
+  const classes = [];
+  for (const age_group_id of groups) {
+    classes.push(await addClass(ctx, { age_group_id }));
+    classes.push(await addClass(ctx, { age_group_id, fee_type: 'special', monthly_fee: 33.333 }));
+  }
+  const bank = await ctx.invoke('accounts:add', { name: 'البنك', type: 'BANK' });
+  const accounts = [1, bank.id];
+  const students = [];
+  const newStudent = async () =>
+    students.push(
+      await ctx.addStudent({
+        classIds: random.chance(0.8) ? [random.pick(classes)] : [],
+        fee_category: random.pick(['CAN_PAY', 'CAN_PAY', 'CAN_PAY', 'SPONSORED', 'EXEMPT']),
+        discount_percentage: random.pick([0, 0, 0, 15, 50, 100]),
+      }),
+    );
+  for (let i = 0; i < STUDENTS; i += 1) await newStudent();
+
+  // --- changes of a student's situation ---
+  const classesOf = (id) =>
+    ctx
+      .all('SELECT class_id FROM class_students WHERE student_id = ? ORDER BY class_id', [id])
+      .map((row) => row.class_id);
+  const situation = (id) =>
+    JSON.stringify([
+      ctx.get(
+        `SELECT status, fee_category, discount_percentage, fee_age_group_id, deleted_at
+         FROM students WHERE id = ?`,
+        [id],
+      ),
+      classesOf(id),
+    ]);
+
+  /** The unpaid charges of this month and this year must be what the student owes now. */
+  function checkBilledNow(id, what) {
+    const expected = expectedFees(id);
+    if (!expected) return;
+    const year = academicYear(now);
+    const charge = (type, column, value) =>
+      ctx.get(
+        `SELECT amount, amount_paid FROM student_fee_charges
+         WHERE student_id = ? AND fee_type = ? AND ${column} = ?`,
+        [id, type, value],
+      );
+    const month = charge('MONTHLY', 'billing_month', `${year}-${pad(now.getMonth() + 1)}`);
+    const annual = charge('ANNUAL', 'academic_year', year);
+    if (!month?.amount_paid && !near(month?.amount, expected.monthly)) {
+      report(`${what}: this month`, { id, billed: month?.amount, expected: expected.monthly });
+    }
+    if (!annual?.amount_paid && !near(annual?.amount, expected.annual)) {
+      report(`${what}: this year`, { id, billed: annual?.amount, expected: expected.annual });
+    }
+  }
+
+  // Saving the same situation again rebills nothing, so only a real change is checked.
+  async function changeStudent(id, what, action) {
+    const before = situation(id);
+    await action();
+    if (situation(id) !== before) checkBilledNow(id, what);
+  }
+
+  async function saveStudentForm(id, changes) {
+    const fields = Object.fromEntries(
+      Object.entries(await ctx.invoke('students:getById', id)).filter(
+        ([key, value]) => value !== null && !['classes', 'surahs', 'hizbs'].includes(key),
+      ),
+    );
+    const classIds = classesOf(id);
+    await changeStudent(id, Object.keys(changes)[0], () =>
+      step('students:update', id, { ...fields, classIds, ...changes }),
+    );
+  }
+
+  // --- money ---
+  const recentDay = (days) => isoDate(addDays(now, -random.below(days)));
+  const transaction = (type) => ({
+    type,
+    category: random.pick(
+      type === 'INCOME' ? ['التبرعات النقدية', 'مداخيل أخرى'] : ['كراء وفواتير', 'منح ومرتبات'],
+    ),
+    ...(type === 'INCOME' ? { receipt_type: random.pick(['تبرع', 'انخراط', 'نشاط']) } : {}),
+    amount: random.pick([5, 12.345, 50, 99.999, 480]),
+    transaction_date: recentDay(20),
+    payment_method: 'CASH',
+    voucher_number: `V${(documentNumber += 1)}`,
+    account_id: random.pick(accounts),
+    description: 'عملية',
+  });
+  const anyRow = (sql) => random.pick(ctx.all(sql));
+
+  const moneySteps = {
+    async pay() {
+      const id = random.pick(students);
+      const year = random.chance(0.8) ? academicYear(now) : random.pick(YEARS);
+      const amount = random.pick([5, 10.5, 27.5, 33.333, 40, 73.333, 100, 250, 300, 640]);
+      documentNumber += 1;
+      const payment = await step('student-fees:recordPayment', {
+        student_id: id,
+        amount,
+        academic_year: year,
+        account_id: random.pick(accounts),
+        payment_date: random.chance(0.2) ? recentDay(40) : isoDate(now),
+        // More than 500 is not allowed in cash.
+        ...(amount > 500
+          ? { payment_method: 'CHECK', check_number: `C${documentNumber}` }
+          : { payment_method: 'CASH' }),
+        ...(random.chance(0.6) ? { receipt_number: `R${documentNumber}` } : {}),
+        ...(random.chance(0.2) ? { class_id: random.pick(classes) } : {}),
+      });
+      if (!payment || payment.class_id || ctx.credit(id) < 0.0005) return;
+      const unpaid = ctx.all(
+        `SELECT id FROM student_fee_charges
+         WHERE student_id = ? AND academic_year = ? AND fee_type != 'CREDIT'
+           AND amount > amount_paid + 0.0005 AND cancelled_at IS NULL`,
+        [id, year],
+      );
+      if (unpaid.length) report('credit is kept while the year has unpaid charges', { id, year });
+    },
+    async voidPayment() {
+      const payment = anyRow('SELECT id FROM student_payments WHERE voided_at IS NULL');
+      if (payment) await step('student-fees:deletePayment', { paymentId: payment.id });
+    },
+    async refundPayment() {
+      const payment = anyRow(
+        'SELECT id FROM student_payments WHERE voided_at IS NULL AND refunded = 0',
+      );
+      if (payment) await step('student-fees:refundPayment', { paymentId: payment.id });
+    },
+    income: () => step('transactions:add', transaction('INCOME')),
+    expense: () => step('transactions:add', transaction('EXPENSE')),
+    async inKindDonation() {
+      const quantity = 1 + random.below(9);
+      const unit_value = random.pick([10, 12.5, 7.777]);
+      const item = { item_name: `صنف ${(documentNumber += 1)}`, category: 'كتب', quantity };
+      const value = quantity * unit_value;
+      await step('inventory:add-in-kind', {
+        transaction: {
+          type: 'INCOME',
+          category: 'التبرعات العينية',
+          amount: value,
+          transaction_date: isoDate(now),
+          description: JSON.stringify({ ...item, unit_value, total_value: value }),
+          payment_method: 'CASH',
+          voucher_number: '',
+          account_id: 1,
+        },
+        item: { ...item, unit_value, acquisition_date: isoDate(now), condition_status: 'New' },
+      });
+    },
+    async editTransaction() {
+      const row = anyRow(
+        `SELECT * FROM transactions
+         WHERE voided_at IS NULL AND category NOT IN ('رسوم الطلاب', 'استرجاع رسوم', 'التبرعات العينية')`,
+      );
+      if (!row) return;
+      await step('transactions:update', row.id, {
+        ...transaction(row.type),
+        category: row.category,
+        transaction_date: row.transaction_date,
+        voucher_number: row.voucher_number,
+        amount: random.pick([7.7, 60, 250.25]),
+      });
+    },
+    async voidTransaction() {
+      const row = anyRow('SELECT id FROM transactions WHERE voided_at IS NULL');
+      if (row) await step('transactions:delete', row.id);
+    },
+    refreshOne: () =>
+      step('student-fees:refreshStudentCharges', { studentId: random.pick(students) }),
+    refreshAll: () => step('student-fees:refreshAllStudentCharges', {}),
+  };
+
+  // --- people, classes and fees ---
+  const branchSteps = {
+    discount: () =>
+      saveStudentForm(random.pick(students), {
+        discount_percentage: random.pick([0, 10, 25, 33, 50, 100]),
+      }),
+    feeCategory: () =>
+      saveStudentForm(random.pick(students), {
+        fee_category: random.pick(['CAN_PAY', 'SPONSORED', 'EXEMPT']),
+      }),
+    status: () =>
+      saveStudentForm(random.pick(students), {
+        status: random.pick(['active', 'active', 'inactive', 'on_leave']),
+      }),
+    classesOfStudent: () =>
+      saveStudentForm(random.pick(students), {
+        classIds: [...new Set(Array.from({ length: random.below(3) }, () => random.pick(classes)))],
+      }),
+    async enrolment() {
+      const classId = random.pick(classes);
+      const id = random.pick(students);
+      const { status, deleted_at } = ctx.get('SELECT * FROM students WHERE id = ?', [id]);
+      if (deleted_at || status !== 'active') return;
+      const enrolled = ctx
+        .all('SELECT student_id FROM class_students WHERE class_id = ?', [classId])
+        .map((row) => row.student_id);
+      const studentIds = enrolled.includes(id)
+        ? enrolled.filter((other) => other !== id)
+        : [...enrolled, id];
+      await changeStudent(id, 'enrolment', () =>
+        step('classes:updateEnrollments', { classId, studentIds }),
+      );
+    },
+    async deleteOrRestore() {
+      const id = random.pick(students);
+      const { deleted_at } = ctx.get('SELECT deleted_at FROM students WHERE id = ?', [id]);
+      if (deleted_at) await changeStudent(id, 'restore', () => step('students:restore', id));
+      else if (random.chance(0.4)) await step('students:delete', id);
+    },
+    async chooseFeeGroup() {
+      const id = random.pick(students);
+      const { groups: choices } = await ctx.invoke('student-fees:getFeeGroup', id);
+      if (!choices?.length) return;
+      const ageGroupId = random.chance(0.3) ? null : random.pick(choices).id;
+      await changeStudent(id, 'fee group', () =>
+        step('student-fees:setFeeGroup', { studentId: id, ageGroupId }),
+      );
+    },
+    async feesOfAgeGroup() {
+      const group = ctx.get('SELECT * FROM age_groups WHERE id = ?', [random.pick(groups)]);
+      await step('ageGroups:update', group.id, {
+        name: group.name,
+        min_age: group.min_age,
+        max_age: group.max_age,
+        gender: group.gender,
+        payment_frequency: group.payment_frequency,
+        annual_fee: random.pick([null, 0, 50, 300, 320]),
+        monthly_fee: random.pick([null, 25, 27.5, 45]),
+      });
+    },
+    async resetCharges() {
+      await step('student-fees:resetCharges');
+      students.forEach((id) => checkBilledNow(id, 'reset'));
+    },
+    generateCharges: () =>
+      step('student-fees:generateAllCharges', academicYear(now), random.chance(0.5)),
+    async newStudent() {
+      if (students.length < STUDENTS * 1.5) await newStudent();
+    },
+  };
+  const { pay, ...otherMoneySteps } = moneySteps;
+  // Payments are what a branch does most.
+  const moneyChoices = [...Array(7).fill(pay), ...Object.values(otherMoneySteps)];
+  const branchChoices = Object.values(branchSteps);
+
+  // --- what must hold after every step ---
+  function checkCharges() {
+    for (const id of students) {
+      const { paid } = ctx.get(
+        `SELECT COALESCE(SUM(amount), 0) AS paid FROM student_payments
+         WHERE student_id = ? AND voided_at IS NULL AND refunded = 0`,
+        [id],
+      );
+      const { received } = ctx.get(
+        `SELECT COALESCE(SUM(amount_paid), 0) AS received FROM student_fee_charges
+         WHERE student_id = ?`,
+        [id],
+      );
+      if (!near(paid, received, 0.002)) report('payments and charges', { id, paid, received });
+    }
+    const wrong = ctx.all(
+      `SELECT * FROM student_fee_charges
+       WHERE amount_paid < 0 OR (fee_type != 'CREDIT' AND amount > 0 AND (
+         amount_paid > amount + 0.0005
+         OR (status = 'PAID') != (amount_paid >= amount - 0.0005)
+         OR (status = 'UNPAID') != (amount_paid = 0)))`,
+    );
+    if (wrong.length) report('status of a charge', wrong[0]);
+  }
+
+  function checkTransactions() {
+    const booked = ctx.get(
+      `SELECT COALESCE(SUM(CASE WHEN category = 'رسوم الطلاب' THEN amount END), 0) AS fees,
+              COALESCE(SUM(CASE WHEN category = 'استرجاع رسوم' THEN amount END), 0) AS refunds
+       FROM transactions WHERE voided_at IS NULL`,
+    );
+    const recorded = ctx.get(
+      `SELECT COALESCE(SUM(amount), 0) AS fees,
+              COALESCE(SUM(CASE WHEN refunded = 1 THEN amount END), 0) AS refunds
+       FROM student_payments WHERE voided_at IS NULL`,
+    );
+    if (!near(booked.fees, recorded.fees) || !near(booked.refunds, recorded.refunds)) {
+      report('fee transactions and payments', { booked, recorded });
+    }
+    const accountRows = ctx.all(
+      `SELECT a.id, a.current_balance, a.initial_balance + COALESCE((
+         SELECT SUM(CASE WHEN type = 'INCOME' THEN amount ELSE -amount END)
+         FROM transactions WHERE account_id = a.id AND voided_at IS NULL), 0) AS expected
+       FROM accounts a`,
+    );
+    accountRows
+      .filter((row) => !near(row.current_balance, row.expected))
+      .forEach((row) => report('account balance', row));
+  }
+
+  async function checkReports() {
+    const from = new Date(2024, 8 + random.below(30), 1);
+    const to = new Date(from.getFullYear(), from.getMonth() + 1 + random.below(12), 0);
+    const period = { startDate: isoDate(from), endDate: isoDate(to) };
+    const dashboard = await ctx.invoke('financial:get-summary', period);
+    const excel = await getFinancialSummaryData(period);
+    const word = await getWordReportData(period);
+    const ledger = await getCashLedgerData(period);
+    const totals = (r) => [r.totalIncome, r.totalExpenses];
+    const cash = (r) => [r.openingCash, r.closingCash];
+    const same = (a, b) => a.every((value, i) => near(value, b[i]));
+    if (!same(totals(dashboard), totals(excel)) || !same(totals(dashboard), totals(word))) {
+      report('totals of the reports', { period, excel: totals(excel), word: totals(word) });
+    }
+    if (!same(cash(ledger), cash(excel))) {
+      report('cash of the reports', { period, ledger: cash(ledger), excel: cash(excel) });
+    }
+    const tables = {
+      dashboard: [dashboard.incomeByCategory, dashboard.expensesByCategory],
+      excel: [excel.income, excel.expenses],
+      word: [word.income, word.expenses],
+    };
+    for (const [name, lines] of Object.entries(tables)) {
+      const added = lines.map((table) => sum(table, (line) => line.total));
+      if (!added.every((total, i) => near(total, totals(dashboard)[i], 0.01))) {
+        report(`lines of the report (${name})`, { period, added, totals: totals(dashboard) });
+      }
+    }
+  }
+
+  async function checkFeesList() {
+    const year = random.pick(YEARS.filter((y) => y <= academicYear(now)));
+    const list = await ctx.invoke('student-fees:getAll', year);
+    const amounts = (r) => [r.balance, r.totalPaid, r.previousYearsBalance];
+    for (const row of list.filter((r) => r.fee_category !== 'EXEMPT')) {
+      const details = await ctx.invoke('student-fees:getBalanceSummary', row.id, year);
+      if (!amounts(row).every((value, i) => near(value, amounts(details)[i], 0.011))) {
+        report('fees list and details', { id: row.id, year, list: amounts(row), details });
+      }
+    }
+  }
+
+  /** The month the app has just reached was billed what each student owes. */
+  function checkNewMonth(billingMonth) {
+    for (const id of students) {
+      const rows = ctx.all(
+        `SELECT amount FROM student_fee_charges
+         WHERE student_id = ? AND fee_type = 'MONTHLY' AND billing_month = ?
+           AND cancelled_at IS NULL`,
+        [id, billingMonth],
+      );
+      const billed = sum(rows, (row) => row.amount);
+      const expected = expectedFees(id)?.monthly || 0;
+      if (!near(billed, expected)) report('new month', { id, billingMonth, billed, expected });
+    }
+  }
+
+  // --- the school years ---
+  const lastDay = addDays(now, DAYS);
+  let month = null;
+  while (now < lastDay && problems.length === 0) {
+    const { settings } = await internalGetSettingsHandler();
+    await onAppStartup(settings); // the branch opens the app
+    const thisMonth = `${academicYear(now)}-${pad(now.getMonth() + 1)}`;
+    if (month && month !== thisMonth) checkNewMonth(thisMonth);
+    month = thisMonth;
+
+    for (let i = 1 + random.below(4); i > 0 && problems.length === 0; i -= 1) {
+      const canChange = now.getDate() < BILLED_AHEAD_FROM;
+      await random.pick(canChange && random.chance(0.3) ? branchChoices : moneyChoices)();
+      checkCharges();
+      checkTransactions();
+      await checkReports();
+      await checkFeesList();
+    }
+    setDay(addDays(now, 1 + random.below(4)));
+  }
+
+  const balances = () => ctx.all('SELECT id, ROUND(current_balance, 3) AS balance FROM accounts');
+  const before = balances();
+  await recomputeAccountBalances();
+  if (JSON.stringify(balances()) !== JSON.stringify(before)) report('recomputed balances', before);
+
+  return { problems, steps: steps.length };
+}
+
+test.each(SEEDS)(
+  'the money adds up after every step of random school years (seed %i)',
+  async (seed) => {
+    ctx.expectErrorLogs();
+    jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    const { problems, steps } = await simulate(seed);
+
+    process.stderr.write.mockRestore();
+    expect(problems.slice(0, 3)).toEqual([]);
+    expect(steps).toBeGreaterThan(DAYS / 3);
+  },
+  120000,
+);
