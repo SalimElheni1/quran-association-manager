@@ -29,7 +29,11 @@ const FeeGroupChoice = ({ charges }) => {
         >
           {feeGroup.groups.map((g) => (
             <option key={g.id} value={g.id}>
-              {g.name} — سنوي {formatTND(g.annualFee)} / شهري {formatTND(g.monthlyFee)} د.ت
+              {g.name} — ترسيم {formatTND(g.annualFee)} /{' '}
+              {g.paysAnnually
+                ? `سنوي ${formatTND(g.classYearFee)}`
+                : `شهري ${formatTND(g.monthlyFee)}`}{' '}
+              د.ت
             </option>
           ))}
         </Form.Select>

@@ -28,13 +28,15 @@ function yearsAgo(years) {
   ).padStart(2, '0')}`;
 }
 
-async function setMonthlyFee(page, amount) {
+async function setBranchFee(page, field, amount) {
   await navigate(page, 'الإعدادات');
   await page.getByRole('tab', { name: 'إعدادات الرسوم' }).click();
-  await page.locator('input[name="standard_monthly_fee"]').fill(String(amount));
+  await page.locator(`input[name="${field}"]`).fill(String(amount));
   await page.getByRole('button', { name: 'حفظ جميع التغييرات' }).click();
   await expectToast(page, 'success', /تم تحديث الإعدادات بنجاح/);
 }
+
+const setMonthlyFee = (page, amount) => setBranchFee(page, 'standard_monthly_fee', amount);
 
 async function addStudent(page, name) {
   await navigate(page, 'شؤون الطلاب');
@@ -67,7 +69,7 @@ async function addClass(page, name, specialFee) {
 }
 
 /** An active class of a new age group (6 to 11 years) that pays yearly. */
-async function addYearlyClass(page, name, annualFee) {
+async function addYearlyClass(page, name, yearlyFee) {
   const ageGroup = 'حفظة سنوي';
   await navigate(page, 'الإعدادات');
   await page.getByRole('tab', { name: 'فئات عمرية' }).click();
@@ -77,7 +79,7 @@ async function addYearlyClass(page, name, annualFee) {
   await modal(page).locator('input[name="min_age"]').fill('6');
   await modal(page).locator('input[name="max_age"]').fill('11');
   await modal(page).locator('select[name="payment_frequency"]').selectOption('ANNUAL');
-  if (annualFee) await modal(page).locator('input[name="annual_fee"]').fill(String(annualFee));
+  if (yearlyFee) await modal(page).locator('input[name="class_year_fee"]').fill(String(yearlyFee));
   await modal(page).getByRole('button', { name: 'حفظ' }).click();
   await expectToast(page, 'success', 'تم إنشاء الفئة العمرية بنجاح.');
   await expectNoModal(page);
@@ -184,24 +186,38 @@ test.describe('monthly student fees', () => {
 
     await generateCharges(page);
 
-    // No annual fee is configured in this test, so nothing is owed.
+    // Neither a registration fee nor a yearly fee is set in this test, so nothing is owed.
     await expect(dueCell(page, student)).toHaveText(`${tnd(0)} د.ت`);
     // The students on monthly billing are still charged.
     await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
   });
 
-  test('a student who paid the year owes nothing more once the class is deleted', async ({
+  test('a class paid yearly asks for the registration fee and the year, and nothing more once it is deleted', async ({
     authedPage: page,
   }) => {
     const student = 'منصور بن طه القلعي';
     const className = 'حلقة الدفع السنوي';
-    const yearlyFee = 200;
+    const registrationFee = 20;
+    const yearlyFee = 300;
+    const both = registrationFee + yearlyFee;
+    await setBranchFee(page, 'annual_fee', registrationFee);
     await addStudent(page, student);
     await addYearlyClass(page, className, yearlyFee);
     await enroll(page, className, student);
     await generateCharges(page);
-    await expect(dueCell(page, student)).toHaveText(`${tnd(yearlyFee)} د.ت`);
-    await pay(page, student, yearlyFee, 'YEAR-001');
+    await expect(dueCell(page, student)).toHaveText(`${tnd(both)} د.ت`);
+
+    const row = page.locator('.tab-pane.active tbody tr', { hasText: student });
+    await row.locator('button[title="عرض التفاصيل"]').click();
+    const charges = modal(page).locator('table').first().locator('tbody tr');
+    await expect(charges).toHaveCount(2);
+    await expect(charges.nth(0)).toContainText('معلوم الترسيم');
+    await expect(charges.nth(0)).toContainText(`${tnd(registrationFee)} د.ت`);
+    await expect(charges.nth(1)).toContainText('رسوم الفصل السنوية');
+    await expect(charges.nth(1)).toContainText(`${tnd(yearlyFee)} د.ت`);
+    await modal(page).getByRole('button', { name: 'إغلاق', exact: true }).click();
+    await expectNoModal(page);
+    await pay(page, student, both, 'YEAR-001');
 
     await navigate(page, 'الفصول الدراسية');
     await page
@@ -212,8 +228,7 @@ test.describe('monthly student fees', () => {
     await expectToast(page, 'success', `تم حذف الفصل "${className}" بنجاح.`);
     await generateCharges(page);
 
-    await expect(dueCell(page, student)).toHaveText(`${tnd(yearlyFee)} د.ت`);
-    const row = page.locator('.tab-pane.active tbody tr', { hasText: student });
+    await expect(dueCell(page, student)).toHaveText(`${tnd(both)} د.ت`);
     await expect(row.locator('td').nth(3)).toHaveText(`${tnd(0)} د.ت`);
     await expect(row.locator('td').nth(4)).toHaveText('مدفوع');
   });

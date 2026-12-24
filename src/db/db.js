@@ -317,14 +317,16 @@ function reportForeignKeyProblems() {
   logWarn('[DB_LOG] Rows with a broken foreign key after the migrations:', byTable);
 }
 
-// One monthly charge per student and billing month, one annual charge per student and academic
-// year. Cancelled charges count too: the charge generators treat them as there, and restoring
-// the student brings them back.
+// One monthly charge per student and billing month; one registration fee (ANNUAL) and one class
+// year (CLASS_YEAR) per student and academic year. Cancelled charges count too: the charge
+// generators treat them as there, and restoring the student brings them back.
 const FEE_CHARGE_UNIQUE_INDEXES = {
   uq_fee_charges_monthly:
     "ON student_fee_charges(student_id, billing_month) WHERE fee_type = 'MONTHLY'",
   uq_fee_charges_annual:
     "ON student_fee_charges(student_id, academic_year) WHERE fee_type = 'ANNUAL'",
+  uq_fee_charges_class_year:
+    "ON student_fee_charges(student_id, academic_year) WHERE fee_type = 'CLASS_YEAR'",
 };
 
 /**

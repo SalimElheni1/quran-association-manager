@@ -144,9 +144,11 @@ test.describe('fees per age group', () => {
   }) => {
     // Columns: name | ages | gender | payment system | annual | monthly | description | actions
     await expect(groupRow(page, KIDS_GROUP).locator('td').nth(4)).toHaveText(tnd(25));
-    await expect(groupRow(page, KIDS_GROUP).locator('td').nth(5)).toHaveText(tnd(15));
+    await expect(groupRow(page, KIDS_GROUP).locator('td').nth(5)).toHaveText(`${tnd(15)} في الشهر`);
     await expect(groupRow(page, 'الرجال').locator('td').nth(4)).toHaveText(`${tnd(30)} (افتراضي)`);
-    await expect(groupRow(page, 'الرجال').locator('td').nth(5)).toHaveText(`${tnd(20)} (افتراضي)`);
+    await expect(groupRow(page, 'الرجال').locator('td').nth(5)).toHaveText(
+      `${tnd(20)} في الشهر (افتراضي)`,
+    );
 
     const kid = 'كريم بن سالم العياري';
     const man = 'منير بن رضا الحامدي';
@@ -192,7 +194,7 @@ test.describe('fees per age group', () => {
     await expect(chooser).toContainText('تطبق الرسوم الأعلى حتى تختار الفئة');
     const select = chooser.getByLabel('فئة الرسوم');
     const option = select.locator('option', { hasText: KIDS_GROUP });
-    await expect(option).toContainText(`سنوي ${tnd(25)} / شهري ${tnd(15)}`);
+    await expect(option).toContainText(`ترسيم ${tnd(25)} / شهري ${tnd(15)}`);
     await select.selectOption(await option.getAttribute('value'));
     await chooser.getByRole('button', { name: 'حفظ فئة الرسوم' }).click();
     await expectToast(page, 'success', 'تم حفظ فئة الرسوم وتحديث رسوم السنة غير المدفوعة');

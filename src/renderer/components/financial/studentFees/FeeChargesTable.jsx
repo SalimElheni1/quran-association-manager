@@ -39,7 +39,7 @@ const FeeChargesTable = ({ summary }) => {
                     : 'غير مدفوع';
               return (
                 <tr key={charge.id}>
-                  <td>{charge.fee_type === 'ANNUAL' ? 'سنوي' : 'شهري'}</td>
+                  <td>{charge.fee_type === 'MONTHLY' ? 'شهري' : 'سنوي'}</td>
                   <td>{charge.description}</td>
                   <td>{formatTND(charge.amount)} د.ت</td>
                   <td>{formatTND(charge.amount_paid)} د.ت</td>

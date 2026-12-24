@@ -28,6 +28,8 @@ beforeAll(() => registerInventoryHandlers());
 const SEEDS = (process.env.SIM_SEEDS || '1,2,3').split(',').map(Number);
 const DAYS = Number(process.env.SIM_DAYS || 840);
 const STUDENTS = 20;
+const REGISTRATION = 'ANNUAL';
+const CLASS_YEAR = 'CLASS_YEAR';
 const YEARS = ['2024-2025', '2025-2026', '2026-2027'];
 // Next month is billed from this day (the default charge_generation_day).
 const BILLED_AHEAD_FROM = 25;
@@ -68,7 +70,7 @@ function randomFrom(seed) {
 const openClasses = (studentId) =>
   ctx.all(
     `SELECT c.id, c.fee_type, c.monthly_fee AS class_fee, g.id AS group_id, g.payment_frequency,
-            g.annual_fee, g.monthly_fee
+            g.annual_fee, g.monthly_fee, g.class_year_fee
      FROM class_students cs
      JOIN classes c ON c.id = cs.class_id
      JOIN age_groups g ON g.id = c.age_group_id
@@ -77,10 +79,11 @@ const openClasses = (studentId) =>
   );
 
 /**
- * What a student owes for a month and for a school year today, from the tables and the rules of
- * the user guide, without the app's own fee code. Null for a student who pays nothing.
- * `yearBilled` is the class paid yearly, ended or deleted since, whose year they were billed for
- * and the amount ({ classId, amount }, see yearBilledTo).
+ * What a student owes for a month and for a school year today (the registration fee, and the year of
+ * a class paid yearly), from the tables and the rules of the user guide, without the app's own fee
+ * code. Null for a student who pays nothing. `yearlyFee` is the fee of the class before a discount.
+ * `yearBilled` is the class paid yearly, ended or deleted since, whose year they were billed for,
+ * with the type and the amount of that charge ({ classId, type, amount }, see yearBilledTo).
  */
 function expectedFees(studentId, yearBilled) {
   const student = ctx.get('SELECT * FROM students WHERE id = ?', [studentId]);
@@ -96,20 +99,25 @@ function expectedFees(studentId, yearBilled) {
 
   // The age group the fees come from: that of a standard class if there is one. Between several,
   // the one chosen for the student, else one that pays yearly, else the most expensive.
-  const candidates = (standard.length ? standard : classes).map((c) => ({
-    id: c.group_id,
-    yearly: paysYearly && c.payment_frequency === 'ANNUAL',
-    annual: c.annual_fee ?? branch.annual,
-    monthly: c.monthly_fee ?? branch.monthly,
-  }));
+  const candidates = (standard.length ? standard : classes).map((c) => {
+    const yearly = paysYearly && c.payment_frequency === 'ANNUAL';
+    return {
+      id: c.group_id,
+      yearly,
+      annual: c.annual_fee ?? branch.annual,
+      monthly: c.monthly_fee ?? branch.monthly,
+      classYear: yearly ? c.class_year_fee || 0 : 0,
+    };
+  });
   const [dearest] = [...candidates].sort(
     (a, b) =>
       b.yearly - a.yearly ||
-      (a.yearly ? b.annual - a.annual : 0) ||
+      (a.yearly ? b.annual + b.classYear - a.annual - a.classYear : 0) ||
       b.monthly - a.monthly ||
       b.annual - a.annual,
   );
-  const group = candidates.find((g) => g.id === student.fee_age_group_id) || dearest || branch;
+  const group = candidates.find((g) => g.id === student.fee_age_group_id) ||
+    dearest || { ...branch, classYear: 0 };
 
   const base = classes.length === 0 || standard.length > 0 ? group.monthly : 0;
   const special = sum(classes, (c) => (c.fee_type === 'special' ? c.class_fee : 0));
@@ -119,19 +127,32 @@ function expectedFees(studentId, yearBilled) {
   if (yearBilled) {
     // That year covers them: only a class with its own fee adds months to it.
     const its = ctx.get(
-      `SELECT g.payment_frequency, g.annual_fee FROM classes c
+      `SELECT g.payment_frequency, g.annual_fee, g.class_year_fee FROM classes c
        JOIN age_groups g ON g.id = c.age_group_id WHERE c.id = ?`,
       [yearBilled.classId],
     );
-    const yearlyFee = its.payment_frequency === 'ANNUAL' ? (its.annual_fee ?? branch.annual) : 0;
-    return {
-      annual: yearlyFee ? discounted(yearlyFee) : yearBilled.amount,
-      monthly: discounted(special),
-    };
+    const paidYearly = its.payment_frequency === 'ANNUAL';
+    const registration = its.annual_fee ?? branch.annual;
+    const yearlyFee = paidYearly ? its.class_year_fee || 0 : 0;
+    const monthly = discounted(special);
+    const far = (fee) => Math.abs(yearBilled.amount - discounted(fee));
+    if (
+      yearBilled.type === CLASS_YEAR ||
+      // Billed the year as the annual fee, before the class had a yearly fee of its own.
+      (yearlyFee > 0 && far(yearlyFee) <= far(registration))
+    ) {
+      const classYear = yearlyFee ? discounted(yearlyFee) : yearBilled.amount;
+      return { registration: discounted(registration), classYear, monthly, yearlyFee };
+    }
+    // The registration fee was all the class asked for.
+    const amount = paidYearly && registration ? discounted(registration) : yearBilled.amount;
+    return { registration: amount, classYear: 0, monthly, yearlyFee };
   }
   return {
-    annual: discounted(group.annual),
+    registration: discounted(group.annual),
+    classYear: discounted(group.classYear),
     monthly: paysYearly ? 0 : discounted(base + special),
+    yearlyFee: group.classYear,
   };
 }
 
@@ -174,7 +195,7 @@ async function simulate(seed) {
   const groups = [
     await addAgeGroup(ctx, { min_age: 5, max_age: 12 }),
     await addAgeGroup(ctx, { min_age: 13, max_age: 17, monthly_fee: 27.5, annual_fee: 0 }),
-    await addAgeGroup(ctx, { min_age: 18, payment_frequency: 'ANNUAL', annual_fee: 300 }),
+    await addAgeGroup(ctx, { min_age: 18, payment_frequency: 'ANNUAL', class_year_fee: 300 }),
   ];
   const classes = [];
   for (const age_group_id of groups) {
@@ -218,14 +239,16 @@ async function simulate(seed) {
 
   // --- the students billed the whole year of a class paid yearly ---
   // Noted here from the rules, not from what the app writes down about it: student id →
-  // { year, classId, amount, paid }, with a null classId when it cannot be told from outside.
+  // { year, classId, type, amount, paid }, with a null classId when it cannot be told from outside.
   const yearsBilled = new Map();
-  const annualCharge = (id) =>
+  const yearlyCharge = (id, type) =>
     ctx.get(
-      `SELECT amount, amount_paid FROM student_fee_charges
-       WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?`,
-      [id, academicYear(now)],
+      `SELECT fee_type AS type, amount, amount_paid FROM student_fee_charges
+       WHERE student_id = ? AND fee_type = ? AND academic_year = ?`,
+      [id, type, academicYear(now)],
     );
+  /** The class's year or, when nothing else is asked for the class, the registration fee. */
+  const chargeOfTheYear = (id) => yearlyCharge(id, CLASS_YEAR) ?? yearlyCharge(id, REGISTRATION);
   const isIn = (id, classId) =>
     ctx.all('SELECT 1 FROM class_students WHERE student_id = ? AND class_id = ?', [id, classId])
       .length > 0;
@@ -233,8 +256,11 @@ async function simulate(seed) {
   function noteYearsBilled() {
     const year = academicYear(now);
     for (const id of students) {
-      const charge = annualCharge(id);
-      if (!charge) yearsBilled.delete(id);
+      const charge = chargeOfTheYear(id);
+      // The class's year is removed when it is not owed any more.
+      if (!charge || (yearsBilled.get(id)?.type === CLASS_YEAR && charge.type !== CLASS_YEAR)) {
+        yearsBilled.delete(id);
+      }
       const usual = expectedFees(id);
       // Nothing is billed again to a student who is away, exempt or deleted.
       if (!charge || !usual) continue;
@@ -246,8 +272,12 @@ async function simulate(seed) {
       const yearly = standard.filter((c) => c.payment_frequency === 'ANNUAL');
       let classId = before?.classId ?? null;
       if (yearly.length > 0) {
-        // A registration fee paid before joining the class pays for no year.
-        if (paid && !before && charge.amount < usual.annual - 0.0005) continue;
+        if (charge.type === REGISTRATION && !before) {
+          // It pays for no year when the class has its own fee, or when it was paid before joining
+          // the class, which asks for more.
+          if (usual.yearlyFee > 0) continue;
+          if (paid && charge.amount < usual.registration - 0.0005) continue;
+        }
         if (!paid) classId = yearly.length === 1 ? yearly[0].id : null;
       } else if (!before) {
         continue;
@@ -261,21 +291,21 @@ async function simulate(seed) {
         // In another class, or their payment was voided after they left: billed again or not yet.
         if (left || standard.length > 0) classId = null;
       }
-      yearsBilled.set(id, { year, classId, amount: charge.amount, paid });
+      yearsBilled.set(id, { year, classId, type: charge.type, amount: charge.amount, paid });
     }
   }
 
   /** The year that covers a student now, undefined when none does, null when it cannot be told. */
   function yearBilledTo(id) {
     const noted = yearsBilled.get(id);
-    const charge = annualCharge(id);
-    if (!charge || noted?.year !== academicYear(now)) return undefined;
+    if (noted?.year !== academicYear(now)) return undefined;
     if (openClasses(id).some((c) => c.fee_type === 'standard' || c.id === noted.classId)) {
       return undefined;
     }
     if (noted.classId === null) return null;
-    // Taken out of the class before paying anything: billed as a student without a class.
-    return charge.amount_paid > 0 || isIn(id, noted.classId) ? noted : undefined;
+    // Taken out of the class before paying anything for it: billed as a student without a class.
+    const charge = yearlyCharge(id, CLASS_YEAR) ?? yearlyCharge(id, noted.type);
+    return charge?.amount_paid > 0 || isIn(id, noted.classId) ? noted : undefined;
   }
 
   /** The unpaid charges of this month and this year must be what the student owes now. */
@@ -288,12 +318,17 @@ async function simulate(seed) {
        WHERE student_id = ? AND fee_type = 'MONTHLY' AND billing_month = ?`,
       [id, `${academicYear(now)}-${pad(now.getMonth() + 1)}`],
     );
-    const annual = annualCharge(id);
     if (!month?.amount_paid && !near(month?.amount, expected.monthly)) {
       report(`${what}: this month`, { id, billed: month?.amount, expected: expected.monthly });
     }
-    if (!annual?.amount_paid && !near(annual?.amount, expected.annual)) {
-      report(`${what}: this year`, { id, billed: annual?.amount, expected: expected.annual });
+    for (const [type, owed] of [
+      [REGISTRATION, expected.registration],
+      [CLASS_YEAR, expected.classYear],
+    ]) {
+      const charge = yearlyCharge(id, type);
+      if (!charge?.amount_paid && !near(charge?.amount, owed)) {
+        report(`${what}: ${type} of this year`, { id, billed: charge?.amount, expected: owed });
+      }
     }
   }
 
@@ -546,8 +581,9 @@ async function simulate(seed) {
         max_age: group.max_age,
         gender: group.gender,
         payment_frequency: group.payment_frequency,
-        annual_fee: random.pick([null, 0, 50, 300, 320]),
+        annual_fee: random.pick([null, 0, 50, 300]),
         monthly_fee: random.pick([null, 25, 27.5, 45]),
+        class_year_fee: random.pick([null, 250, 300, 320]),
       });
     },
     async resetCharges() {

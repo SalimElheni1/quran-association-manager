@@ -67,11 +67,11 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
         sql.includes('INSERT INTO student_fee_charges'),
       );
       expect(inserts).toHaveLength(2);
-      expect(inserts[0][0]).toContain("'ANNUAL'");
       expect(inserts[0][1]).toEqual([
         1,
         expect.any(String),
-        `رسوم سنوية - ${academicYear}`,
+        'ANNUAL',
+        `معلوم الترسيم - ${academicYear}`,
         100,
         academicYear,
         'MONTHLY',

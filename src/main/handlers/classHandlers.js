@@ -41,7 +41,7 @@ const classFees = (id) =>
  * Bills a class's students again after a change to the class. The months billed in advance always
  * follow. For the rest:
  * - a class that is opened or restored, moves to another age group or starts being paid
- *   differently (monthly or yearly) bills the yearly charge and the current month again, as moving
+ *   differently (monthly or yearly) bills the yearly charges and the current month again, as moving
  *   its students does;
  * - a new class fee applies to what is billed next, as an age group's does (ageGroups:update);
  * - a class that ends or is deleted leaves what its students were billed until then, as the delete
