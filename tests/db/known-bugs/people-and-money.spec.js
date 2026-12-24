@@ -84,6 +84,30 @@ test.failing(
   },
 );
 
+describe('finding 30: the students search', () => {
+  const find = async (searchTerm) => {
+    const { students } = await ctx.invoke('students:get', { searchTerm, page: 1, limit: 25 });
+    return students.map((student) => student.name);
+  };
+
+  // Staff rarely type the hamza, the final ta marbuta or the vowels.
+  test.failing.each([
+    ['احمد', 'أحمد بن علي'],
+    ['فاطمه', 'فاطمة الزهراء'],
+    ['هدي', 'هدى التونسي'],
+    ['محمد', 'مُحمّد الصغير'],
+    ['سالم ', 'سالم'],
+  ])('«%s» finds «%s»', async (typed, name) => {
+    await ctx.addStudent({ name });
+    expect(await find(typed)).toEqual([name]);
+  });
+
+  test.failing('«%» is a character like any other', async () => {
+    await ctx.addStudent({ name: 'سالم' });
+    expect(await find('%')).toEqual([]);
+  });
+});
+
 describe('refunded payments', () => {
   /** A payment of 40 that stays and one of 600 that is given back. */
   async function payAndRefund() {
