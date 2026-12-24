@@ -41,11 +41,11 @@ async function fillTransaction(page, { voucher, amount, receiptType, category, p
     await form.locator('select[name="payment_method"]').selectOption(paymentMethod);
 }
 
-async function addIncome(page, { voucher, amount }) {
+async function addIncome(page, { voucher, amount, receiptType = 'تبرع' }) {
   await openTab(page, 'المداخيل');
   await activePane(page).getByRole('button', { name: 'إضافة مدخول' }).click();
   await expect(modal(page).locator('.modal-title')).toHaveText('إضافة مدخول');
-  await fillTransaction(page, { voucher, amount, receiptType: 'تبرع' });
+  await fillTransaction(page, { voucher, amount, receiptType });
   await modal(page).getByRole('button', { name: 'حفظ' }).click();
   await expectToast(page, 'success', 'تم إضافة المدخول بنجاح');
   await closeVoucherModal(page, 'وصل استلام');
@@ -104,6 +104,17 @@ test.describe('financials', () => {
     const expenseRow = activePane(page).locator('tbody tr', { hasText: 'E2E-EX-1' });
     await expect(expenseRow).toBeVisible();
     await expect(expenseRow).toContainText('نفقات متنوعة');
+  });
+
+  test('a monthly registration is listed and counted under its own type', async ({
+    authedPage: page,
+  }) => {
+    await addIncome(page, { voucher: 'E2E-REG-1', amount: 30, receiptType: 'ترسيم شهري' });
+    const row = activePane(page).locator('tbody tr', { hasText: 'E2E-REG-1' });
+    await expect(row).toContainText('ترسيم شهري');
+
+    await openTab(page, 'لوحة التحكم');
+    await expect(activePane(page)).toContainText('ترسيم شهري');
   });
 
   test('dashboard totals and net balance reflect new transactions', async ({

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import TransactionModal from '@renderer/components/financial/TransactionModal';
 import {
   breaksCashLimit,
@@ -34,6 +34,35 @@ it('names the dialog after what is added or edited', () => {
   expect(title('INCOME', true, true)).toBe('تعديل تبرع عيني');
   expect(title('EXPENSE', false, false)).toBe('إضافة مصروف');
   expect(title('EXPENSE', true, false)).toBe('تعديل مصروف');
+});
+
+it('offers the income types, the monthly registration included, and saves the chosen one', async () => {
+  window.electronAPI.getCategories = jest.fn().mockResolvedValue([]);
+  window.electronAPI.getInKindCategories = jest.fn().mockResolvedValue([]);
+  const onSave = jest.fn();
+  render(
+    <TransactionModal
+      show
+      type="INCOME"
+      defaultCategory="التبرعات النقدية"
+      onHide={jest.fn()}
+      onSave={onSave}
+    />,
+  );
+  const select = document.querySelector('[name=receipt_type]');
+  expect([...select.options].map((option) => option.value).filter(Boolean)).toEqual([
+    'تبرع',
+    'انخراط',
+    'ترسيم شهري',
+    'نشاط',
+  ]);
+
+  fireEvent.change(select, { target: { value: 'ترسيم شهري' } });
+  fireEvent.change(document.querySelector('[name=amount]'), { target: { value: '30' } });
+  await act(async () => {
+    fireEvent.submit(document.querySelector('form'));
+  });
+  expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'ترسيم شهري', amount: '30' });
 });
 
 it('saves goods with their value and no payment method, and keeps a stored item as it is', () => {
