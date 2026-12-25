@@ -216,6 +216,44 @@ describe('the registration fee of an age group paid yearly', () => {
     ]);
   });
 
+  test('typed as 0 after it was billed, goes with a reset, except where it is paid', async () => {
+    const [unpaid, paidIt, paidAll] = [
+      await ctx.addStudent({ classIds: [yearly.classId] }),
+      await ctx.addStudent({ classIds: [yearly.classId] }),
+      await ctx.addStudent({ classIds: [yearly.classId] }),
+    ];
+    await ctx.pay(paidIt, 20);
+    await ctx.pay(paidAll, 320);
+    // As the update leaves a student who had paid their year: the registration fee is missing.
+    const paidTheYear = await ctx.addStudent({ classIds: [yearly.classId] });
+    ctx.run("DELETE FROM student_fee_charges WHERE student_id = ? AND fee_type = 'ANNUAL'", [
+      paidTheYear,
+    ]);
+    await ctx.pay(paidTheYear, 300);
+    await startUp();
+    expect(billed(paidTheYear)).toEqual([
+      [CLASS_YEAR, 300, 300],
+      [REGISTRATION, 20, 0],
+    ]);
+
+    await saveAgeGroup(yearly.ageGroupId, { annual_fee: 0 });
+    await ctx.invoke('student-fees:resetCharges');
+    await billEverything(unpaid);
+
+    expect([unpaid, paidIt, paidAll, paidTheYear].map(billed)).toEqual([
+      [[CLASS_YEAR, 300, 0]],
+      [
+        [REGISTRATION, 20, 20],
+        [CLASS_YEAR, 300, 0],
+      ],
+      [
+        [REGISTRATION, 20, 20],
+        [CLASS_YEAR, 300, 300],
+      ],
+      [[CLASS_YEAR, 300, 300]],
+    ]);
+  });
+
   test('is asked of nobody in a branch without one: the yearly fee is billed all the same', async () => {
     ctx.branchFees(0, 30);
     const student = await ctx.addStudent({ classIds: [yearly.classId] });

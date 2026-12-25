@@ -250,6 +250,8 @@ async function simulate(seed) {
     );
   /** The class's year or, when nothing else is asked for the class, the registration fee. */
   const chargeOfTheYear = (id) => yearlyCharge(id, CLASS_YEAR) ?? yearlyCharge(id, REGISTRATION);
+  // The months that had a payment once (ids of their charges).
+  const monthsPaidOnce = new Set();
   const isIn = (id, classId) =>
     ctx.all('SELECT 1 FROM class_students WHERE student_id = ? AND class_id = ?', [id, classId])
       .length > 0;
@@ -274,26 +276,40 @@ async function simulate(seed) {
       let classId = before?.classId ?? null;
       if (yearly.length > 0) {
         if (charge.type === REGISTRATION && !before) {
-          // It pays for no year when the class has its own fee, or when it was paid before joining
-          // the class, which asks for more.
-          if (usual.yearlyFee > 0) continue;
-          if (paid && charge.amount < usual.registration - 0.0005) continue;
+          // It pays for no year when the class has its own fee or asks for nothing, or when it was
+          // paid before joining the class, which asks for more. That payment cancelled, it does
+          // once it is billed again.
+          if (usual.yearlyFee > 0 || !(usual.registration > 0)) continue;
+          if (charge.amount < usual.registration - 0.0005) continue;
+          if (!paid && !near(charge.amount, usual.registration)) continue;
         }
-        if (!paid) classId = yearly.length === 1 ? yearly[0].id : null;
+        // The class's year is that of the class they are in, also when it was paid for another one.
+        if (!paid || charge.type === CLASS_YEAR) {
+          classId = yearly.length === 1 ? yearly[0].id : null;
+        } else if (!yearly.some((c) => c.id === classId)) classId = null;
       } else if (!before) {
         continue;
       } else if (!paid) {
         const left = classId !== null && !isIn(id, classId);
-        if ((left && !before.paid) || open.some((c) => c.id === classId)) {
+        const byTheMonth = open.some((c) => c.id === classId);
+        if ((left || byTheMonth) && !before.paid) {
           // They left the class before paying anything, or it is paid by the month now.
           yearsBilled.delete(id);
           continue;
         }
-        // In another class, or their payment was voided after they left: billed again or not yet.
-        if (left || standard.length > 0) classId = null;
+        // In another class, or their payment was cancelled after one of these: a cancelled payment
+        // bills nothing again until something changes.
+        if (left || byTheMonth || standard.length > 0) classId = null;
       }
       yearsBilled.set(id, { year, classId, type: charge.type, amount: charge.amount, paid });
     }
+  }
+
+  function takeNotes() {
+    noteYearsBilled();
+    ctx
+      .all("SELECT id FROM student_fee_charges WHERE fee_type = 'MONTHLY' AND amount_paid > 0")
+      .forEach(({ id }) => monthsPaidOnce.add(id));
   }
 
   /** The year that covers a student now, undefined when none does, null when it cannot be told. */
@@ -712,14 +728,15 @@ async function simulate(seed) {
   function checkNewMonth(billingMonth) {
     for (const id of students) {
       const rows = ctx.all(
-        `SELECT amount, amount_paid FROM student_fee_charges
+        `SELECT id, amount FROM student_fee_charges
          WHERE student_id = ? AND fee_type = 'MONTHLY' AND billing_month = ?
            AND cancelled_at IS NULL`,
         [id, billingMonth],
       );
       const yearBilled = yearBilledTo(id);
-      // A month paid ahead keeps what was agreed when it was paid.
-      if (rows.some((row) => row.amount_paid > 0) || yearBilled === null) continue;
+      // A month paid ahead keeps what was agreed when it was paid, also once the payment is
+      // cancelled, for the branch to type the right one.
+      if (rows.some((row) => monthsPaidOnce.has(row.id)) || yearBilled === null) continue;
       const billed = sum(rows, (row) => row.amount);
       const expected = expectedFees(id, yearBilled)?.monthly || 0;
       if (!near(billed, expected)) report('new month', { id, billingMonth, billed, expected });
@@ -732,14 +749,14 @@ async function simulate(seed) {
   while (now < lastDay && problems.length === 0) {
     const { settings } = await internalGetSettingsHandler();
     await onAppStartup(settings); // the branch opens the app
-    noteYearsBilled();
+    takeNotes();
     const thisMonth = `${academicYear(now)}-${pad(now.getMonth() + 1)}`;
     if (month && month !== thisMonth) checkNewMonth(thisMonth);
     month = thisMonth;
 
     for (let i = 1 + random.below(4); i > 0 && problems.length === 0; i -= 1) {
       await random.pick(random.chance(0.3) ? branchChoices : moneyChoices)();
-      noteYearsBilled();
+      takeNotes();
       checkCharges();
       checkTransactions();
       await checkReports();
