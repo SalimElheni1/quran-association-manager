@@ -5,13 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-25
 
-Fixes for 32 of the 34 findings of the review of 1.5.0, and the association's answers to its
-questions (`docs/dev/review-2026-12-release-1.5.0.md`).
+The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`). The whole app was
+then reviewed (`docs/dev/review-2026-12-release-1.5.0.md`): 32 of its 34 findings are fixed here, and
+the association decided the rules under "Changed".
 
 Two database migrations (067 and 068): a backup made with this version cannot be restored with 1.4.2,
-1.4.3 or 1.5.0, which ask to update the program first. Update every computer of a branch.
+1.4.3 or 1.4.4, which ask to update the program first. Update every computer of a branch.
+
+### Added
+
+- **A new income type, «ترسيم شهري»**, in the income form and the Excel import. The dashboard and
+  the reports count it on its own line. It does not settle a student's charges: fees billed in the
+  app are still paid from the student fees tab.
 
 ### Changed
 
@@ -42,6 +49,14 @@ Decided by the association:
 - **The students export offers the guardian, emergency contact, health and school columns again.** A
   Word export of more than four columns is in landscape.
 
+Also:
+
+- **The income list is filtered by «نوع المدخول»** instead of the category: student fees, cash
+  donation, membership, monthly registration, activity, in-kind donation and other income. Student
+  fees could not be filtered before, and memberships and activities came with the donations.
+- The fee rules, transactions, Excel import, export and restore each have their own modules, with no
+  import loop left between them; `tests/architecture.spec.js` keeps it so.
+
 ### Fixed
 
 **Backups**
@@ -51,7 +66,7 @@ Decided by the association:
   The backups already made open too.
 - **A protection key made of digits only works.** Its manual backups opened only on the computer
   that made them, its scheduled backups failed, and the window asking for a key came back at every
-  login.
+  login. Make a new backup with this version: the old manual ones still open only on that computer.
 - **A failed backup no longer counts as a backup:** it is tried again within the hour, and the
   reminder counts from the last one that succeeded.
 - **A USB stick or network drive can be connected after the app is opened.** The scheduled backup
@@ -71,6 +86,8 @@ Decided by the association:
   longer owes the unpaid current month, registration fee and yearly fee either.
 - **A class that is restored gets all its students back.** The ones whose file was saved while it was
   deleted were no longer in it.
+- **Fees in the settings and in a class can be entered to the millime**, and the warning about
+  changing the fees now matches what happens: months billed in advance and not paid get the new fee.
 
 **Attendance**
 
@@ -89,12 +106,20 @@ Decided by the association:
   added a second time.
 - **Imported students are billed at once**, not at the next start-up.
 - **«إنشاء قالب Excel» works on the attendance page.**
+- **After an Excel import, the teachers and users lists reload once** and show the message once, not
+  twice.
 
 **Receipts, reports and exports**
 
 - **A receipt is printed whole**, from the top of the page.
 - **The fees export leaves refunded payments out**, so it adds up to the money kept.
 - **«التقرير المالي» and «سجل الجرد» keep their layout.** The line that lists the incomes was cut.
+- **An income printed again from the list is a receipt («وصل استلام»)**, no longer a payment order
+  («إذن بالدفع»), and a receipt names a membership, monthly registration or activity instead of
+  «التبرعات النقدية».
+- **The Word export shows the national logo in the installed app.** It looked for the app's own
+  logo in a folder that exists only in development, so the document had one only if a logo had been
+  uploaded in the settings.
 
 **Screens**
 
@@ -110,49 +135,16 @@ Decided by the association:
 - **Every search finds names written differently:** «احمد» finds «أحمد», «فاطمه» finds «فاطمة». Vowel
   marks and spaces around the name are ignored, and the transactions search also looks at the number
   shown in the list.
-
-## [1.5.0] - 2026-12-24
-
-The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`); the screens,
-the billing rules and the stored data stay the same, apart from the fixes below. No database
-migration in this version.
-
-### Added
-
-- **A new income type, «ترسيم شهري»**, in the income form and the Excel import. The dashboard and
-  the reports count it on its own line. It does not settle a student's charges: fees billed in the
-  app are still paid from the student fees tab.
-
-### Changed
-
-- **The income list is filtered by «نوع المدخول»** instead of the category: student fees, cash
-  donation, membership, monthly registration, activity, in-kind donation and other income. Student
-  fees could not be filtered before, and memberships and activities came with the donations.
-- The fee rules, transactions, Excel import, export and restore each have their own modules, with no
-  import loop left between them; `tests/architecture.spec.js` keeps it so.
-
-### Fixed
-
-- **An income printed again from the list is a receipt («وصل استلام»)**, no longer a payment order
-  («إذن بالدفع»), and a receipt names a membership, monthly registration or activity instead of
-  «التبرعات النقدية».
 - **Income list:** amounts are green, not red; student fees and in-kind donations show their type in
   Arabic instead of `fee_payment` or «-».
 - **Expenses list:** fee refunds («استرجاع رسوم») can be filtered, and the «نوع المدخول» column is gone.
 - **Both lists** number their rows on from one page to the next.
-- **The Word export shows the national logo in the installed app.** It looked for the app's own
-  logo in a folder that exists only in development, so the document had one only if a logo had been
-  uploaded in the settings.
 - **A transaction can be saved again after a refused cash amount.** Typing more than 500 TND in cash
   and then choosing an in-kind donation left «حفظ» disabled with no message.
 - **The students list says that nothing matches** when only a surah or hizb filter is set, instead
   of saying there are no students.
 - **In the surah and hizb dialogs, a click on the name ticks its box**, not only a click on the box.
-- **After an Excel import, the teachers and users lists reload once** and show the message once, not
-  twice.
 - **Settings:** if the last backup's status cannot be read, the page still opens, with a message.
-- **Fees in the settings and in a class can be entered to the millime**, and the warning about
-  changing the fees now matches what happens: months billed in advance and not paid get the new fee.
 
 ### Performance
 

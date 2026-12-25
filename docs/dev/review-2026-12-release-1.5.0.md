@@ -3,11 +3,11 @@
 A review of the whole app at `release-1.5.0` (`de9c416`): main process, database, money, people,
 imports and exports, and the screens.
 
-**Status on 25 December 2026:** 32 of the 34 numbered findings are fixed on the review's branch, each
-with its tests; see [The fixes](#the-fixes). The association decided to leave 19 and 34 as they are,
-and answered the questions that came up; see [The decisions](#the-decisions). The low findings are
-open, except where they say otherwise. The findings describe the app as it was reviewed, line
-numbers included.
+**Status on 25 December 2026:** 32 of the 34 numbered findings are fixed and merged into
+`release-1.5.0`, each with its tests; see [The fixes](#the-fixes). The association decided to leave 19
+and 34 as they are, and answered the questions that came up; see [The decisions](#the-decisions). The
+low findings are open, except where they say otherwise. The findings describe the app as it was
+reviewed, line numbers included.
 
 A numbered finding is listed only after it was reproduced, against a real, migrated SQLite database
 through the IPC handlers the app registers, or in the running app. What is known only from reading
@@ -445,8 +445,9 @@ None of them changes a payment, or the amount of a charge with something paid on
 
 There are two database migrations: 067 marks the charges of yearly payers, and 068 tells the
 registration fee from the year of a class. A backup made with this version therefore can't be restored
-with 1.4.2, 1.4.3 or 1.5.0, which answer «حدّث البرنامج ثم أعد المحاولة»; versions before 1.4.2 don't
-check. Every computer of a branch should be updated.
+with 1.4.2, 1.4.3 or 1.4.4, nor with 1.5.0 as it was reviewed (it was not released), which answer
+«حدّث البرنامج ثم أعد المحاولة»; versions before 1.4.2 don't check. Every computer of a branch should
+be updated.
 
 ## Found while fixing
 
@@ -479,7 +480,7 @@ The other fixes are tested in the existing files of their feature, in new files 
 (`tests/renderer/components/`, `layouts/`, `pages/`) and in the end-to-end tests. Run against the app
 before the fixes, these tests fail.
 
-Results on the fixed branch, with the decisions:
+Results on `release-1.5.0`, with the fixes and the decisions merged:
 
 | Suite | Result |
 |---|---|
@@ -488,7 +489,7 @@ Results on the fixed branch, with the decisions:
 | Playwright | 137 tests pass |
 | Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass. One step moved the clock by 12 days with the app open: the session had ended, so finding 27's fix showed the login page. It now passes midnight within one session |
 | Random branches | 205 runs over two school years each, no money error. The first ones had found a mistake in the new fee rules, fixed in `48037dc` |
-| Branches billed by 1.5.0, opened with this version | 240 random ones with 3,031 students: no payment lost or changed, no year asked twice |
+| Branches billed by the reviewed version, opened with this one | 240 random ones with 3,031 students: no payment lost or changed, no year asked twice |
 | `npm run lint`, `vite build` | clean |
 
 Not tested, as for the review: the Windows installer, the Windows key store and a real printer.
