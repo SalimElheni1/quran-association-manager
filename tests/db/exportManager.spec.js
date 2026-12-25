@@ -27,7 +27,7 @@ const RENDERER = path.join(__dirname, '..', '..', 'src', 'renderer');
 // The field lists each export screen hands to ExportModal, read from the screens themselves so
 // this test follows them.
 const SCREENS = {
-  students: ['components/students/exportFields.js', ['studentsAdultFields', 'studentsKidsFields']],
+  students: ['components/students/exportFields.js', ['studentsFields']],
   teachers: ['pages/TeachersPage.jsx', ['teachersFields']],
   admins: ['pages/UsersPage.jsx', ['adminsFields']],
   classes: ['pages/ClassesPage.jsx', ['classesFields']],
@@ -118,6 +118,26 @@ describe('fetchExportData with the real schema', () => {
       expect(Object.keys(rows[0])).toEqual([firstKey]);
     },
   );
+
+  test("a child's guardian, emergency contact, health and school are exported", async () => {
+    const child = {
+      parent_name: 'ولي تجريبي',
+      guardian_relation: 'الأب',
+      parent_contact: '20000001',
+      guardian_email: 'wali@example.com',
+      emergency_contact_name: 'جهة تجريبية',
+      emergency_contact_phone: '20000002',
+      health_conditions: 'حساسية',
+      school_name: 'مدرسة تجريبية',
+      grade_level: 'السنة الخامسة',
+    };
+    const id = await addStudent(ctx, { name: 'طفل تجريبي', ...child });
+    const { name } = ctx.get('SELECT name FROM students WHERE id = ?', [id]);
+
+    const rows = await fetchExportData({ type: 'students', fields: screenKeys('students') });
+
+    expect(rows.find((row) => row.name === name)).toMatchObject(child);
+  });
 
   test("students' memorisation column lists their memorised surahs and hizbs", async () => {
     const [student] = ctx.all('SELECT id FROM students');

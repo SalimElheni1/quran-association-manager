@@ -13,7 +13,7 @@ Operational procedures for branch staff and maintainers. UI labels are quoted ex
    - Click «إنشاء مدير النظام» (Create system administrator).
 4. Log in with the new superadmin account.
 5. Open **الإعدادات** in the sidebar (page «إعدادات النظام والنسخ الاحتياطي»), tab «النسخ الاحتياطي»:
-   - **مسار حفظ النسخ الاحتياطي**: click «اختيار...» and pick an absolute, existing, writable folder (e.g. `D:\Backups\QuranBranch`). The scheduler will not start without a valid path.
+   - **مسار حفظ النسخ الاحتياطي**: click «اختيار...» and pick an absolute, existing, writable folder (e.g. `D:\Backups\QuranBranch`). While the folder cannot be reached (an unplugged USB stick), scheduled backups are skipped and tried again every hour.
    - The card **رمز حماية النسخ الاحتياطية (رمز النقل)** shows «تم تعيين الرمز»: the key chosen at setup. It is never shown on screen unless the Superadmin clicks «عرض الرمز» and types their password (it hides again after 30 seconds).
    - Enable **تفعيل النسخ التلقائي** (Enable Automatic Backup), choose **تكرار النسخ** (Frequency: يوميًا / أسبوعيًا / شهريًا) and **توقيت النسخ** (Time, e.g. 02:00).
    - Click **حفظ جميع التغييرات** again.

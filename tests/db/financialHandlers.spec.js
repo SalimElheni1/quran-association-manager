@@ -618,6 +618,27 @@ describe('fee payments in the ledger', () => {
     expect(balance()).toBe(0);
   });
 
+  test('the description of a fee refund, which has no receipt number, can be corrected', async () => {
+    ctx.quietLogs();
+    const { payment } = await studentWithPayment(60);
+    await ctx.invoke('student-fees:refundPayment', { paymentId: payment.id });
+    const refund = ctx.get("SELECT * FROM transactions WHERE category = 'استرجاع رسوم'");
+    expect(refund.voucher_number).toBeNull();
+
+    await ctx.invoke(
+      'transactions:update',
+      refund.id,
+      ledgerEdit(refund, { description: 'استرجاع بطلب من الولي' }),
+    );
+
+    expect(stored(refund.id)).toMatchObject({
+      description: 'استرجاع بطلب من الولي',
+      amount: 60,
+      voucher_number: null,
+    });
+    expect(balance()).toBe(0);
+  });
+
   test('a fee payment counts once in the summary, as student fees', async () => {
     ctx.quietLogs();
     await studentWithPayment(60);

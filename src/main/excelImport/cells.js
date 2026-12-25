@@ -3,6 +3,8 @@
  */
 
 const { warn: logWarn } = require('../logger');
+const { cellValue, importDay, importAmount } = require('../utils/importValues');
+const { searchKey } = require('../utils/searchKey');
 
 const getColumnIndex = (headerRow, headerText) => {
   let index = -1;
@@ -22,8 +24,8 @@ const getCellValueByHeader = (headerRow, dataRow, headerText) => {
   try {
     const cell = dataRow.getCell(idx);
     if (!cell) return null;
-    // Handle hyperlinks which have a .text property
-    return cell.value?.text || cell.value;
+    // What Excel shows: the text of a hyperlink or of rich text, the result of a formula.
+    return cellValue(cell.value);
   } catch (e) {
     // Defensive: if ExcelJS throws for any reason, return null so import can continue gracefully
     logWarn(`Failed to read cell for header "${headerText}": ${e.message}`);
@@ -71,7 +73,84 @@ const CASH_ACCOUNT_ID = 1;
 
 const isBlank = (value) => value === null || value === undefined || String(value).trim() === '';
 
-const GENDER_MAP_AR_TO_EN = { ذكر: 'Male', أنثى: 'Female' };
+// The words of the columns whose values are codes in the database, with the code of each: first
+// the word the forms show, then the others people and the app's exports write.
+const GENDERS = { ذكر: 'Male', أنثى: 'Female' };
+const STATUSES = { نشط: 'active', 'غير نشط': 'inactive' };
+const CIVIL_STATUSES = {
+  'أعزب/عزباء': 'Single',
+  أعزب: 'Single',
+  عزباء: 'Single',
+  'متزوج/متزوجة': 'Married',
+  متزوج: 'Married',
+  متزوجة: 'Married',
+  'مطلق/مطلقة': 'Divorced',
+  مطلق: 'Divorced',
+  مطلقة: 'Divorced',
+  'أرمل/أرملة': 'Widowed',
+  أرمل: 'Widowed',
+  أرملة: 'Widowed',
+};
+
+/** What two ways of typing a word have in common («أنثى» and «انثى», male_only and "Male only"). */
+const wordKey = (word) => searchKey(String(word).replace(/_/g, ' '));
+
+/** The kinds of column readRow knows. Each reads a cell that is not blank; null refuses it. */
+const text = (header) => ({
+  header,
+  // Excel turns what looks like a date into one, in a column of notes too.
+  read: (value) => (value instanceof Date && importDay(value)) || String(value).trim(),
+});
+const day = (header) => ({
+  header,
+  read: importDay,
+  expected: 'اكتبه سنة-شهر-يوم (2026-10-05) أو يوم/شهر/سنة (05/10/2026).',
+});
+const amount = (header) => ({ header, read: importAmount, expected: 'اكتب رقماً.' });
+const count = (header) => ({
+  header,
+  read: (value) => {
+    const number = importAmount(value);
+    return Number.isInteger(number) && number >= 0 ? number : null;
+  },
+  expected: 'اكتب عدداً صحيحاً.',
+});
+/** A column of known words. The codes themselves are accepted too: some exports hold them. */
+const word = (header, words) => {
+  const codes = new Map();
+  const shown = new Map(); // one word for each code is enough to say what is accepted
+  for (const [label, code] of Object.entries(words)) {
+    codes.set(wordKey(label), code);
+    codes.set(wordKey(code), code);
+    if (!shown.has(code)) shown.set(code, label);
+  }
+  return {
+    header,
+    read: (value) => codes.get(wordKey(value)) ?? null,
+    expected: `الكلمات المقبولة: ${[...shown.values()].join('، ')}.`,
+  };
+};
+
+/**
+ * Reads the cells of a row by column.
+ * @param {object} headerRow - ExcelJS row
+ * @param {object} row - ExcelJS row
+ * @param {Object<string, {header: string, read: function, expected?: string}>} columns - by field
+ * @returns {{data: object, refusal?: string}} the values (null for a blank cell or a missing
+ *   column), or why a cell cannot be read
+ */
+function readRow(headerRow, row, columns) {
+  const data = {};
+  for (const [field, { header, read, expected }] of Object.entries(columns)) {
+    const raw = getCellValueByHeader(headerRow, row, header);
+    data[field] = isBlank(raw) ? null : read(raw);
+    if (!isBlank(raw) && data[field] === null) {
+      const shown = raw instanceof Date ? 'تاريخ' : String(raw).trim();
+      return { data, refusal: `«${shown}» غير مقبول في عمود «${header}». ${expected}` };
+    }
+  }
+  return { data };
+}
 
 module.exports = {
   getColumnIndex,
@@ -79,5 +158,14 @@ module.exports = {
   findWorksheetTolerant,
   CASH_ACCOUNT_ID,
   isBlank,
-  GENDER_MAP_AR_TO_EN,
+  readRow,
+  text,
+  day,
+  amount,
+  count,
+  word,
+  wordKey,
+  GENDERS,
+  STATUSES,
+  CIVIL_STATUSES,
 };

@@ -85,7 +85,9 @@ main/
 │   ├── finance/                   # Income and expenses
 │   │   ├── accounts.js            # Accounts and their balances
 │   │   ├── inKindRules.js         # In-kind donations (no database)
+│   │   ├── inKindStock.js         # The item an in-kind donation brought in, out of stock when it is voided
 │   │   └── transactions.js        # Records, changes and voids a transaction
+│   ├── backupStatus.js            # When the last backup that succeeded was made
 │   ├── cashLedgerExport.js
 │   ├── cashRule.js                # The 500 TND cash limit
 │   ├── financialEvents.js         # Tells the windows that financial data changed
@@ -97,7 +99,7 @@ main/
 │   ├── settingsStore.js           # Settings read from the database, with defaults
 │   ├── superadminRule.js          # There is always an active Superadmin
 │   └── voucherService.js
-├── utils/                  # Shared helpers (age, dates, translations)
+├── utils/                  # Shared helpers (age, dates, search, translations)
 ├── backupRestore/          # Restoring a backup: package, SQL script, database files
 ├── excelImport/            # Excel import, one module per sheet
 ├── export/                 # Exports (PDF, Excel, Word) and the import template
@@ -166,13 +168,13 @@ renderer/
 │   ├── TeachersPage.jsx
 │   └── UsersPage.jsx
 ├── styles/                 # CSS/SCSS files
-├── utils/                  # Helpers (age, dates, academic year, permissions, toasts)
+├── utils/                  # Helpers (age, dates, academic year, search, permissions, toasts)
 ├── App.jsx                 # Routes
 └── index.jsx               # Entry point
 ```
 
 The main process and the renderer do not share modules, so a few small helpers exist in both
-(`utils/age.js`, `utils/dates.js`). Keep each pair in step.
+(`utils/age.js`, `utils/dates.js`, `utils/searchKey.js`). Keep each pair in step.
 
 ## Scripts (`scripts/`)
 

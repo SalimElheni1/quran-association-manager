@@ -1,3 +1,5 @@
+import { searchKey } from '@renderer/utils/searchKey';
+
 /** How a student of the fees list stands: 'PAID', 'PARTIAL', 'UNPAID' or 'EXEMPT'. */
 export const getStudentPaymentStatus = (student) => {
   const { balance, totalPaid, totalDue, fee_category } = student;
@@ -25,10 +27,9 @@ export const isPaymentDisabled = (student) => {
 
 /** The students whose name and payment status match the search box and the filter. */
 export const filterStudents = (students, { searchTerm, paymentStatusFilter }) => {
+  const search = searchKey(searchTerm);
   return students.filter((student) => {
-    // Search filter - case insensitive search by name
-    const matchesSearch =
-      searchTerm === '' || student.name.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = searchKey(student.name).includes(search);
 
     // Payment status filter
     const status = getStudentPaymentStatus(student);

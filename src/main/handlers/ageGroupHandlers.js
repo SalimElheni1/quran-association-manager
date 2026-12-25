@@ -17,11 +17,15 @@ const ageGroupSchema = Joi.object({
       then: Joi.number().integer().min(Joi.ref('min_age')).max(100),
     }),
   gender: Joi.string().valid('male_only', 'female_only', 'any').required(),
-  // How classes of this age group pay: monthly charges, or the annual charge only.
+  // How the classes of this age group are paid: by the month, or once for the school year.
   payment_frequency: Joi.string().valid('MONTHLY', 'ANNUAL').default('MONTHLY'),
-  // Fee amounts of this age group; null uses the branch amounts from the fee settings.
+  // The registration fee and the monthly fee of this age group; null uses the branch amounts from
+  // the fee settings.
   annual_fee: Joi.number().min(0).allow(null).default(null),
   monthly_fee: Joi.number().min(0).allow(null).default(null),
+  // What its classes cost for a school year when they are paid yearly, on top of the registration
+  // fee; null when nothing is asked for them.
+  class_year_fee: Joi.number().min(0).allow(null).default(null),
   is_active: Joi.boolean().default(true),
 });
 
@@ -70,8 +74,8 @@ function registerAgeGroupHandlers() {
       let result;
       try {
         result = await db.runQuery(
-          `INSERT INTO age_groups (uuid, name, description, min_age, max_age, gender, payment_frequency, annual_fee, monthly_fee, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO age_groups (uuid, name, description, min_age, max_age, gender, payment_frequency, annual_fee, monthly_fee, class_year_fee, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             uuid,
             validatedData.name,
@@ -82,6 +86,7 @@ function registerAgeGroupHandlers() {
             validatedData.payment_frequency,
             validatedData.annual_fee,
             validatedData.monthly_fee,
+            validatedData.class_year_fee,
             validatedData.is_active ? 1 : 0,
           ],
         );
@@ -108,15 +113,16 @@ function registerAgeGroupHandlers() {
     try {
       const validatedData = await ageGroupSchema.validateAsync(ageGroupData);
       const previous = await db.getQuery(
-        'SELECT payment_frequency, annual_fee, monthly_fee FROM age_groups WHERE id = ?',
+        `SELECT payment_frequency, annual_fee, monthly_fee, class_year_fee
+         FROM age_groups WHERE id = ?`,
         [id],
       );
 
       await db.runQuery(
         `UPDATE age_groups SET
          name = ?, description = ?, min_age = ?, max_age = ?,
-         gender = ?, payment_frequency = ?, annual_fee = ?, monthly_fee = ?, is_active = ?,
-         updated_at = CURRENT_TIMESTAMP
+         gender = ?, payment_frequency = ?, annual_fee = ?, monthly_fee = ?, class_year_fee = ?,
+         is_active = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
         [
           validatedData.name,
@@ -127,20 +133,22 @@ function registerAgeGroupHandlers() {
           validatedData.payment_frequency,
           validatedData.annual_fee,
           validatedData.monthly_fee,
+          validatedData.class_year_fee,
           validatedData.is_active ? 1 : 0,
           id,
         ],
       );
 
-      // What the group's students pay changed. New fees apply to what is billed next: the annual
-      // charge and the current month keep what they were billed, and months billed in advance
-      // are billed again. A change of how the group pays (monthly or annually) bills the annual
-      // charge and the current month again too.
+      // What the group's students pay changed. New fees apply to what is billed next: the
+      // registration fee, the class's year and the current month keep what they were billed, and
+      // months billed in advance are billed again. A change of how the group pays (monthly or
+      // yearly) bills them all again.
       if (
         previous &&
         (previous.payment_frequency !== validatedData.payment_frequency ||
           previous.annual_fee !== validatedData.annual_fee ||
-          previous.monthly_fee !== validatedData.monthly_fee)
+          previous.monthly_fee !== validatedData.monthly_fee ||
+          previous.class_year_fee !== validatedData.class_year_fee)
       ) {
         const paysDifferently = previous.payment_frequency !== validatedData.payment_frequency;
         await chargeSync.triggerChargeRegenerationForAgeGroup(id, {

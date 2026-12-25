@@ -115,8 +115,10 @@ The exact matrix per channel is in [api.md](api.md). The renderer mirrors it
   `db.rotateDatabaseKey` and the startup recovery of an interrupted rotation (pending key finished
   or discarded) are kept.
 - **Backup folder (`backupManager.validateBackupPath`):** only an absolute, existing,
-  writable folder without NUL characters; the scheduler does not start otherwise, a manual backup
-  returns the Arabic reason, the safety copy before a restore is skipped with a warning.
+  writable folder without NUL characters. Otherwise a scheduled backup is skipped and tried again
+  every hour (the folder may be a USB stick; with a relative path the scheduler does not start), a
+  manual backup returns the Arabic reason, and the safety copy before a restore is skipped with a
+  warning.
 - **Restore** needs the logged-in user's password. The saved transfer key is tried
   automatically; a key is typed only for a backup made with another key (e.g. before a change).
   The whole file is read and checked before anything changes. A backup from before 1.3.0 (a plain
@@ -127,9 +129,10 @@ The exact matrix per channel is in [api.md](api.md). The renderer mirrors it
   the backup was made with (the migrations listed on the first line of its SQL; today's schema
   for a backup from before that line existed), the rows are imported in one transaction, then the
   later migrations run on them, as an upgrade would. A backup that lists a migration this version
-  does not have was made by a newer version and is refused. If anything fails the previous
-  database is put back and opened again; after a successful restore it stays there until the
-  next one.
+  does not have was made by a newer version and is refused; the 14 names that 1.0.1-beta to 1.1.0
+  gave to migrations renumbered since are known (`renumberedMigrations.js`). If anything fails the
+  previous database is put back and opened again; after a successful restore it stays there until
+  the next one.
 
 ## Input Handling
 

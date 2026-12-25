@@ -9,12 +9,12 @@ const FeesTab = ({ settings, onChange }) => (
     <Row>
       <Col md={6}>
         <Form.Group className="mb-3">
-          <Form.Label>الرسم السنوي الافتراضي</Form.Label>
+          <Form.Label>معلوم الترسيم</Form.Label>
           <InputGroup>
             <Form.Control
               type="number"
               name="annual_fee"
-              value={settings.annual_fee || ''}
+              value={settings.annual_fee ?? ''}
               onChange={onChange}
               min="0"
               step="0.001"
@@ -22,7 +22,7 @@ const FeesTab = ({ settings, onChange }) => (
             <InputGroup.Text>د.ت</InputGroup.Text>
           </InputGroup>
           <Form.Text className="text-muted">
-            الرسم السنوي الذي سيتم تطبيقه على الطلاب الذين يمكن أن يدفعوا.
+            يُطلب مرة في كل سنة دراسية من كل طالب يدفع، مهما كان نظام الدفع في فصله.
           </Form.Text>
         </Form.Group>
       </Col>
@@ -33,7 +33,7 @@ const FeesTab = ({ settings, onChange }) => (
             <Form.Control
               type="number"
               name="standard_monthly_fee"
-              value={settings.standard_monthly_fee || ''}
+              value={settings.standard_monthly_fee ?? ''}
               onChange={onChange}
               min="0"
               step="0.001"
@@ -50,8 +50,7 @@ const FeesTab = ({ settings, onChange }) => (
       <strong>تحذير مهم حول تغيير الرسوم:</strong>
       <ul className="mb-0 mt-2">
         <li>
-          الرسوم السنوية ورسوم الشهر الحالي والأشهر السابقة المسجّلة من قبل{' '}
-          <strong>لا تتغير</strong>
+          معلوم الترسيم ورسوم الشهر الحالي والأشهر السابقة المسجّلة من قبل <strong>لا تتغير</strong>
         </li>
         <li>تُطبَّق الرسوم الجديدة على ما يُسجَّل لاحقاً، ابتداءً من الشهر القادم</li>
         <li>الأشهر القادمة المسجّلة مسبقاً وغير المدفوعة تُحدَّث إلى المبلغ الجديد</li>
@@ -64,8 +63,9 @@ const FeesTab = ({ settings, onChange }) => (
       يُحدَّد نظام الدفع (شهري أو سنوي) لكل فئة عمرية في تبويب «فئات عمرية»، وتتبعه فصول تلك الفئة.
     </p>
     <p className="small text-muted mb-4">
-      يمكن أيضاً تحديد رسوم سنوية وشهرية خاصة بكل فئة عمرية؛ الرسوم أعلاه هي الافتراضية للفئات التي
-      لم تُحدَّد لها رسوم.
+      يمكن أيضاً تحديد معلوم ترسيم ورسوم شهرية خاصة بكل فئة عمرية؛ الرسوم أعلاه هي الافتراضية للفئات
+      التي لم تُحدَّد لها رسوم. أما الفئة التي تدفع سنوياً فتُحدَّد فيها رسوم الفصل السنوية، وتُطلب
+      زيادة على معلوم الترسيم.
     </p>
 
     <h6 className="mb-3">إعدادات السنة الدراسية والتوليد التلقائي</h6>
@@ -102,7 +102,7 @@ const FeesTab = ({ settings, onChange }) => (
           <Form.Control
             type="number"
             name="charge_generation_day"
-            value={settings.charge_generation_day || 25}
+            value={settings.charge_generation_day ?? 25}
             onChange={onChange}
             min="1"
             max="28"

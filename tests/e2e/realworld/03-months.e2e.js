@@ -566,11 +566,13 @@ test('months: the academic year rolls over in September and keeps last year’s 
     });
 
     await test.step('the dashboard left open moves from August to September', async () => {
+      await openAppOn(state, '2027-08-31T21:00:00');
       const { app, page } = state;
       await openDashboard(page);
       await expectDashboardPeriod(page, 'month', '2027-08-01', '2027-08-31');
-      // Midnight passes with the app open; the dashboard catches up when the window is used again.
-      await setAppDate(app, page, '2027-09-01T08:00:00');
+      // Midnight passes with the app open, within one session (it lasts 8 hours); the dashboard
+      // catches up when the window is used again.
+      await setAppDate(app, page, '2027-09-01T00:30:00');
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expectDashboardPeriod(page, 'month', '2027-09-01', '2027-09-30');
       // The current month can be switched to the current year.
@@ -606,7 +608,7 @@ test('months: the academic year rolls over in September and keeps last year’s 
       await expect(details).toContainText(
         `المبلغ المستحق (2027-2028): ${tnd(ANNUAL_FEE + MONTHLY_FEE)} د.ت`,
       );
-      await expect(details).toContainText('رسوم سنوية - 2027-2028');
+      await expect(details).toContainText('معلوم الترسيم - 2027-2028');
       await expect(details).toContainText('رسوم شهرية سبتمبر - 2027-2028');
       const arrears = details.locator('[data-section="previous-years-arrears"]');
       await expect(arrears).toContainText(`متخلدات السنوات السابقة: ${tnd(MONTHLY_FEE)} د.ت`);
@@ -702,14 +704,16 @@ test('months: each age group has its own fees, and a student in two groups is bi
 
       await openTab(page, 'فئات عمرية');
       await editGroupFees(page, KIDS_GROUP, kidsFees);
-      // Columns: name | ages | gender | payment system | annual | monthly | description | actions
+      // Columns: name | ages | gender | payment system | registration | class | description | actions
       await expect(groupRow(page, KIDS_GROUP).locator('td').nth(4)).toHaveText(tnd(25));
-      await expect(groupRow(page, KIDS_GROUP).locator('td').nth(5)).toHaveText(tnd(15));
+      await expect(groupRow(page, KIDS_GROUP).locator('td').nth(5)).toHaveText(
+        `${tnd(15)} في الشهر`,
+      );
       await expect(groupRow(page, MEN_GROUP).locator('td').nth(4)).toHaveText(
         `${tnd(30)} (افتراضي)`,
       );
       await expect(groupRow(page, MEN_GROUP).locator('td').nth(5)).toHaveText(
-        `${tnd(20)} (افتراضي)`,
+        `${tnd(20)} في الشهر (افتراضي)`,
       );
 
       // A second group for the same ages, with a higher monthly fee and the branch annual fee.
@@ -759,7 +763,7 @@ test('months: each age group has its own fees, and a student in two groups is bi
       await expect(chooser).toContainText('تطبق الرسوم الأعلى حتى تختار الفئة');
       const select = chooser.getByLabel('فئة الرسوم');
       const option = select.locator('option', { hasText: KIDS_GROUP });
-      await expect(option).toContainText(`سنوي ${tnd(25)} / شهري ${tnd(15)}`);
+      await expect(option).toContainText(`ترسيم ${tnd(25)} / شهري ${tnd(15)}`);
       await select.selectOption(await option.getAttribute('value'));
       await chooser.getByRole('button', { name: 'حفظ فئة الرسوم' }).click();
       await expectToast(page, 'success', 'تم حفظ فئة الرسوم وتحديث رسوم السنة غير المدفوعة');
@@ -804,7 +808,7 @@ test('months: each age group has its own fees, and a student in two groups is bi
       await expect(
         details.locator('tr', { hasText: 'رسوم شهرية أكتوبر - 2026-2027' }),
       ).toContainText(`${tnd(newKidsMonthly)} د.ت`);
-      await expect(details.locator('tr', { hasText: 'رسوم سنوية - 2026-2027' })).toContainText(
+      await expect(details.locator('tr', { hasText: 'معلوم الترسيم - 2026-2027' })).toContainText(
         `${tnd(kidsFees.annual)} د.ت`,
       );
       await details.getByRole('button', { name: 'إغلاق', exact: true }).click();

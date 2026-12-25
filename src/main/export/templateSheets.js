@@ -266,6 +266,29 @@ function templateSheets() {
       ],
     },
     {
+      name: 'الحضور',
+      columns: [
+        { header: 'الرقم التعريفي للطالب', key: 'student_matricule', width: 22 },
+        { header: 'اسم الفصل', key: 'class_name', width: 25 },
+        { header: 'التاريخ', key: 'date', width: 15 },
+        { header: 'الحالة', key: 'status', width: 15 },
+      ],
+      dummyData: [
+        {
+          student_matricule: 'S-0001',
+          class_name: 'حلقة التحفيظ الصباحية',
+          date: '2024-09-02',
+          status: 'حاضر',
+        },
+        {
+          student_matricule: 'S-0002',
+          class_name: 'حلقة التحفيظ الصباحية',
+          date: '2024-09-02',
+          status: 'متأخر',
+        },
+      ],
+    },
+    {
       name: 'المجموعات',
       columns: [
         { header: 'الرقم التعريفي', key: 'matricule', width: 20 },

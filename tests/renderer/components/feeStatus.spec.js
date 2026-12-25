@@ -31,6 +31,8 @@ it.each([
   ['ali', 'ALL', [paid]],
   ['أح', 'ALL', [partial, unpaid]],
   ['أح', 'UNPAID', [unpaid]],
+  [' احمد ', 'ALL', [partial]],
+  ['ساره', 'ALL', [exempt]],
   ['', 'EXEMPT', [exempt]],
   ['', 'ARREARS', [partial]],
   ['', 'FEE_GROUP', [unpaid]],

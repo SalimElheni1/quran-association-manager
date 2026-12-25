@@ -331,7 +331,7 @@ async function fetchExportData({ type, fields, options = {} }) {
       const query = `SELECT ${selections.join(', ')}
                FROM student_payments sp
                JOIN students s ON sp.student_id = s.id
-               WHERE sp.voided_at IS NULL
+               WHERE sp.voided_at IS NULL AND sp.refunded = 0
                ORDER BY sp.payment_date DESC, s.name`;
       return allQuery(query, params);
     }

@@ -4,7 +4,7 @@
 
 const db = require('../../../db/db');
 const { error: logError } = require('../../logger');
-const { getBranchFees } = require('./feeGroups');
+const { getBranchFees, toFeeGroups, feesDiffer } = require('./feeGroups');
 const { normalizeAcademicYear, summarizeCharges } = require('./feeRules');
 
 /**
@@ -197,7 +197,8 @@ async function listStudentsWithFees(academicYear) {
   // The age groups of each student's active classes: ENROLLED_FEE_GROUPS_SQL for all.
   const branchFees = await getBranchFees();
   const groupRows = await db.allQuery(
-    `SELECT cs.student_id, ag.id, ag.annual_fee, ag.monthly_fee, s.fee_age_group_id,
+    `SELECT cs.student_id, ag.id, ag.annual_fee, ag.monthly_fee, ag.class_year_fee,
+            ag.payment_frequency, s.fee_age_group_id,
             MAX(CASE WHEN c.fee_type = 'standard' THEN 1 ELSE 0 END) AS has_standard
      FROM classes c
      JOIN class_students cs ON c.id = cs.class_id
@@ -235,20 +236,10 @@ async function listStudentsWithFees(academicYear) {
     totalPaid = Math.round(totalPaid * 100) / 100;
     totalCredit = Math.round(totalCredit * 100) / 100;
 
-    // resolveStudentFeeGroup's needsChoice: the groups of the student's standard classes
-    // when there are any (a special class adds its own fee only), with different fees and
-    // none chosen.
+    // resolveStudentFeeGroup's needsChoice: age groups that ask for different fees, none chosen.
     const rows = groupsByStudent.get(student.id) || [];
-    const standardRows = rows.filter((row) => Number(row.has_standard) === 1);
-    const groups = (standardRows.length > 0 ? standardRows : rows).map((row) => ({
-      id: row.id,
-      annualFee: row.annual_fee ?? branchFees.annual,
-      monthlyFee: row.monthly_fee ?? branchFees.monthly,
-      chosen: Number(row.id) === Number(row.fee_age_group_id),
-    }));
-    const amountsDiffer = groups.some(
-      (g) => g.annualFee !== groups[0].annualFee || g.monthlyFee !== groups[0].monthlyFee,
-    );
+    const groups = toFeeGroups(rows, branchFees);
+    const isChosen = (group) => Number(group.id) === Number(rows[0].fee_age_group_id);
 
     return {
       id: student.id,
@@ -261,7 +252,7 @@ async function listStudentsWithFees(academicYear) {
       totalPaid,
       balance: Math.round((totalDue - totalPaid - totalCredit) * 100) / 100,
       previousYearsBalance: previousBalances.get(student.id) || 0,
-      needsFeeGroupChoice: amountsDiffer && !groups.some((g) => g.chosen),
+      needsFeeGroupChoice: feesDiffer(groups) && !groups.some(isChosen),
     };
   });
 }

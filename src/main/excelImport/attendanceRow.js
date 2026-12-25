@@ -3,19 +3,19 @@
  */
 
 const { runQuery, getQuery } = require('../../db/db');
-const { getColumnIndex, getCellValueByHeader } = require('./cells');
+const { readRow, text, day, word } = require('./cells');
+
+const COLUMNS = {
+  studentMatricule: text('الرقم التعريفي للطالب'),
+  className: text('اسم الفصل'),
+  date: day('التاريخ'),
+  status: word('الحالة', { حاضر: 'present', غائب: 'absent', متأخر: 'late' }),
+};
 
 async function processAttendanceRow(row, headerRow) {
-  const statusIdx = getColumnIndex(headerRow, 'الحالة');
-  if (statusIdx > 0) {
-    const statusAr = row.getCell(statusIdx)?.value;
-    if (statusAr) {
-      row.getCell(statusIdx).value = ATTENDANCE_MAP_AR_TO_EN[statusAr] || statusAr;
-    }
-  }
-
-  const studentMatricule = getCellValueByHeader(headerRow, row, 'الرقم التعريفي للطالب');
-  const className = getCellValueByHeader(headerRow, row, 'اسم الفصل');
+  const { data: cells, refusal } = readRow(headerRow, row, COLUMNS);
+  if (refusal) return { success: false, message: refusal };
+  const { studentMatricule, className } = cells;
   if (!studentMatricule || !className) {
     return { success: false, message: 'الرقم التعريفي للطالب واسم الفصل مطلوبان.' };
   }
@@ -33,8 +33,8 @@ async function processAttendanceRow(row, headerRow) {
   const data = {
     student_id: student.id,
     class_id: classData.id,
-    date: getCellValueByHeader(headerRow, row, 'التاريخ'),
-    status: getCellValueByHeader(headerRow, row, 'الحالة'),
+    date: cells.date,
+    status: cells.status,
   };
   if (!data.date || !data.status) return { success: false, message: 'التاريخ والحالة مطلوبان.' };
   const fields = Object.keys(data).filter((k) => data[k] !== null && data[k] !== undefined);
@@ -43,11 +43,6 @@ async function processAttendanceRow(row, headerRow) {
   await runQuery(`INSERT INTO attendance (${fields.join(', ')}) VALUES (${placeholders})`, values);
   return { success: true };
 }
-
-const ATTENDANCE_MAP_AR_TO_EN = {
-  حاضر: 'present',
-  غائب: 'absent',
-};
 
 module.exports = {
   processAttendanceRow,

@@ -120,6 +120,6 @@ describe('fee amounts to the millime', () => {
     render(<AgeGroupsTab />);
     const row = (await screen.findByText('الأطفال')).closest('tr');
     expect(row).toHaveTextContent('25,000');
-    expect(row).toHaveTextContent('20,500 (افتراضي)');
+    expect(row).toHaveTextContent('20,500 في الشهر (افتراضي)');
   });
 });

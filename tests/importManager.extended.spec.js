@@ -759,7 +759,7 @@ describe('importManager - Extended Tests', () => {
         'الاسم الأول': 'New',
         اللقب: 'User',
         الدور: 'Administrator',
-        'نوع التوظيف': 'Full-time',
+        'نوع التوظيف': 'contract',
       };
       const mockRow = createMockRow(rowData);
 
@@ -806,7 +806,7 @@ describe('importManager - Extended Tests', () => {
         'الاسم الأول': 'Fail',
         اللقب: 'User',
         الدور: 'NonExistentRole',
-        'نوع التوظيف': 'Part-time',
+        'نوع التوظيف': 'volunteer',
       };
       const mockRow = createMockRow(rowData);
 

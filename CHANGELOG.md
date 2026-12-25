@@ -7,6 +7,110 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Fixes for 32 of the 34 findings of the review of 1.5.0, and the association's answers to its
+questions (`docs/dev/review-2026-12-release-1.5.0.md`).
+
+Two database migrations (067 and 068): a backup made with this version cannot be restored with 1.4.2,
+1.4.3 or 1.5.0, which ask to update the program first. Update every computer of a branch.
+
+### Changed
+
+Decided by the association:
+
+- **The registration fee and the fee of a class paid yearly are two fees.** Its students owe both: with
+  a registration fee of 20 and a class at 300 for the year, 320. They were asked for one amount, and a
+  student who had paid the registration fee before joining the class was never asked for the year. An
+  age group paid yearly has a new field, «رسوم الفصل السنوية», and each fee has its own line in the
+  student's details.
+  - **This school year too:** the students of these classes are asked for the registration fee at the
+    first start of this version, also when they have paid their year. What they paid stays the price of
+    the year.
+  - **Check these age groups after the update** in «فئات عمرية»: the annual fee typed for one is now the
+    price of its year, and its registration fee is the branch's. If it was empty or not above the
+    branch's, it stays the registration fee: type the price of the year. If the price of the year
+    includes the registration, type 0 as the registration fee, then use «إعادة ضبط الرسوم».
+- **The discount reduces the registration fee and the yearly fee too.** One already billed in full keeps
+  its amount until «إعادة ضبط الرسوم»; one with a payment on it never changes. A discount of 100% bills
+  nothing: it added a charge of 0 dinars every month.
+- **A student who pays yearly owes nothing more for the school year once their class ends or is
+  deleted.** The monthly fee was added from the next time the program was opened, for that month too.
+  It now starts when the student joins a class paid monthly, or with the next school year. The same
+  goes for a student who leaves the class after a payment for its year.
+- **Cancelling an in-kind donation takes its items out of the stock**, the donated quantity only. The
+  confirmation names the item, and a message says what left. When the item can't be found, as for a
+  donation imported from Excel, the message asks to check the stock.
+- **The students export offers the guardian, emergency contact, health and school columns again.** A
+  Word export of more than four columns is in landscape.
+
+### Fixed
+
+**Backups**
+
+- **The backups of the oldest databases can be restored.** A database that ever ran a version from
+  1.0.1-beta to 1.1.0 made backups that the restore refused, as if a newer version had made them.
+  The backups already made open too.
+- **A protection key made of digits only works.** Its manual backups opened only on the computer
+  that made them, its scheduled backups failed, and the window asking for a key came back at every
+  login.
+- **A failed backup no longer counts as a backup:** it is tried again within the hour, and the
+  reminder counts from the last one that succeeded.
+- **A USB stick or network drive can be connected after the app is opened.** The scheduled backup
+  never started when its folder was missing at start.
+- **A backup that fails half-way leaves the file it was replacing as it was.**
+- **A restore that stops half-way no longer leaves an app that cannot start.** The previous data is
+  back.
+
+**Student fees**
+
+- **A change made after next month was billed (from the 25th) corrects that month too:** the
+  student's classes, discount, fee category, status or fee group, while nothing is paid on it.
+- **A change to a class bills its students again.** Opening or restoring it, or giving it another age
+  group, applies at once; a new class fee applies from the next month. A class that ends or is
+  deleted leaves what its students were billed until then.
+- **A student who leaves no longer owes the month billed in advance.** One who becomes exempt no
+  longer owes the unpaid current month, registration fee and yearly fee either.
+- **A class that is restored gets all its students back.** The ones whose file was saved while it was
+  deleted were no longer in it.
+
+**Attendance**
+
+- **Correcting an old day keeps the marks of the students the page no longer lists:** those who
+  left, changed class or were deleted since.
+
+**Excel import**
+
+- **Dates typed in Excel are accepted in every sheet**, and `05/10/2026` too. Phone and identity
+  numbers keep their digits (22123456 was stored as `22123456.0`), and an inventory quantity typed as
+  text is added to the stock (10 and 5 made 105).
+- **Known words are accepted however they are spelled**, and any other word is refused in Arabic with
+  the words accepted. It was stored as typed, or refused in English.
+- **A class schedule is read with its hours or prayer time**, and refused when it cannot be read.
+- **A row of the inventory or the transactions that holds its number corrects that record.** It was
+  added a second time.
+- **Imported students are billed at once**, not at the next start-up.
+- **«إنشاء قالب Excel» works on the attendance page.**
+
+**Receipts, reports and exports**
+
+- **A receipt is printed whole**, from the top of the page.
+- **The fees export leaves refunded payments out**, so it adds up to the money kept.
+- **«التقرير المالي» and «سجل الجرد» keep their layout.** The line that lists the incomes was cut.
+
+**Screens**
+
+- **Enter on «إلغاء» in the password window cancels.** It started the restore.
+- **An account cannot be saved without a role.** It became Administrator.
+- **Saving an age group no longer saves the other settings**, and an emptied fee is saved as 0.
+- **A class with a schedule the app cannot read opens for editing**, and a page that fails to draw
+  shows a message. The whole window went blank.
+- **When the session ends, the login page opens** instead of pages with empty lists.
+- **Students ticked for a class and cancelled are not ticked for the next one.**
+- **The description of a fee refund can be corrected.**
+- **A user name with «\_», which the first-run setup accepts, no longer blocks the profile.**
+- **Every search finds names written differently:** «احمد» finds «أحمد», «فاطمه» finds «فاطمة». Vowel
+  marks and spaces around the name are ignored, and the transactions search also looks at the number
+  shown in the list.
+
 ## [1.5.0] - 2026-12-24
 
 The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`); the screens,

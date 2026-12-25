@@ -5,28 +5,27 @@
 const { error: logError } = require('../logger');
 const { runQuery, getQuery } = require('../../db/db');
 const { generateMatricule } = require('../services/matriculeService');
-const { getCellValueByHeader } = require('./cells');
+const { roundCurrency } = require('../utils');
+const { readRow, text, day, amount, count, word } = require('./cells');
+
+const COLUMNS = {
+  matricule: text('الرقم التعريفي'),
+  item_name: text('اسم العنصر'),
+  category: text('الفئة'),
+  quantity: count('الكمية'),
+  unit_value: amount('قيمة الوحدة'),
+  acquisition_date: day('تاريخ الاقتناء'),
+  acquisition_source: text('مصدر الاقتناء'),
+  condition_status: word('الحالة', { جديد: 'New', جيد: 'Good', مقبول: 'Fair', رديء: 'Poor' }),
+  location: text('موقع التخزين'),
+  notes: text('ملاحظات'),
+};
 
 async function processInventoryRow(row, headerRow) {
   try {
-    const conditionMap = {
-      جديد: 'New',
-      جيد: 'Good',
-      مقبول: 'Fair',
-      رديء: 'Poor',
-    };
-
-    const data = {
-      item_name: getCellValueByHeader(headerRow, row, 'اسم العنصر'),
-      category: getCellValueByHeader(headerRow, row, 'الفئة'),
-      quantity: getCellValueByHeader(headerRow, row, 'الكمية'),
-      unit_value: getCellValueByHeader(headerRow, row, 'قيمة الوحدة'),
-      acquisition_date: getCellValueByHeader(headerRow, row, 'تاريخ الاقتناء'),
-      acquisition_source: getCellValueByHeader(headerRow, row, 'مصدر الاقتناء'),
-      condition_status: getCellValueByHeader(headerRow, row, 'الحالة'),
-      location: getCellValueByHeader(headerRow, row, 'موقع التخزين'),
-      notes: getCellValueByHeader(headerRow, row, 'ملاحظات'),
-    };
+    const { data: cells, refusal } = readRow(headerRow, row, COLUMNS);
+    if (refusal) return { success: false, message: refusal };
+    const { matricule, ...data } = cells;
 
     if (
       !data.item_name ||
@@ -36,6 +35,24 @@ async function processInventoryRow(row, headerRow) {
       !data.unit_value
     ) {
       return { success: false, message: 'اسم العنصر، الفئة، الكمية، وقيمة الوحدة مطلوبة.' };
+    }
+
+    // A row with the number of its item corrects that item, like the other sheets.
+    if (matricule) {
+      const item = await getQuery(
+        'SELECT id FROM inventory_items WHERE matricule = ? AND deleted_at IS NULL',
+        [matricule],
+      );
+      if (!item) {
+        return { success: false, message: `العنصر بالرقم التعريفي "${matricule}" غير موجود.` };
+      }
+      const changed = { ...data, total_value: roundCurrency(data.quantity * data.unit_value) };
+      const names = Object.keys(changed).filter((field) => changed[field] !== null);
+      await runQuery(
+        `UPDATE inventory_items SET ${names.map((name) => `${name} = ?`).join(', ')} WHERE id = ?`,
+        [...names.map((name) => changed[name]), item.id],
+      );
+      return { success: true };
     }
 
     // Check if item already exists - if so, update quantity instead of rejecting
@@ -56,10 +73,6 @@ async function processInventoryRow(row, headerRow) {
         success: true,
         message: `تم تحديث كمية "${data.item_name}" إلى ${newQuantity} وقيمة إجمالية ${newTotalValue.toFixed(2)}.`,
       };
-    }
-
-    if (data.condition_status && conditionMap[data.condition_status]) {
-      data.condition_status = conditionMap[data.condition_status];
     }
 
     const total_value = data.quantity * data.unit_value;

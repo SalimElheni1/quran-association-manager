@@ -8,6 +8,18 @@ import TrashIcon from '@renderer/components/icons/TrashIcon';
 
 const PAYMENT_FREQUENCY_LABELS = { MONTHLY: 'شهري', ANNUAL: 'سنوي' };
 
+const EMPTY_FORM = {
+  name: '',
+  description: '',
+  min_age: '',
+  max_age: '',
+  gender: 'any',
+  payment_frequency: 'MONTHLY',
+  annual_fee: '',
+  monthly_fee: '',
+  class_year_fee: '',
+};
+
 const CATEGORY_OPTIONS = [
   { value: 'any', label: 'الكل' },
   { value: 'male_only', label: 'ذكور فقط' },
@@ -22,16 +34,8 @@ const AgeGroupsTab = () => {
   const [editingGroup, setEditingGroup] = useState(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [groupToDelete, setGroupToDelete] = useState(null);
-  const [formData, setFormData] = useState({
-    name: '',
-    description: '',
-    min_age: '',
-    max_age: '',
-    gender: 'any',
-    payment_frequency: 'MONTHLY',
-    annual_fee: '',
-    monthly_fee: '',
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const isPaidYearly = formData.payment_frequency === 'ANNUAL';
   // Branch fee amounts, used by age groups that leave their own fee empty.
   const [branchFees, setBranchFees] = useState({ annual: 0, monthly: 0 });
 
@@ -55,10 +59,20 @@ const AgeGroupsTab = () => {
     }
   };
 
-  const formatFee = (groupFee, branchFee) =>
+  const formatFee = (groupFee, branchFee, period = '') =>
     groupFee === null || groupFee === undefined
-      ? `${formatTND(branchFee)} (افتراضي)`
-      : formatTND(groupFee);
+      ? `${formatTND(branchFee)}${period} (افتراضي)`
+      : `${formatTND(groupFee)}${period}`;
+
+  /** What a class of the group costs on top of the registration fee. */
+  const formatClassFee = (group) => {
+    if (group.payment_frequency !== 'ANNUAL') {
+      return formatFee(group.monthly_fee, branchFees.monthly, ' في الشهر');
+    }
+    return group.class_year_fee > 0
+      ? `${formatTND(group.class_year_fee)} في السنة`
+      : 'معلوم الترسيم فقط';
+  };
 
   const fetchAgeGroups = async () => {
     try {
@@ -79,16 +93,7 @@ const AgeGroupsTab = () => {
 
   const handleCreate = () => {
     setEditingGroup(null);
-    setFormData({
-      name: '',
-      description: '',
-      min_age: '',
-      max_age: '',
-      gender: 'any',
-      payment_frequency: 'MONTHLY',
-      annual_fee: '',
-      monthly_fee: '',
-    });
+    setFormData(EMPTY_FORM);
     setShowModal(true);
   };
 
@@ -103,6 +108,7 @@ const AgeGroupsTab = () => {
       payment_frequency: group.payment_frequency || 'MONTHLY',
       annual_fee: group.annual_fee ?? '',
       monthly_fee: group.monthly_fee ?? '',
+      class_year_fee: group.class_year_fee ?? '',
     });
     setShowModal(true);
   };
@@ -133,16 +139,21 @@ const AgeGroupsTab = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // The tab is inside the settings page's form: React passes this submit on to it.
+    e.stopPropagation();
     setSaving(true);
 
     try {
+      const fee = (value) => (value === '' ? null : parseFloat(value));
       const data = {
         ...formData,
         min_age: parseInt(formData.min_age),
         max_age: formData.max_age ? parseInt(formData.max_age) : null,
-        // Empty means the group uses the branch fee amounts.
-        annual_fee: formData.annual_fee === '' ? null : parseFloat(formData.annual_fee),
-        monthly_fee: formData.monthly_fee === '' ? null : parseFloat(formData.monthly_fee),
+        // Empty means the group uses the branch's registration and monthly fees, and asks for no
+        // yearly fee.
+        annual_fee: fee(formData.annual_fee),
+        monthly_fee: fee(formData.monthly_fee),
+        class_year_fee: fee(formData.class_year_fee),
       };
 
       let response;
@@ -196,6 +207,15 @@ const AgeGroupsTab = () => {
     return option ? option.label : gender;
   };
 
+  // The fee of the group's classes: by the month, or for the year.
+  const classFee = isPaidYearly
+    ? { name: 'class_year_fee', label: 'رسوم الفصل السنوية', placeholder: 'ثمن السنة كاملة' }
+    : {
+        name: 'monthly_fee',
+        label: 'الرسوم الشهرية',
+        placeholder: `الافتراضي: ${formatTND(branchFees.monthly)}`,
+      };
+
   if (loading) {
     return (
       <Card className="border-0">
@@ -236,8 +256,8 @@ const AgeGroupsTab = () => {
                   <th>النطاق العمري</th>
                   <th>النوع</th>
                   <th>نظام الدفع</th>
-                  <th>الرسوم السنوية</th>
-                  <th>الرسوم الشهرية</th>
+                  <th>معلوم الترسيم</th>
+                  <th>رسوم الفصل</th>
                   <th>الوصف</th>
                   <th className="text-center">الإجراءات</th>
                 </tr>
@@ -256,7 +276,7 @@ const AgeGroupsTab = () => {
                     </td>
                     <td>{PAYMENT_FREQUENCY_LABELS[group.payment_frequency] || 'شهري'}</td>
                     <td>{formatFee(group.annual_fee, branchFees.annual)}</td>
-                    <td>{formatFee(group.monthly_fee, branchFees.monthly)}</td>
+                    <td>{formatClassFee(group)}</td>
                     <td>{group.description || '-'}</td>
                     <td className="text-center">
                       <Button
@@ -377,14 +397,16 @@ const AgeGroupsTab = () => {
                 <option value="ANNUAL">سنوي (يدفع مرة واحدة للسنة)</option>
               </Form.Select>
               <Form.Text className="text-muted">
-                ينطبق على فصول هذه الفئة: رسوم شهرية، أو الرسم السنوي فقط
+                {isPaidYearly
+                  ? 'يدفع الطالب في فصول هذه الفئة معلوم الترسيم ورسوم الفصل السنوية، مرة واحدة في السنة الدراسية.'
+                  : 'يدفع الطالب في فصول هذه الفئة معلوم الترسيم مرة في السنة الدراسية، ورسوماً كل شهر.'}
               </Form.Text>
             </Form.Group>
 
             <Row>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label>الرسوم السنوية (د.ت)</Form.Label>
+                  <Form.Label>معلوم الترسيم (د.ت)</Form.Label>
                   <Form.Control
                     type="number"
                     name="annual_fee"
@@ -398,13 +420,13 @@ const AgeGroupsTab = () => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3">
-                  <Form.Label>الرسوم الشهرية (د.ت)</Form.Label>
+                  <Form.Label>{classFee.label} (د.ت)</Form.Label>
                   <Form.Control
                     type="number"
-                    name="monthly_fee"
-                    value={formData.monthly_fee}
+                    name={classFee.name}
+                    value={formData[classFee.name]}
                     onChange={handleChange}
-                    placeholder={`الافتراضي: ${formatTND(branchFees.monthly)}`}
+                    placeholder={classFee.placeholder}
                     min="0"
                     step="0.001"
                   />
@@ -412,8 +434,9 @@ const AgeGroupsTab = () => {
               </Col>
             </Row>
             <Form.Text className="text-muted d-block mb-3">
-              اتركها فارغة لاستعمال رسوم الفرع في إعدادات الرسوم. التغيير يطبق ابتداءً من الفاتورة
-              القادمة (الشهر القادم للرسوم الشهرية، والسنة الدراسية القادمة للرسوم السنوية).
+              {isPaidYearly
+                ? 'اترك معلوم الترسيم فارغاً لاستعمال معلوم الفرع، أو اكتب 0 إن كان داخلاً في رسوم الفصل. وإذا تركت رسوم الفصل السنوية فارغة يدفع الطالب معلوم الترسيم فقط. تغيير المبلغ لا يمس الرسوم المسجّلة من قبل.'
+                : 'اتركها فارغة لاستعمال رسوم الفرع في إعدادات الرسوم. التغيير يطبق ابتداءً من الفاتورة القادمة (الشهر القادم للرسوم الشهرية، والسنة الدراسية القادمة لمعلوم الترسيم).'}
             </Form.Text>
 
             <Form.Group className="mb-3">

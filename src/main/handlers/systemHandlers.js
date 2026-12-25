@@ -7,6 +7,7 @@ const fs = require('fs');
 const exportManager = require('../exportManager');
 const importManager = require('../importManager');
 const backupManager = require('../backupManager');
+const { lastSuccessfulBackup } = require('../services/backupStatus');
 const { internalGetSettingsHandler, internalSetTransferKey } = require('./settingsHandlers');
 const Store = require('electron-store');
 const bcrypt = require('bcryptjs');
@@ -37,19 +38,18 @@ async function isCurrentUserPassword(event, password) {
 
 async function handleGetBackupReminderStatus() {
   try {
-    const store = new Store();
     const { settings } = await internalGetSettingsHandler();
 
     if (!settings.backup_reminder_enabled) {
       return { showReminder: false };
     }
 
-    const lastBackupStatus = store.get('last_backup_status');
-    if (!lastBackupStatus || !lastBackupStatus.timestamp) {
+    const lastBackup = lastSuccessfulBackup();
+    if (!lastBackup) {
       return { showReminder: true, daysSinceLastBackup: Infinity };
     }
 
-    const lastBackupDate = new Date(lastBackupStatus.timestamp);
+    const lastBackupDate = new Date(lastBackup);
     const today = new Date();
     const daysSinceLastBackup = Math.floor((today - lastBackupDate) / (1000 * 60 * 60 * 24));
 

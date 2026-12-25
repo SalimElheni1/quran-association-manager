@@ -9,10 +9,7 @@ import StudentDetailsModal from '@renderer/components/StudentDetailsModal';
 import TablePagination from '@renderer/components/common/TablePagination';
 import StudentFilterBar from '@renderer/components/students/StudentFilterBar';
 import StudentsTable from '@renderer/components/students/StudentsTable';
-import {
-  studentsAdultFields,
-  studentsKidsFields,
-} from '@renderer/components/students/exportFields';
+import { studentsFields } from '@renderer/components/students/exportFields';
 import '@renderer/styles/StudentsPage.css';
 import { error as logError } from '@renderer/utils/logger';
 import PlusIcon from '@renderer/components/icons/PlusIcon';
@@ -231,8 +228,7 @@ function StudentsPage() {
         show={showExportModal}
         handleClose={() => setShowExportModal(false)}
         exportType="students"
-        fields={studentsAdultFields}
-        kidFields={studentsKidsFields}
+        fields={studentsFields}
         title="تصدير بيانات الطلاب"
       />
 

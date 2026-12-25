@@ -38,7 +38,7 @@ One row per movement of money.
 | `receipt_number` | Receipt from a receipt book, when one is used |
 | `receipt_type` | For a cash income, its type: تبرع, انخراط, ترسيم شهري or نشاط. `fee_payment` on fee payments and refunds. |
 | `account_id` | The account the money goes into or out of. It must exist and be active (`is_active`) when it is set; a transaction on an account deactivated since stays editable. |
-| `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…) |
+| `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…). On an in-kind donation, the inventory item it brought in (`InventoryItem`) |
 | `donor_cin` | The donor's (or payee's) national ID card number: 8 digits, optional (migration 065). Printed on the receipt; personal data, never logged. |
 | `requires_dual_signature` | Set for amounts over 500 TND |
 | `matricule` | `I-YYYY-NNN` (income) / `E-YYYY-NNN` (expense), from `matriculeService.generateTransactionMatricule` for the screens and the Excel import: the highest number the year's series has, compared as numbers, plus one, whatever the type of the row holding it now (an income corrected into an expense keeps its `I-` number). Voided rows keep theirs. Fee payments and refunds have none. |
@@ -54,12 +54,18 @@ Rules:
   `inventory:add-in-kind`, which saves the `INCOME` transaction (item details as JSON in
   `description`) and the inventory item (`acquisition_source` «تبرع») in one transaction. They
   are goods, not money paid: no payment method (stored NULL), and neither the cash limit nor
-  `requires_dual_signature` applies. Nothing links the item to the transaction afterwards, so
+  `requires_dual_signature` applies. The item is edited in the inventory, so
   `transactions:update` refuses an edit that changes the amount, type or category of an in-kind
   donation, or the item details in its description (or makes another transaction in-kind); its
   date, voucher number and donor stay editable. A clashing voucher number on an in-kind donation
   is made unique (`INK-…`) instead of rejected. Migration 065 cleared the method, cheque number
   and second-signature flag of the in-kind donations recorded before.
+- **Voiding an in-kind donation** takes the donated quantity out of its item, in the same database
+  transaction; the item is soft-deleted when nothing is left (`services/finance/inKindStock.js`).
+  The item is the one the donation is linked to (`related_entity_id`). A donation recorded
+  by an older version has no link: it is the item of the same name created within a minute of it.
+  `transactions:delete` answers `{ id, stock: { found, itemName, taken, left } }`; without an item
+  (`found: false`, e.g. a donation from the Excel import) the screen asks to check the inventory.
 - **Fee payments and refunds** (a payment's transaction is `student_payments.transaction_id`; a
   refund is the `EXPENSE` «استرجاع رسوم» the fees tab records, which no column links to its
   payment): `transactions:update` only changes their description, person name and ID card
@@ -99,47 +105,81 @@ Rules:
 
 - A student's `fee_category` is `CAN_PAY`, `SPONSORED` (paid by a sponsor, whose name and phone
   are kept on payments) or `EXEMPT` (never billed). Only active, non-exempt students are billed.
-- `discount_percentage` reduces every fee; the result is rounded to cents.
-- **Fee amounts** come from the student's age group (`annual_fee`, `monthly_fee`); a group with
-  empty fees uses the branch fees from the settings (`annual_fee`, `standard_monthly_fee`).
+- `discount_percentage` reduces every fee, the registration fee included; the result is rounded to
+  cents. A fee that comes to 0 (a discount of 100) is not billed.
+- **The registration fee and the fee of the class are two fees.** Every student who pays owes the
+  registration fee («معلوم الترسيم») once per academic year. On top of it, a student in a class paid
+  monthly owes the months, and a student in a class paid yearly owes the year of the class («رسوم
+  الفصل السنوية»): with 20 and 300, 320 for the year.
+- **Fee amounts** come from the student's age group: `annual_fee` (the registration fee),
+  `monthly_fee`, and `class_year_fee` (the year of a class paid yearly). An empty registration or
+  monthly fee means the branch's, from the settings (`annual_fee`, `standard_monthly_fee`). The branch
+  has no yearly class fee: a group paid yearly with an empty `class_year_fee` asks for the
+  registration fee only.
   A student in classes of several age groups with different fees pays the higher one and is
   flagged until an administrator picks the group (`setStudentFeeGroup`).
-- **Payment frequency** comes from the age groups of the student's classes: if any is `ANNUAL`,
-  the student pays annually, otherwise monthly.
+- **Payment frequency** comes from the age groups of the student's standard classes: if any is
+  `ANNUAL`, the student pays yearly, otherwise monthly. A yearly payer is never billed a month.
 - Special classes can carry their own fee, added to the monthly charge.
 
 ### Charges (`student_fee_charges`)
 
 | Field | Meaning |
 |---|---|
-| `fee_type` | `ANNUAL`, `MONTHLY`, or `CREDIT` (an overpayment kept for later) |
+| `fee_type` | `ANNUAL` (the registration fee), `CLASS_YEAR` (the year of a class paid yearly), `MONTHLY`, or `CREDIT` (an overpayment kept for later) |
 | `academic_year` | `YYYY-YYYY`, from the configured start month (`academic_year_start_month`, default 9) |
 | `billing_month` | For monthly charges, the academic year then the calendar month, `YYYY-YYYY-MM` (January 2027 is `2026-2027-01`); one charge per student and month |
 | `amount`, `amount_paid`, `status` | `UNPAID`, `PARTIALLY_PAID` or `PAID` |
+| `payment_frequency` | `ANNUAL` on the charge that pays for the whole year of a class paid yearly: the `CLASS_YEAR` one or, when nothing else is asked for the class, the registration fee |
+| `related_class_id` | That class; on a monthly charge, the student's class when they have only one |
 | `source_payment_id` | For `CREDIT` rows, the payment that created it |
 
 Billing rules:
 
 - **A month is billed once it starts.** Adding a student, changing classes or recording a payment
-  bills the annual charge and the current month only (`refreshStudentCharges`).
+  bills the yearly charges (the registration fee, and the class's year of a yearly payer) and the
+  current month only (`refreshStudentCharges`).
 - **Next month** is billed by the scheduler from the configured generation day
   (`charge_generation_day`, default 25), under the academic year that month belongs to.
 - **Paid or partly paid charges are never changed.** Re-billing (a fee change, a new age group)
   only replaces charges with nothing paid on them.
 - **New fees apply to what is billed next.** When an age group's or the branch's fees change,
-  the annual charge, the current month and earlier months keep the amount they were billed, even
-  unpaid; months already billed in advance are billed again at the new monthly fee, and an annual
-  charge not yet billed is billed at the new annual fee. A later refresh or payment does not
-  change that. The annual charge and the current month are billed again at the current fees only
+  the yearly charges, the current month and earlier months keep the amount they were billed, even
+  unpaid; months already billed in advance are billed again at the new monthly fee, and a yearly
+  charge not yet billed is billed at the new fee. A later refresh or payment does not
+  change that. The yearly charges and the current month are billed again at the current fees only
   when the student's own situation changes (classes, discount, fee category, status, chosen fee
-  group), when the age group starts paying differently (monthly or annually), or by
-  «إعادة ضبط الرسوم».
-- **One charge per student and month, one annual charge per student and academic year**
-  (cancelled ones included: restoring a deleted student brings them back). Charges are generated
-  inside a transaction, transactions run one at a time, and the unique indexes
-  `uq_fee_charges_monthly` and `uq_fee_charges_annual` refuse a second charge; a generator that
-  meets one skips it. A database with duplicates from before keeps working without the indexes,
-  which are created at the first start-up after the duplicates are gone.
+  group), when the age group starts paying differently (monthly or yearly), when a class opens,
+  is restored or moves to another age group, or by «إعادة ضبط الرسوم».
+- **Months already billed in advance follow every change**, while nothing is paid on them: of the
+  fees, of the student's situation, of a class. They are billed again, or removed when the student
+  owes them no more. A student who becomes inactive no longer owes them; one who becomes exempt no
+  longer owes the unpaid current month and yearly charges either.
+- **A new class fee** (special classes) applies from the next month, as an age group's does. **A
+  class that ends or is deleted** leaves what its students were billed until then.
+- **A student who pays yearly owes nothing more for the academic year once their class has ended or
+  was deleted**, or once they have left it after a payment for its year. What they were billed for
+  the year covers it, paid or not: no month is billed until they are in another class or the next
+  academic year starts. While nothing is paid on the registration fee or on the class's year, it is
+  billed again at the fee of that class's age group, as long as it has one. Two cases are not
+  covered: a student taken out of the class before paying anything for its year is billed as a
+  student without a class, and a registration fee paid before joining the class pays for no year.
+  The charge that covers the year is marked when it is billed (`payment_frequency`,
+  `related_class_id`); migration 067 marked the ones billed by older versions.
+- **The two fees were one until migration 068**: a yearly payer owed the annual fee of the age group,
+  or of the branch, for the whole year. The migration moved the annual fee of an age group paid
+  yearly to `class_year_fee` when it was above the branch's, and turned the charges of the last
+  academic year billed into `CLASS_YEAR` ones, paid or not. What was billed as one amount counts as
+  the class's year when it is nearer to the yearly fee than to a registration fee, and in doubt, so
+  that nobody pays a year twice. The app does the same (`wasClassYear`) for the students of an age
+  group paid yearly whose yearly fee is typed later. The registration fee is then missing, and is
+  billed at the next start-up.
+- **One charge per student and month, and one registration fee and one class's year per student and
+  academic year** (cancelled ones included: restoring a deleted student brings them back). Charges
+  are generated inside a transaction, transactions run one at a time, and the unique indexes
+  `uq_fee_charges_monthly`, `uq_fee_charges_annual` and `uq_fee_charges_class_year` refuse a second
+  charge; a generator that meets one skips it. A database with duplicates from before keeps working
+  without the indexes, which are created at the first start-up after the duplicates are gone.
 
 ### Payments (`student_payments`, `student_payment_breakdown`)
 
@@ -147,7 +187,8 @@ Recording a payment (`recordStudentPayment`), in one transaction:
 
 1. checks the receipt number is not used anywhere (student payments, transactions, older tables);
 2. uses the student's existing credit first (oldest first), then the new amount, on the
-   **same academic year's** unpaid charges, oldest due date first; each allocation is a
+   **same academic year's** unpaid charges: the registration fee, the class's year, then the months
+   from the first of the academic year (`billingOrder`); each allocation is a
    `student_payment_breakdown` row;
 3. keeps any remainder as a `CREDIT` charge, which later payments use whatever their year;
 4. records the matching `INCOME` transaction (`transaction_id`) and updates the account.
@@ -160,6 +201,8 @@ from there, never taken by a current-year payment.
   back out of the account. The payment stays in history marked voided (`voided_at`) and no longer
   counts; its receipt number can be used again. A refunded payment, or one whose credit was
   already used, cannot be deleted.
+  The charges it paid keep the amount they were billed, for the corrected payment to settle: nothing
+  is billed again until the next change of the student's situation or «إعادة ضبط الرسوم».
 - **Refund** reverses the same way but keeps the payment, marked `refunded`, and records an
   `EXPENSE` transaction for the money returned.
 
@@ -176,7 +219,7 @@ creating one if there is none.
 | Key | Default | Meaning |
 |---|---|---|
 | `academic_year_start_month` | 9 | Month the academic year starts |
-| `annual_fee`, `standard_monthly_fee` | 0 | Branch fees (age groups can override) |
+| `annual_fee`, `standard_monthly_fee` | 0 | The branch's registration fee and monthly fee (age groups can override) |
 | `auto_charge_generation_enabled` | true | Whether the scheduler bills months automatically |
 | `charge_generation_day` | 25 | Day of the month from which next month is billed |
 

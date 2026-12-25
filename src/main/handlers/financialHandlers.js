@@ -7,15 +7,13 @@
 const { ipcMain, BrowserWindow } = require('electron');
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
-const { invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { getUserIdForEvent } = require('../sessionManager');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
+const { searchCondition } = require('../utils/searchKey');
 const { translateTransaction, translateArray } = require('../utils/translations');
 const { INCOME_TYPE_SQL } = require('../services/finance/incomeTypes');
 const {
-  DUPLICATE_VOUCHER_MESSAGE,
-  isDuplicateVoucherError,
   addTransaction,
   updateTransaction,
   voidTransaction,
@@ -79,9 +77,12 @@ async function handleGetTransactions(event, filters) {
       params.push(accountId);
     }
     if (searchTerm) {
-      sql +=
-        ' AND (t.description LIKE ? OR t.related_person_name LIKE ? OR t.voucher_number LIKE ?)';
-      params.push(`%${searchTerm}%`, `%${searchTerm}%`, `%${searchTerm}%`);
+      const search = searchCondition(
+        ['t.description', 't.related_person_name', 't.voucher_number', 't.matricule'],
+        searchTerm,
+      );
+      sql += ` AND ${search.sql}`;
+      params.push(...search.params);
     }
 
     // Check if pagination is requested
@@ -173,13 +174,7 @@ async function handleUpdateTransaction(event, id, transaction) {
 
     return translateTransaction(updatedTransaction);
   } catch (error) {
-    if (error.isJoi) {
-      throw invalidDataError(error);
-    }
-    if (isDuplicateVoucherError(error)) {
-      throw new Error(DUPLICATE_VOUCHER_MESSAGE);
-    }
-    logError('Error in handleUpdateTransaction:', error);
+    if (!error.userFacing) logError('Error in handleUpdateTransaction:', error);
     throw new Error(error.message || 'فشل في تحديث العملية المالية');
   }
 }
@@ -187,7 +182,7 @@ async function handleUpdateTransaction(event, id, transaction) {
 async function handleDeleteTransaction(event, transactionId) {
   try {
     const userId = getUserIdForEvent(event);
-    const { voidedFeePayment } = await voidTransaction(transactionId, userId);
+    const { voidedFeePayment, stock } = await voidTransaction(transactionId, userId);
     // Voiding a fee payment has already told the windows.
     if (voidedFeePayment) return { id: transactionId };
 
@@ -196,7 +191,8 @@ async function handleDeleteTransaction(event, transactionId) {
       win.webContents.send('financial-data-changed');
     });
 
-    return { id: transactionId };
+    // The screen says what an in-kind donation took out of the inventory with it.
+    return stock ? { id: transactionId, stock } : { id: transactionId };
   } catch (error) {
     logError('Error in handleDeleteTransaction:', error);
     if (error.userFacing) throw new Error(error.message);

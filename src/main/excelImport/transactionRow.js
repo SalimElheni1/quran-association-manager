@@ -2,11 +2,23 @@
  * @fileoverview Imports one row of the sheet «العمليات المالية».
  */
 
-const { withTransaction, allQuery } = require('../../db/db');
+const { withTransaction, allQuery, getQuery } = require('../../db/db');
 const { getColumnIndex, getCellValueByHeader, CASH_ACCOUNT_ID, isBlank } = require('./cells');
 const { CASH_INCOME_TYPES } = require('../services/finance/incomeTypes');
 
 const IN_KIND_DONATIONS = 'التبرعات العينية';
+
+// What a corrected row leaves as it is when its cell is blank.
+const EDITABLE_FIELDS = [
+  'description',
+  'check_number',
+  'voucher_number',
+  'related_person_name',
+  'related_entity_type',
+  'related_entity_id',
+  'receipt_type',
+  'donor_cin',
+];
 
 /**
  * A row of the «العمليات المالية» sheet, recorded the way the income and expense screens record
@@ -147,6 +159,25 @@ async function processTransactionRow(row, headerRow, { userId = null } = {}) {
   };
 
   try {
+    // A row with the number of its transaction corrects it, like the other sheets.
+    const matricule = text('الرقم التسلسلي');
+    if (matricule) {
+      const existing = await getQuery('SELECT * FROM transactions WHERE matricule = ?', [
+        matricule,
+      ]);
+      if (!existing) {
+        return { success: false, message: `العملية ذات الرقم التسلسلي "${matricule}" غير موجودة.` };
+      }
+      const { updateTransaction } = require('../services/finance/transactions');
+      const filled = Object.entries(transaction).filter(([, given]) => given !== undefined);
+      await updateTransaction(existing.id, {
+        ...Object.fromEntries(EDITABLE_FIELDS.map((field) => [field, existing[field]])),
+        ...Object.fromEntries(filled),
+        account_id: existing.account_id,
+      });
+      return { success: true };
+    }
+
     await withTransaction(async () => {
       // Without a number of its own: the next receipt (R-) or payment (P-) number of its year.
       if (!transaction.voucher_number) {

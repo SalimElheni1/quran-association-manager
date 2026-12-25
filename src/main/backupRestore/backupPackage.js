@@ -8,6 +8,7 @@ const { error: logError } = require('../logger');
 const backupManager = require('../backupManager');
 const { listMigrationFiles } = require('../../db/db');
 const { BackupFileError } = require('./backupFileError');
+const { RENUMBERED_MIGRATIONS } = require('./renumberedMigrations');
 const { INVALID_BACKUP_MESSAGE } = require('./sqlScript');
 
 // pizzip is loaded on first use, not at start-up.
@@ -166,8 +167,9 @@ function readBackupMigrations(sqlScript) {
     throw new BackupFileError(INVALID_BACKUP_MESSAGE);
   }
   const known = new Set(listMigrationFiles());
-  if (names.some((name) => !known.has(name))) throw new BackupFileError(NEWER_BACKUP_MESSAGE);
-  return names;
+  const present = names.filter((name) => !RENUMBERED_MIGRATIONS.has(name));
+  if (present.some((name) => !known.has(name))) throw new BackupFileError(NEWER_BACKUP_MESSAGE);
+  return present;
 }
 
 /**

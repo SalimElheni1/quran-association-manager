@@ -1,6 +1,7 @@
 /**
- * @fileoverview Bills the annual and monthly charges that are missing, and computes what a month
- * costs a student. A charge with a payment on it is never replaced.
+ * @fileoverview Bills the yearly charges (registration fee, year of a class paid yearly) and the
+ * monthly ones that are missing, and computes what a month costs a student. A charge with a payment
+ * on it is never replaced.
  */
 
 const db = require('../../../db/db');
@@ -11,20 +12,162 @@ const {
   ENROLLED_CLASSES_SQL,
   getBranchFees,
   getConfiguredFeeKinds,
+  getPastYearlyClass,
+  resolvePaymentFrequency,
   resolveStudentFeeGroup,
 } = require('./feeGroups');
 const {
-  roundCents,
+  applyDiscount,
   hasPayment,
   getCurrentAcademicYear,
   toBillingMonthNumber,
-  resolvePaymentFrequencyFromClasses,
   buildMonthlyChargeDescription,
+  buildYearlyChargeDescription,
+  wasClassYear,
 } = require('./feeRules');
 const { internalGetSettingsHandler } = require('../settingsStore');
 
 /**
- * Generates annual fee charges for all eligible students.
+ * What a student owes once per school year, less their discount: the registration fee (the annual
+ * fee of their age group, or of the branch) and, when they pay yearly, the yearly fee of their
+ * class. A yearly payer still owes both for a class that has ended or was deleted, or that they
+ * left after a payment for it.
+ * @param {number} studentId
+ * @param {string} academicYear "YYYY-YYYY"
+ * @param {{annual: number, monthly: number}} [branchFees] Branch amounts, when already loaded.
+ * @returns {Promise<Array<{feeType: string, amount: number, yearlyClassId: number|null}>>} The
+ *   registration fee (ANNUAL), then the class's year (CLASS_YEAR); 0 when it is not owed.
+ *   `yearlyClassId`: the class whose year the charge pays for. That is the registration fee when
+ *   nothing else is asked for the class.
+ */
+async function calculateStudentYearlyFees(studentId, academicYear, branchFees = null) {
+  const fees = branchFees || (await getBranchFees());
+  const student = await db.getQuery('SELECT discount_percentage FROM students WHERE id = ?', [
+    studentId,
+  ]);
+  const lessDiscount = (fee) => applyDiscount(fee, student?.discount_percentage);
+
+  const past = await getPastYearlyClass(studentId, academicYear);
+  if (past) {
+    const yearlyClassId = past.class_id;
+    const paidYearly = past.payment_frequency === 'ANNUAL';
+    const registrationFee = lessDiscount(past.annual_fee ?? fees.annual);
+    const classYearFee = paidYearly ? lessDiscount(past.class_year_fee ?? 0) : 0;
+    // A year whose fee is gone from the age group stays as it was billed.
+    if (
+      past.fee_type === 'CLASS_YEAR' ||
+      wasClassYear(past.billed, { registrationFee, classYearFee })
+    ) {
+      const amount = paidYearly && past.class_year_fee > 0 ? classYearFee : past.billed;
+      return [
+        { feeType: 'ANNUAL', amount: registrationFee, yearlyClassId: null },
+        { feeType: 'CLASS_YEAR', amount, yearlyClassId },
+      ];
+    }
+    const hasFee = paidYearly && (past.annual_fee ?? fees.annual) > 0;
+    return [
+      { feeType: 'ANNUAL', amount: hasFee ? registrationFee : past.billed, yearlyClassId },
+      { feeType: 'CLASS_YEAR', amount: 0, yearlyClassId: null },
+    ];
+  }
+
+  const { annualFee, classYearFee, group, groups } = await resolveStudentFeeGroup(studentId, fees);
+  const yearlyClassId = groups.some((g) => g.paysAnnually) ? group.classId : null;
+  return [
+    {
+      feeType: 'ANNUAL',
+      amount: lessDiscount(annualFee),
+      yearlyClassId: classYearFee > 0 ? null : yearlyClassId,
+    },
+    { feeType: 'CLASS_YEAR', amount: lessDiscount(classYearFee), yearlyClassId },
+  ];
+}
+
+/**
+ * Tells the registration fee from the class's year for a student whose registration fee paid for
+ * that year until now, because the class had no yearly fee of its own. What they were billed becomes
+ * the charge of the class's year when it was that (see wasClassYear); the registration fee is then
+ * billed apart. Otherwise it pays for no year any more.
+ * @param {{id: number, amount: number, academic_year: string}} charge Their registration fee.
+ * @param {Array<object>} yearlyFees What they owe now (see calculateStudentYearlyFees).
+ * @returns {Promise<string>} The type of the charge now.
+ */
+async function separateRegistrationFee(charge, [registration, classYear]) {
+  const fees = { registrationFee: registration.amount, classYearFee: classYear.amount };
+  if (wasClassYear(charge.amount, fees)) {
+    await db.runQuery(
+      `UPDATE student_fee_charges
+       SET fee_type = 'CLASS_YEAR', description = ?, related_class_id = ? WHERE id = ?`,
+      [
+        buildYearlyChargeDescription('CLASS_YEAR', charge.academic_year),
+        classYear.yearlyClassId,
+        charge.id,
+      ],
+    );
+    return 'CLASS_YEAR';
+  }
+  await db.runQuery(
+    `UPDATE student_fee_charges SET payment_frequency = 'MONTHLY', related_class_id = NULL
+     WHERE id = ?`,
+    [charge.id],
+  );
+  return 'ANNUAL';
+}
+
+/**
+ * Bills a student the charges of a school year they do not have yet: the registration fee and, when
+ * they pay yearly, the year of their class. The charge that pays for that year is marked with
+ * payment_frequency ANNUAL and the class: no month is billed on top of it when the class ends (see
+ * resolvePaymentFrequency).
+ * @param {number} studentId
+ * @param {string} academicYear "YYYY-YYYY"
+ * @param {{annual: number, monthly: number}} [branchFees] Branch amounts, when already loaded.
+ * @returns {Promise<number>} The number of charges billed.
+ */
+async function billYearlyCharges(studentId, academicYear, branchFees = null) {
+  const existing = await db.allQuery(
+    `SELECT id, fee_type, amount, academic_year, payment_frequency FROM student_fee_charges
+     WHERE student_id = ? AND academic_year = ? AND fee_type IN ('ANNUAL', 'CLASS_YEAR')`,
+    [studentId, academicYear],
+  );
+  const billedTypes = existing.map((charge) => charge.fee_type);
+  if (billedTypes.includes('ANNUAL') && billedTypes.includes('CLASS_YEAR')) return 0;
+
+  const yearlyFees = await calculateStudentYearlyFees(studentId, academicYear, branchFees);
+  const [billedCharge] = existing;
+  if (
+    billedCharge?.fee_type === 'ANNUAL' &&
+    billedCharge.payment_frequency === 'ANNUAL' &&
+    yearlyFees.find(({ feeType }) => feeType === 'CLASS_YEAR').amount > 0
+  ) {
+    billedTypes[0] = await separateRegistrationFee(billedCharge, yearlyFees);
+  }
+
+  let createdCount = 0;
+  for (const { feeType, amount, yearlyClassId } of yearlyFees) {
+    if (billedTypes.includes(feeType) || !(amount > 0)) continue;
+    const { changes } = await db.runQuery(
+      `INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status, payment_frequency, related_class_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'UNPAID', ?, ?) ON CONFLICT DO NOTHING`,
+      [
+        studentId,
+        toLocalISODate(),
+        feeType,
+        buildYearlyChargeDescription(feeType, academicYear),
+        amount,
+        academicYear,
+        yearlyClassId ? 'ANNUAL' : 'MONTHLY',
+        yearlyClassId,
+      ],
+    );
+    createdCount += changes;
+  }
+  return createdCount;
+}
+
+/**
+ * Bills the yearly charges of all eligible students: the registration fee and, for those who pay
+ * yearly, the year of their class.
  * @param {string} [academicYear] "YYYY-YYYY"; the current academic year when empty.
  */
 async function generateAnnualFeeCharges(academicYear) {
@@ -32,7 +175,7 @@ async function generateAnnualFeeCharges(academicYear) {
   return db.withTransaction(async () => {
     const branchFees = await getBranchFees();
     if (!(await getConfiguredFeeKinds(branchFees)).annual) {
-      logWarn('[FeeGen] Annual fee is not set or zero. Skipping charge generation.');
+      logWarn('[FeeGen] No yearly fee is set. Skipping charge generation.');
       return { success: true, message: 'Skipped: Fee not configured' };
     }
 
@@ -40,28 +183,11 @@ async function generateAnnualFeeCharges(academicYear) {
       "SELECT id FROM students WHERE status = 'active' AND deleted_at IS NULL AND (fee_category = 'CAN_PAY' OR fee_category = 'SPONSORED')",
     );
 
-    const chargeDate = toLocalISODate();
     let createdCount = 0;
-
     for (const student of students) {
-      const existingCharge = await db.getQuery(
-        `SELECT id FROM student_fee_charges WHERE student_id = ? AND fee_type = 'ANNUAL' AND academic_year = ?`,
-        [student.id, academicYear],
-      );
-
-      if (!existingCharge) {
-        // The annual fee of the student's age group (or the branch fee).
-        const { annualFee } = await resolveStudentFeeGroup(student.id, branchFees);
-        if (!(annualFee > 0)) continue;
-        const { changes } = await db.runQuery(
-          `INSERT INTO student_fee_charges (student_id, charge_date, fee_type, description, amount, academic_year, status)
-         VALUES (?, ?, 'ANNUAL', ?, ?, ?, 'UNPAID') ON CONFLICT DO NOTHING`,
-          [student.id, chargeDate, `رسوم سنوية - ${academicYear}`, annualFee, academicYear],
-        );
-        createdCount += changes;
-      }
+      createdCount += await billYearlyCharges(student.id, academicYear, branchFees);
     }
-    log(`[FeeGen] Generated ${createdCount} annual charges for ${academicYear}`);
+    log(`[FeeGen] Generated ${createdCount} yearly charges for ${academicYear}`);
     return { success: true, createdCount };
   });
 }
@@ -138,10 +264,14 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
         }
 
         const enrolledClasses = await db.allQuery(ENROLLED_CLASSES_SQL, [student.id]);
-        const paymentFrequency = resolvePaymentFrequencyFromClasses(enrolledClasses);
+        const paymentFrequency = await resolvePaymentFrequency(
+          student.id,
+          academicYear,
+          enrolledClasses,
+        );
 
-        // Annual-only billing: ANNUAL students are billed once per academic
-        // year (one ANNUAL charge) - never generate monthly charges for them.
+        // A yearly payer owes the registration fee and the year of the class (billYearlyCharges),
+        // never a month.
         if (paymentFrequency === 'ANNUAL') {
           annualPayers++;
           continue;
@@ -162,10 +292,8 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
           if (c.fee_type === 'special' && c.monthly_fee > 0) totalMonthlyFee += c.monthly_fee;
         });
 
+        totalMonthlyFee = applyDiscount(totalMonthlyFee, student.discount_percentage);
         if (totalMonthlyFee > 0) {
-          const discount = student.discount_percentage || 0;
-          if (discount > 0) totalMonthlyFee = roundCents(totalMonthlyFee * (1 - discount / 100));
-
           const relatedClassId = enrolledClasses.length === 1 ? enrolledClasses[0].id : null;
 
           const { changes } = await db.runQuery(
@@ -218,10 +346,13 @@ async function calculateStudentMonthlyCharges(studentId, month, academicYear) {
 
     const enrolledClasses = await db.allQuery(ENROLLED_CLASSES_SQL, [studentId]);
 
-    // Annual-only billing: ANNUAL students get one ANNUAL charge per academic
-    // year and no monthly charges (standard or special), so their monthly fee
-    // is zero by design.
-    const paymentFrequency = resolvePaymentFrequencyFromClasses(enrolledClasses);
+    // A yearly payer owes the registration fee and the year of the class (billYearlyCharges),
+    // never a month, standard or special: their monthly fee is zero by design.
+    const paymentFrequency = await resolvePaymentFrequency(
+      studentId,
+      academicYear,
+      enrolledClasses,
+    );
     if (paymentFrequency === 'ANNUAL') {
       log(`[FeeCalc] Student ${studentId} is billed ANNUALLY - no monthly charges.`);
       return { standard: 0, custom: 0, total: 0, relatedClassId: null };
@@ -261,7 +392,7 @@ async function calculateStudentMonthlyCharges(studentId, month, academicYear) {
     // Apply student discount if exists
     if (student?.discount_percentage > 0) {
       const discountAmount = fees.total * (student.discount_percentage / 100);
-      fees.total = roundCents(fees.total * (1 - student.discount_percentage / 100));
+      fees.total = applyDiscount(fees.total, student.discount_percentage);
       log(`[FeeCalc] - Applied discount (${student.discount_percentage}%): -${discountAmount} DT`);
     }
 
@@ -280,7 +411,7 @@ async function calculateStudentMonthlyCharges(studentId, month, academicYear) {
 }
 
 /**
- * Bills the annual charges of the year and the current month's charges, all or nothing.
+ * Bills the yearly charges of the year and the current month's charges, all or nothing.
  * @param {string} academicYear - Academic year
  * @param {object} [options]
  * @param {boolean} [options.force] - Passed on to generateMonthlyFeeCharges
@@ -428,6 +559,8 @@ async function checkAndGenerateChargesForAllStudents(settings) {
 }
 
 module.exports = {
+  calculateStudentYearlyFees,
+  billYearlyCharges,
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
   calculateStudentMonthlyCharges,

@@ -16,6 +16,17 @@ function roundCents(amount) {
 }
 
 /**
+ * A fee less the student's discount. Only a discounted fee is rounded to cents.
+ * @param {number} fee
+ * @param {number|null|undefined} discountPercentage 0 to 100
+ * @returns {number}
+ */
+function applyDiscount(fee, discountPercentage) {
+  const discount = Number(discountPercentage) || 0;
+  return discount > 0 ? roundCents(fee * (1 - discount / 100)) : fee;
+}
+
+/**
  * Whether anything is paid on a charge, to the millime: a float residue such as 8.9e-16, left by
  * reversals before they were rounded, is nothing.
  * @param {number|null|undefined} amountPaid
@@ -109,6 +120,31 @@ function buildMonthlyChargeDescription(monthName, academicYear, paymentFrequency
     : `رسوم شهرية ${monthName} - ${academicYear}`;
 }
 
+// The charges billed once per school year: the registration fee («معلوم الترسيم», the annual fee of
+// the branch or of an age group) and what a class paid yearly costs for the year.
+const YEARLY_CHARGE_NAMES = { ANNUAL: 'معلوم الترسيم', CLASS_YEAR: 'رسوم الفصل السنوية' };
+
+/**
+ * Builds the Arabic description for a charge billed once per school year.
+ * @param {'ANNUAL'|'CLASS_YEAR'} feeType
+ * @param {string} academicYear Academic year string.
+ * @returns {string} The charge description.
+ */
+function buildYearlyChargeDescription(feeType, academicYear) {
+  return `${YEARLY_CHARGE_NAMES[feeType]} - ${academicYear}`;
+}
+
+/**
+ * Whether an amount billed as the registration fee was what the class costs for the year: nearer to
+ * the yearly fee than to the registration fee. In doubt it was, so that nobody pays a year twice.
+ * @param {number} billed
+ * @param {{registrationFee: number, classYearFee: number}} fees As they are now.
+ * @returns {boolean}
+ */
+function wasClassYear(billed, { registrationFee, classYearFee }) {
+  return classYearFee > 0 && Math.abs(billed - classYearFee) <= Math.abs(billed - registrationFee);
+}
+
 /**
  * Sums charges into due / paid / credit / balance, rounded to cents.
  * @param {Array<object>} charges student_fee_charges rows
@@ -135,14 +171,16 @@ function summarizeCharges(charges) {
   };
 }
 
-// The order a payment settles a year's charges in: the annual charge, then the months in
-// calendar order from the academic year's start month (billing_month 'YYYY-YYYY-MM' does not
-// sort that way as text), then any other charge. Ties keep the query's order.
+// The order a payment settles a year's charges in: the registration fee, the year of a class paid
+// yearly, then the months in calendar order from the academic year's start month (billing_month
+// 'YYYY-YYYY-MM' does not sort that way as text), then any other charge. Ties keep the query's
+// order.
 function billingOrder(charges, startMonth) {
   const rank = (charge) => {
     if (charge.fee_type === 'ANNUAL') return 0;
+    if (charge.fee_type === 'CLASS_YEAR') return 1;
     const month = charge.fee_type === 'MONTHLY' && /-(\d{2})$/.exec(charge.billing_month || '');
-    return month ? 1 + ((Number(month[1]) - startMonth + 12) % 12) : 13;
+    return month ? 2 + ((Number(month[1]) - startMonth + 12) % 12) : 14;
   };
   return [...charges].sort(
     (a, b) => String(a.academic_year).localeCompare(String(b.academic_year)) || rank(a) - rank(b),
@@ -151,6 +189,7 @@ function billingOrder(charges, startMonth) {
 
 module.exports = {
   roundCents,
+  applyDiscount,
   hasPayment,
   nothingPaidSql,
   getCurrentAcademicYear,
@@ -158,6 +197,8 @@ module.exports = {
   normalizeAcademicYear,
   resolvePaymentFrequencyFromClasses,
   buildMonthlyChargeDescription,
+  buildYearlyChargeDescription,
+  wasClassYear,
   summarizeCharges,
   billingOrder,
 };

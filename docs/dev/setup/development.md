@@ -138,7 +138,9 @@ duplicate, and it is searchable in the UI.
 Age groups (`age_groups`) drive which students fit a class and how they are billed. Each has an
 age range (`max_age` NULL = no upper limit), a `gender` (`any`, `male_only`, `female_only`), a
 `gender_policy` (`mixed`, `separated`, `single_gender`), a `payment_frequency` (`MONTHLY` or
-`ANNUAL`) and optional `annual_fee` / `monthly_fee` (empty = the branch fees from the settings).
+`ANNUAL`) and optional fees: `annual_fee`, the registration fee, and `monthly_fee` (empty = the branch
+fees from the settings), and `class_year_fee`, what its classes cost for the year when the group pays
+yearly (see the [financial spec](../specs/financial-spec.md#who-pays-what)).
 Classes point to one through `classes.age_group_id`; the older `classes.gender` column is kept for
 compatibility.
 

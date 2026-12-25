@@ -8,9 +8,37 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 
 - Each sheet is named after its table in Arabic (e.g. «الطلاب»). A workbook can contain any of
   the sheets; the import wizard lets the user pick which to import.
-- Rows with a known matricule (الرقم التعريفي) **update** the existing record; rows without one
-  are created and get a new matricule.
+- A row with a matricule (الرقم التعريفي, or الرقم التسلسلي for a transaction) **corrects** that
+  record; a blank optional cell leaves the stored value. A row without one is created and gets a new
+  matricule. Rows of classes and attendance are always added.
 - Headers marked **required** must be present in the sheet.
+
+## How cells are read
+
+Each column has a kind (`src/main/excelImport/cells.js`). A cell that does not fit refuses its row,
+with the reason and what is accepted in Arabic; the other rows are imported.
+
+| Kind | Accepted |
+|---|---|
+| Text | What Excel shows: the digits of a number (phones, identity numbers), the result of a formula |
+| Date | A date cell, `2026-10-05`, or `05/10/2026` with the day first |
+| Amount | A number, or text with a decimal comma or point (`12,500` is 12.5) |
+| Whole number | 0 or more |
+| Words | The words below, with or without their hamza and vowel marks, or the stored code |
+| Schedule | «الإثنين 08:00-10:00; السبت بعد صلاة العصر»: a day, then hours or «بعد صلاة» with الفجر, العصر, المغرب or العشاء. Sessions are separated by `;` or a new line. The stored JSON is read too |
+
+| Sheet | Column | Words (others accepted) |
+|---|---|---|
+| الطلاب، المعلمون | الجنس | ذكر، أنثى |
+| الطلاب، المستخدمون | الحالة | نشط، غير نشط |
+| الطلاب، المستخدمون | الحالة الاجتماعية | أعزب/عزباء، متزوج/متزوجة، مطلق/مطلقة، أرمل/أرملة (or one of the two words) |
+| الطلاب | فئة الرسوم | يستطيع الدفع (قادر على الدفع، يدفع)، مكفول (طالب مكفول)، معفى من الرسوم (معفى، معفى من الدفع) |
+| المستخدمون | نوع التوظيف | متطوع، بعقد (عقد) |
+| المستخدمون | الدور | مدير النظام (مدير عام)، الهيئة المديرة (مدير)، مسؤول مالي (محاسب)، مشرف حصص (مشرف جلسات) |
+| الفصول | الحالة | قيد الانتظار (معلق)، نشط، منتهي (مكتمل) |
+| الفصول | الجنس | رجال (ذكر، ذكور)، نساء (أنثى، إناث)، أطفال، مختلط (الكل) |
+| المخزون | الحالة | جديد، جيد، مقبول، رديء |
+| الحضور | الحالة | حاضر، غائب، متأخر |
 
 ---
 
@@ -18,15 +46,16 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 
 | Arabic header | UI key | DB column / SQL expression | Notes |
 |---|---:|---|---|
-| الرقم التعريفي | matricule | matricule | Leave blank for new rows; system generates on import |
+| الرقم التعريفي | matricule | matricule | Blank for a new student |
 | الاسم واللقب | name | name | **Required** |
-| تاريخ الميلاد | date_of_birth | date_of_birth | ISO yyyy-mm-dd |
-| الجنس | gender | gender | Values: 'Male'/'Female' internally; templates use Arabic 'ذكر'/'أنثى' |
+| تاريخ الميلاد | date_of_birth | date_of_birth | Date |
+| الجنس | gender | gender | Words |
 | العنوان | address | address | |
 | رقم الهاتف | contact_info | contact_info | |
 | البريد الإلكتروني | email | email | |
-| الحالة | status | status | e.g., 'active','inactive' mapped to Arabic by exporters |
-| مستوى الحفظ | memorization_level | memorization_level | Free text or normalized values |
+| تاريخ التسجيل | enrollment_date | enrollment_date | **Export only** |
+| الحالة | status | status | Words. A corrected student is billed again when it changes |
+| مستوى الحفظ | memorization_level | the memorised surahs and hizbs | **Export only.** The column left the table with migration 027: a row that fills it is refused |
 | ملاحظات | notes | notes | |
 | اسم ولي الأمر (طفل) | parent_name | parent_name | For child records |
 | صلة القرابة (طفل) | guardian_relation | guardian_relation | |
@@ -40,9 +69,9 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 | المستوى الدراسي (طفل) | grade_level | grade_level | |
 | المستوى التعليمي (راشد) | educational_level | educational_level | |
 | المهنة (راشد) | occupation | occupation | |
-| الحالة الاجتماعية (راشد) | civil_status | civil_status | |
+| الحالة الاجتماعية (راشد) | civil_status | civil_status | Words |
 | أفراد العائلة المسجلون (راشد) | related_family_members | related_family_members | |
-| فئة الرسوم | fee_category | fee_category | Values: CAN_PAY / SPONSORED / EXEMPT (legacy codes) |
+| فئة الرسوم | fee_category | fee_category | Words. A corrected student is billed again when it changes |
 | اسم الكفيل | sponsor_name | sponsor_name | |
 | هاتف الكفيل | sponsor_phone | sponsor_phone | |
 | رقم هوية الكفيل | sponsor_cin | sponsor_cin | |
@@ -60,11 +89,11 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 | رقم الهاتف | contact_info | contact_info | |
 | البريد الإلكتروني | email | email | |
 | العنوان | address | address | |
-| تاريخ الميلاد | date_of_birth | date_of_birth | |
-| الجنس | gender | gender | |
+| تاريخ الميلاد | date_of_birth | date_of_birth | Date |
+| الجنس | gender | gender | Words |
 | المستوى التعليمي | educational_level | educational_level | |
 | التخصص | specialization | specialization | |
-| سنوات الخبرة | years_of_experience | years_of_experience | |
+| سنوات الخبرة | years_of_experience | years_of_experience | Whole number |
 | أوقات التوفر | availability | availability | Free text (e.g., 'morning', 'evening') |
 | ملاحظات | notes | notes | |
 
@@ -78,17 +107,17 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 | اسم المستخدم | username | username | **Required**. Unique login name |
 | الاسم الأول | first_name | first_name | **Required** |
 | اللقب | last_name | last_name | **Required** |
-| تاريخ الميلاد | date_of_birth | date_of_birth | |
+| تاريخ الميلاد | date_of_birth | date_of_birth | Date |
 | رقم الهوية | national_id | national_id | |
 | البريد الإلكتروني | email | email | |
 | رقم الهاتف | phone_number | phone_number | |
 | المهنة | occupation | occupation | |
-| الحالة الاجتماعية | civil_status | civil_status | |
-| نوع التوظيف | employment_type | employment_type | **Required**. contract / volunteer |
-| تاريخ البدء | start_date | start_date | |
-| تاريخ الانتهاء | end_date | end_date | |
-| الدور | role | `user_roles` | **Required**. A role name (e.g. FinanceManager); stored as a row in `user_roles`, not a column |
-| الحالة | status | status | |
+| الحالة الاجتماعية | civil_status | civil_status | Words |
+| نوع التوظيف | employment_type | employment_type | **Required**. Words |
+| تاريخ البدء | start_date | start_date | Date |
+| تاريخ الانتهاء | end_date | end_date | Date |
+| الدور | role | `user_roles` | **Required**. Words, or a role name (e.g. FinanceManager); stored as a row in `user_roles`, not a column |
+| الحالة | status | status | Words |
 | ملاحظات | notes | notes | |
 
 ---
@@ -112,19 +141,12 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 | معرف المعلم | teacher_matricule | teacher_id (lookup by `teachers.matricule`) | **Required header**. A row may leave it empty and give اسم المعلم instead |
 | اسم المعلم | teacher_name | t.name as teacher_name | Import: teacher looked up by name when there is no matricule. Export: `LEFT JOIN teachers t ON c.teacher_id = t.id` |
 | نوع الفصل | class_type | c.class_type | |
-| الجدول الزمني | schedule | c.schedule | JSON or free text (the header «الجدول الزمني (JSON)» is also read) |
-| تاريخ البدء | start_date | c.start_date | |
-| تاريخ الانتهاء | end_date | c.end_date | |
-| السعة | capacity | c.capacity | |
-| الجنس | gender | c.gender | Mapped to the stored class audience |
-| الحالة | status | c.status | Mapped to the stored status |
-
----|---:|---|---|
-| اسم الفصل | name | c.name | |
-| اسم المعلم | teacher_name | t.name as teacher_name | Requires LEFT JOIN teachers t ON c.teacher_id = t.id |
-| الجدول الزمني | schedule | c.schedule | Free text or JSON depending on schema |
-| الجنس | gender | c.gender | Class audience (men/women/kids) |
-| الحالة | status | c.status | |
+| الجدول الزمني | schedule | c.schedule | Schedule (the header «الجدول الزمني (JSON)» is also read) |
+| تاريخ البدء | start_date | c.start_date | Date |
+| تاريخ الانتهاء | end_date | c.end_date | Date |
+| السعة | capacity | c.capacity | Whole number |
+| الجنس | gender | c.gender | Words |
+| الحالة | status | c.status | Words |
 
 ---
 
@@ -133,13 +155,13 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 | Arabic header | UI key | DB column | Notes |
 |---|---:|---|---|
 | الرقم التعريفي | matricule | matricule | Optional |
-| اسم العنصر | item_name | item_name | **Required** |
+| اسم العنصر | item_name | item_name | **Required**. Without a matricule, an item that already has this name gets the quantity added |
 | الفئة | category | category | **Required** |
-| الكمية | quantity | quantity | **Required**. Numeric |
-| قيمة الوحدة | unit_value | unit_value | **Required**. Numeric |
-| تاريخ الاقتناء | acquisition_date | acquisition_date | |
+| الكمية | quantity | quantity | **Required**. Whole number |
+| قيمة الوحدة | unit_value | unit_value | **Required**. Amount |
+| تاريخ الاقتناء | acquisition_date | acquisition_date | Date |
 | مصدر الاقتناء | acquisition_source | acquisition_source | |
-| الحالة | condition_status | condition_status | e.g., 'جديد', 'مستخدم' |
+| الحالة | condition_status | condition_status | Words |
 | موقع التخزين | location | location | |
 | ملاحظات | notes | notes | |
 
@@ -151,8 +173,8 @@ import template in `src/main/export/templateSheets.js`. Update this file when yo
 |---|---:|---|---|
 | الرقم التعريفي للطالب | student_matricule | s.matricule or s.id lookup by matricule | **Required**. Import uses matricule to resolve student id |
 | اسم الفصل | class_name | c.name or c.id lookup | **Required** |
-| التاريخ | date | a.date | **Required** |
-| الحالة | status | a.status | **Required**. Present/Absent/Late mapped to Arabic |
+| التاريخ | date | a.date | **Required**. Date |
+| الحالة | status | a.status | **Required**. Words |
 
 ---
 
@@ -162,12 +184,12 @@ Rows become `transactions`. Arabic type, category and payment-method values are 
 
 | Arabic header | UI key | DB column | Notes |
 |---|---:|---|---|
-| الرقم التسلسلي | matricule | matricule | Optional |
+| الرقم التسلسلي | matricule | matricule | Optional. A correction follows the rules of the income and expense screens |
 | النوع | type | type | **Required**. «مدخول» / «مصروف» (or «إيراد» / «مصاريف») |
 | الفئة | category | category | **Required** |
 | نوع الوصل | receipt_type | receipt_type | |
-| المبلغ | amount | amount | **Required**. Numeric |
-| التاريخ | transaction_date | transaction_date | **Required** |
+| المبلغ | amount | amount | **Required**. Amount |
+| التاريخ | transaction_date | transaction_date | **Required**. Date |
 | الوصف | description | description | |
 | طريقة الدفع | payment_method | payment_method | **Required**. «نقدي» / «شيك» / «تحويل (بنكي)» |
 | رقم الشيك | check_number | check_number | |
