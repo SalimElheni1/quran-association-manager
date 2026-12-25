@@ -12,6 +12,10 @@ let docx;
 
 const docxLib = () => (docx ??= require('docx'));
 
+// The logos a Word file can hold, by file extension. An image added without its type is a part that
+// the file does not declare, and Word can call the whole file damaged.
+const LOGO_TYPES = { '.png': 'png', '.jpg': 'jpg', '.jpeg': 'jpg', '.gif': 'gif' };
+
 async function generateDocx(title, columns, data, outputPath, headerData) {
   const {
     Document,
@@ -113,13 +117,12 @@ async function generateDocx(title, columns, data, outputPath, headerData) {
     if (!logoPath) return null;
     const file = path.isAbsolute(logoPath) ? logoPath : findImageFile(logoPath);
     // Word needs the size and type of the image: other formats (svg, webp) are left out.
-    if (!file || !['.png', '.jpg', '.jpeg', '.gif'].includes(path.extname(file).toLowerCase())) {
-      return null;
-    }
+    const type = file && LOGO_TYPES[path.extname(file).toLowerCase()];
+    if (!type) return null;
     try {
       const data = fs.readFileSync(file);
       if (data.length === 0) return null;
-      return new ImageRun({ data, transformation: { width: 100, height: 50 } });
+      return new ImageRun({ type, data, transformation: { width: 100, height: 50 } });
     } catch (error) {
       logError(`The logo ${logoPath} could not be read for the Word export:`, error);
       return null;

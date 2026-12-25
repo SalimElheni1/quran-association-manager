@@ -119,7 +119,8 @@ Also:
   «التبرعات النقدية».
 - **The Word export shows the national logo in the installed app.** It looked for the app's own
   logo in a folder that exists only in development, so the document had one only if a logo had been
-  uploaded in the settings.
+  uploaded in the settings. The file did not declare the type of that logo either, and Word can call
+  such a file damaged.
 
 **Screens**
 

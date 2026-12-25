@@ -26,15 +26,17 @@ describe('logos in the Word export', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  async function imagesInExport(headerData) {
+  async function exportWith(headerData) {
     const file = path.join(dir, 'export.docx');
     await generateDocx('الطلاب', [{ header: 'الاسم', key: 'name' }], [{ name: 'أحمد' }], file, {
       nationalAssociationName: 'الرابطة',
       ...headerData,
     });
-    const zip = new PizZip(fs.readFileSync(file));
-    return Object.keys(zip.files).filter((name) => /^word\/media\/.+/.test(name)).length;
+    return new PizZip(fs.readFileSync(file));
   }
+
+  const imagesIn = (zip) => Object.keys(zip.files).filter((name) => /^word\/media\/.+/.test(name));
+  const imagesInExport = async (headerData) => imagesIn(await exportWith(headerData)).length;
 
   it('finds the bundled national logo in the installed app', async () => {
     const renderer = path.join(dir, 'app', 'dist', 'renderer');
@@ -60,6 +62,29 @@ describe('logos in the Word export', () => {
     for (const nationalLogoPath of ['nothing.png', 'logo.svg', '../secret.png', '']) {
       expect(await imagesInExport({ nationalLogoPath })).toBe(0);
     }
+  });
+
+  // Word refuses a file with a part that [Content_Types].xml does not declare. An image added
+  // without its type was such a part: « word/media/….undefined ».
+  it.each(['png', 'jpg', 'jpeg', 'gif', 'PNG'])('declares a .%s logo in the file', async (ext) => {
+    fs.copyFileSync(LOGO, path.join(dir, 'userData', `branch.${ext}`));
+
+    const zip = await exportWith({
+      nationalLogoPath: 'g247.png',
+      regionalLocalLogoPath: `branch.${ext}`,
+    });
+
+    const types = zip.file('[Content_Types].xml').asText();
+    const declared = [
+      ...[...types.matchAll(/<Default [^>]*Extension="([^"]+)"/g)].map((m) => `.${m[1]}`),
+      ...[...types.matchAll(/PartName="\/([^"]+)"/g)].map((m) => m[1]),
+    ];
+    const parts = Object.keys(zip.files).filter((name) => !zip.files[name].dir);
+    const undeclared = parts.filter(
+      (name) => name !== '[Content_Types].xml' && !declared.some((end) => name.endsWith(end)),
+    );
+    expect(imagesIn(zip).length).toBeGreaterThan(0);
+    expect(undeclared).toEqual([]);
   });
 });
 
