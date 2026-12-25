@@ -461,6 +461,22 @@ Three more low findings, reproduced and not changed: they were not part of the r
   chosen («اختر فئة الرسوم»), owes the registration fee only: no month, since they pay yearly, and no
   year, since the chosen age group has none.
 
+## Packages
+
+`npm audit --omit=dev` reports known problems in 16 of the packages the app ships (10 high, 6 moderate,
+on 25 December 2026). None can be reached from outside in this app:
+
+- `exceljs` brings `unzipper`, `tmp`, `minimatch` and `brace-expansion` for its streaming reader and
+  writer; the app opens and saves whole workbooks. `uuid` is affected in v3, v5 and v6, and `exceljs`
+  uses v4. No code of the app uses its own `uuid` dependency.
+- `electron-updater` reads the `latest.yml` of the project's own releases with `js-yaml` and `semver`.
+- `electron-store` brings `ajv`, `fast-uri` and `semver` to check a schema, and the app gives it none.
+- `joi`, `react-router` and `nanoid` (from `docx`) are affected by rules, addresses and sizes that come
+  from outside; the app only gives them its own.
+
+`npm audit fix` clears nine of them without a breaking change. It is better done at the start of the
+next version than right before a release, along with Electron (45.1.0, when 45.8.2 is out).
+
 ## Tests
 
 | File | What it checks |
