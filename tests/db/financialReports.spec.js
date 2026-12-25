@@ -204,6 +204,33 @@ describe('financial reports of one period', () => {
     expect(november).toMatchObject({ openingCash: 635, rows: [], closingCash: 635 });
   });
 
+  test('every report names money by its type, and goods as goods, whatever type they were imported with', async () => {
+    const store = (category, receiptType, amount) =>
+      ctx.run(
+        `INSERT INTO transactions (type, category, receipt_type, amount, transaction_date, account_id)
+         VALUES ('INCOME', ?, ?, ?, '2026-10-05', 1)`,
+        [category, receiptType, amount],
+      );
+    store('التبرعات النقدية', 'انخراط', 50);
+    store('التبرعات النقدية', 'نشاط', 70);
+    store('التبرعات العينية', 'زكاة', 300); // the Excel import of 1.1.0 to 1.4.2 took any type
+    const lines = { انخراط: 50, نشاط: 70, 'التبرعات العينية': 300 };
+
+    const dashboard = await ctx.invoke('financial:get-summary', OCT);
+    expect(
+      Object.fromEntries(dashboard.incomeByCategory.map((line) => [line.category, line.total])),
+    ).toEqual(lines);
+    const summary = await getFinancialSummaryData(OCT);
+    expect(Object.fromEntries(summary.income.map((line) => [line.label, line.total]))).toEqual(
+      lines,
+    );
+    // No money was donated: the Word report does not say so.
+    const word = await getWordReportData(OCT);
+    expect(word.incomeSources.sort()).toEqual(Object.keys(lines).sort());
+    const ledger = await getCashLedgerData(OCT);
+    expect(ledger.rows.map((row) => row.label)).toEqual(['انخراط', 'نشاط']);
+  });
+
   test('the inventory reports keep unit values to the millime and list the donations entered on the income form', async () => {
     await buildPeriod();
 

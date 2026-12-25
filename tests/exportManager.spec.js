@@ -201,8 +201,11 @@ describe('exportManager', () => {
         );
 
         allQuery.mockClear();
-        await fetchExportData({ type: 'income', fields: ['category_name'] });
-        expect(dataQuery()[0]).toMatch(/^SELECT category as category_name\s/);
+        await fetchExportData({ type: 'income', fields: ['category_name', 'income_type'] });
+        // As the income list shows them: tests/db/exportManager.spec.js checks the values.
+        expect(dataQuery()[0]).toMatch(
+          /^SELECT CASE[\s\S]+END as category_name, CASE[\s\S]+END as income_type\s/,
+        );
       });
 
       it("classes export their age group's name", async () => {

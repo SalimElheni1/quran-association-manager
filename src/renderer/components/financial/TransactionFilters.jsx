@@ -12,7 +12,7 @@ const incomeTypesOf = (kinds, category) => [
 ];
 
 /** A column's choices, after «… (الكل)», which filters nothing. */
-const ColumnSelect = ({ label, choices, value, onChange }) => {
+const ColumnSelect = ({ label, choices, value, onChange, disabled }) => {
   // The chosen one stays, also when the last row that had it is gone: the list is still filtered.
   const listed = value && !choices.includes(value) ? [...choices, value] : choices;
   return (
@@ -21,6 +21,7 @@ const ColumnSelect = ({ label, choices, value, onChange }) => {
       onChange={(e) => onChange(e.target.value)}
       className="filter-select"
       aria-label={label}
+      disabled={disabled}
     >
       <option value="">{label} (الكل)</option>
       {listed.map((choice) => (
@@ -44,6 +45,8 @@ const ColumnSelect = ({ label, choices, value, onChange }) => {
 function TransactionFilters({ type, filters, kinds, onChange }) {
   // Other filters change what the pages hold: start again from the first page.
   const change = (changes) => onChange({ ...filters, ...changes, page: 1 });
+
+  const incomeTypes = incomeTypesOf(kinds, filters.category);
 
   // The types follow the category: one it doesn't have would leave the list empty.
   const handleCategory = (category) => {
@@ -74,9 +77,10 @@ function TransactionFilters({ type, filters, kinds, onChange }) {
       {type === 'INCOME' && (
         <ColumnSelect
           label="نوع المدخول"
-          choices={incomeTypesOf(kinds, filters.category)}
+          choices={incomeTypes}
           value={filters.incomeType}
           onChange={(incomeType) => change({ incomeType })}
+          disabled={Boolean(filters.category) && incomeTypes.length === 0} // goods have no type
         />
       )}
 

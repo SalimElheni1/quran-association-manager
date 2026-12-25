@@ -182,7 +182,7 @@ describe('import:excel: the transactions sheet', () => {
   const TRANSACTION_HEADERS = [
     'النوع',
     'الفئة',
-    'نوع الوصل',
+    'نوع المدخول',
     'المبلغ',
     'التاريخ',
     'الوصف',
@@ -203,8 +203,8 @@ describe('import:excel: the transactions sheet', () => {
     const file = await workbook('العمليات المالية', TRANSACTION_HEADERS, [
       {
         النوع: 'مدخول',
-        الفئة: 'التبرعات النقدية',
-        'نوع الوصل': 'تبرع',
+        الفئة: 'نقدي',
+        'نوع المدخول': 'تبرع',
         المبلغ: 50,
         التاريخ: '2026-10-05',
         'طريقة الدفع': 'نقدي',
@@ -241,16 +241,16 @@ describe('import:excel: the transactions sheet', () => {
   const imported = () =>
     ctx.all(
       `SELECT voucher_number, type, amount, typeof(amount) AS amount_type, transaction_date,
-              payment_method, receipt_type, requires_dual_signature, created_by_user_id
+              payment_method, category, receipt_type, requires_dual_signature, created_by_user_id
        FROM transactions ORDER BY id`,
     );
   const balance = () =>
     ctx.get('SELECT current_balance FROM accounts WHERE id = 1').current_balance;
 
   test('each row is read the way it was typed and recorded with the rules of the income and expense screens', async () => {
-    const income = { النوع: 'مدخول', 'طريقة الدفع': 'نقدي' };
+    const income = { النوع: 'مدخول', الفئة: 'نقدي', 'طريقة الدفع': 'نقدي' };
     const expense = { النوع: 'مصروف', الفئة: 'نفقات متنوعة', 'طريقة الدفع': 'نقدي' };
-    const donation = { ...income, الفئة: 'التبرعات النقدية', 'نوع الوصل': 'تبرع' };
+    const donation = { ...income, 'نوع المدخول': 'تبرع' };
     const file = await workbook('العمليات المالية', TRANSACTION_HEADERS, [
       // Row 3: a date cell, as Excel stores a typed date.
       { ...donation, المبلغ: 100, التاريخ: new Date(Date.UTC(2026, 9, 5)), 'رقم الوصل': 'IMP-1' },
@@ -259,29 +259,36 @@ describe('import:excel: the transactions sheet', () => {
       // Row 5: an amount typed with a decimal comma.
       { ...expense, المبلغ: '12,500', التاريخ: '2026-10-09', 'رقم الوصل': 'IMP-3' },
       // Rows 6 and 7: no voucher number: a receipt number for the income, a payment one for the expense.
-      { ...income, الفئة: 'مداخيل أخرى', المبلغ: 50, التاريخ: '2026-10-05' },
+      { ...donation, المبلغ: 50, التاريخ: '2026-10-05' },
       { ...expense, المبلغ: 30, التاريخ: '2026-10-06', 'طريقة الدفع': 'تحويل' },
-      // Row 8: a receipt type the income form offers.
+      // Row 8: another income type the form offers.
       {
         ...donation,
-        'نوع الوصل': 'انخراط',
+        'نوع المدخول': 'انخراط',
         المبلغ: 10,
         التاريخ: '2026-10-07',
         'رقم الوصل': 'IMP-4',
       },
-      // Row 9: an in-kind donation has no payment method.
+      // Row 9: an in-kind donation has no payment method and no income type.
       {
         النوع: 'مدخول',
-        الفئة: 'التبرعات العينية',
+        الفئة: 'عيني',
+        'نوع المدخول': 'تبرع',
         المبلغ: 900,
         التاريخ: '2026-10-08',
         الوصف: 'ثلاثون مصحفاً',
         'رقم الوصل': 'IMP-5',
       },
-      // Rows 10 to 15 are refused.
-      { ...income, الفئة: 'مداخيل أخرى', المبلغ: -15, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-6' },
-      { ...income, الفئة: 'مداخيل أخرى', المبلغ: 600, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-7' },
-      { ...donation, 'نوع الوصل': 'زكاة', المبلغ: 10, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-8' },
+      // Rows 10 to 17 are refused.
+      { ...donation, المبلغ: -15, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-6' },
+      { ...donation, المبلغ: 600, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-7' },
+      {
+        ...donation,
+        'نوع المدخول': 'زكاة',
+        المبلغ: 10,
+        التاريخ: '2026-10-08',
+        'رقم الوصل': 'IMP-8',
+      },
       {
         ...expense,
         الفئة: 'التبرعات النقدية',
@@ -289,15 +296,16 @@ describe('import:excel: the transactions sheet', () => {
         التاريخ: '2026-10-08',
         'رقم الوصل': 'IMP-9',
       },
-      { ...income, الفئة: 'مداخيل أخرى', المبلغ: 10, التاريخ: '2026-13-40', 'رقم الوصل': 'IMP-10' },
+      { ...donation, المبلغ: 10, التاريخ: '2026-13-40', 'رقم الوصل': 'IMP-10' },
       {
-        ...income,
-        الفئة: 'مداخيل أخرى',
+        ...donation,
         المبلغ: 700,
         التاريخ: '2026-10-08',
         'طريقة الدفع': 'شيك',
         'رقم الوصل': 'IMP-11',
       },
+      { ...income, المبلغ: 10, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-12' },
+      { ...donation, الفئة: 'هبات', المبلغ: 10, التاريخ: '2026-10-08', 'رقم الوصل': 'IMP-13' },
     ]);
 
     const { userId, result } = await importAsFinanceManager(file);
@@ -307,10 +315,12 @@ describe('import:excel: the transactions sheet', () => {
     expect(result.data.errors).toEqual([
       expect.stringMatching(/^\[العمليات المالية\] Row 10: .*المبلغ يجب أن يكون موجباً/),
       expect.stringMatching(/^\[العمليات المالية\] Row 11: .*المبالغ التي تتجاوز 500 دينار/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 12: نوع الوصل غير صالح.*انخراط/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 12: نوع المدخول غير صالح.*انخراط/),
       expect.stringMatching(/^\[العمليات المالية\] Row 13: الفئة "التبرعات النقدية" غير موجودة/),
       expect.stringMatching(/^\[العمليات المالية\] Row 14: التاريخ «2026-13-40» غير صالح/),
       expect.stringMatching(/^\[العمليات المالية\] Row 15: .*رقم الشيك مطلوب/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 16: نوع المدخول مطلوب/),
+      expect.stringMatching(/^\[العمليات المالية\] Row 17: الفئة "هبات" .*: نقدي, عيني$/),
     ]);
 
     const by = (field, value) => ({ [field]: value, created_by_user_id: userId });
@@ -323,6 +333,8 @@ describe('import:excel: the transactions sheet', () => {
       expect.objectContaining({ ...by('voucher_number', 'IMP-4'), receipt_type: 'انخراط' }),
       expect.objectContaining({
         ...by('voucher_number', 'IMP-5'),
+        category: 'التبرعات العينية',
+        receipt_type: null,
         payment_method: null,
         requires_dual_signature: 0,
       }),
@@ -337,8 +349,8 @@ describe('import:excel: the transactions sheet', () => {
       TRANSACTION_HEADERS,
       types.map((type, index) => ({
         النوع: 'مدخول',
-        الفئة: 'التبرعات النقدية',
-        'نوع الوصل': type,
+        الفئة: 'نقدي',
+        'نوع المدخول': type,
         المبلغ: 10 * (index + 1),
         التاريخ: '2026-10-05',
         'طريقة الدفع': 'نقدي',
@@ -357,6 +369,31 @@ describe('import:excel: the transactions sheet', () => {
     expect(lines).toEqual({ تبرع: 10, انخراط: 20, 'ترسيم شهري': 30, نشاط: 40 });
   });
 
+  test('a file made with the template of 1.4.3 is read as before', async () => {
+    const income = { النوع: 'مدخول', التاريخ: '2026-10-05', 'طريقة الدفع': 'نقدي', المبلغ: 10 };
+    const file = await workbook(
+      'العمليات المالية',
+      ['النوع', 'الفئة', 'نوع الوصل', 'المبلغ', 'التاريخ', 'طريقة الدفع'],
+      [
+        { ...income, الفئة: 'التبرعات النقدية', 'نوع الوصل': 'انخراط' },
+        { ...income, الفئة: 'التبرعات العينية' },
+        { ...income, الفئة: 'مداخيل أخرى' },
+        { ...income, الفئة: 'التبرعات النقدية' },
+      ],
+    );
+
+    const result = await ctx.invoke('import:excel', file, ['العمليات المالية']);
+
+    expect(result.data.errors).toEqual([
+      expect.stringMatching(/^\[العمليات المالية\] Row 6: نوع المدخول مطلوب/),
+    ]);
+    expect(imported()).toEqual([
+      expect.objectContaining({ category: 'التبرعات النقدية', receipt_type: 'انخراط' }),
+      expect.objectContaining({ category: 'التبرعات العينية', receipt_type: null }),
+      expect.objectContaining({ category: 'مداخيل أخرى', receipt_type: null }),
+    ]);
+  });
+
   test('a sheet without the optional columns is imported', async () => {
     const file = await workbook(
       'العمليات المالية',
@@ -364,7 +401,7 @@ describe('import:excel: the transactions sheet', () => {
       [
         {
           النوع: 'مدخول',
-          الفئة: 'التبرعات النقدية',
+          الفئة: 'نقدي',
           المبلغ: 70,
           التاريخ: '2026-10-05',
           'طريقة الدفع': 'نقدي',

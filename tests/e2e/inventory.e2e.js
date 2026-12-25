@@ -209,7 +209,7 @@ test.describe('inventory', () => {
 
     // Each donation is recorded as income and the Income tab shows it without a manual refresh.
     await openIncomeTab(page);
-    const incomeRows = activePane(page).locator('tbody tr', { hasText: 'التبرعات العينية' });
+    const incomeRows = activePane(page).locator('tbody tr', { hasText: 'عيني' });
     await expect(incomeRows).toHaveCount(2);
     for (const donation of [books, chairs]) {
       const amount = await formatCurrencyTN(page, donation.quantity * donation.unitValue);

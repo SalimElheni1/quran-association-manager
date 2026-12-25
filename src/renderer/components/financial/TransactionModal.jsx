@@ -2,13 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
-import { CASH_INCOME_TYPES } from '@renderer/utils/incomeTypes';
+import { CASH_INCOME_TYPES, hasTypeToChoose, incomeTypeOf } from '@renderer/utils/incomeTypes';
 import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
 import InKindFields from '@renderer/components/financial/transactionForm/InKindFields';
 import MoneyFields from '@renderer/components/financial/transactionForm/MoneyFields';
 import {
   breaksCashLimit,
-  CASH_DONATION_CATEGORY,
   CASH_LIMIT_MESSAGE,
   formTitle,
   initialFormData,
@@ -48,13 +47,13 @@ function TransactionModal({
   }, [transaction, show, defaultCategory]);
 
   const isInKindDonation = formData.category === IN_KIND_CATEGORY;
-  const isCashDonation = formData.category === CASH_DONATION_CATEGORY;
+  const hasIncomeType = type === 'INCOME' && hasTypeToChoose(formData);
   // What an in-kind donation shares with its inventory item is not edited here.
   const isInKindEdit = isEditMode && isInKindDonation;
   const storedDetails = isInKindEdit ? parseInKindDetails(transaction.description) : null;
 
   // An income of an older version keeps its type, also one no longer offered («زكاة»).
-  const storedType = transaction?.receipt_type;
+  const storedType = transaction && incomeTypeOf(transaction);
   const incomeTypes =
     storedType && !CASH_INCOME_TYPES.includes(storedType)
       ? [...CASH_INCOME_TYPES, storedType]
@@ -71,9 +70,8 @@ function TransactionModal({
     e.preventDefault();
     if (isSaving) return;
 
-    // Validate receipt_type for cash donations
-    if (isCashDonation && !formData.receipt_type) {
-      toast.error('الرجاء تحديد نوع الإيصال');
+    if (hasIncomeType && !formData.receipt_type) {
+      toast.error('الرجاء تحديد نوع المدخول');
       return;
     }
     if (amountWarning) {
@@ -167,7 +165,7 @@ function TransactionModal({
             </Form.Group>
           </Row>
 
-          {type === 'INCOME' && isCashDonation && (
+          {hasIncomeType && (
             <Row>
               <Form.Group as={Col} className="mb-3">
                 <Form.Label>

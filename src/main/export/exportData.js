@@ -4,6 +4,7 @@
 
 const { allQuery } = require('../../db/db');
 const { getSetting } = require('../settingsManager');
+const { INCOME_TYPE_SQL, LISTED_CATEGORY_SQL } = require('../services/finance/incomeTypes');
 
 async function getExportHeaderData() {
   const [
@@ -156,7 +157,8 @@ const EXPORT_COLUMNS = {
     description: 'description',
     amount: 'amount',
     category: 'category',
-    category_name: 'category as category_name',
+    category_name: `${LISTED_CATEGORY_SQL} as category_name`,
+    income_type: `${INCOME_TYPE_SQL} as income_type`,
     payment_method: 'payment_method',
     type: 'type',
     receipt_type: 'receipt_type',
@@ -350,7 +352,7 @@ async function fetchExportData({ type, fields, options = {} }) {
         throw new Error('No valid income fields selected.');
       }
       const query = `SELECT ${selections.join(', ')}
-               FROM transactions
+               FROM transactions t
                WHERE type = 'INCOME' AND voided_at IS NULL
                ORDER BY transaction_date DESC`;
       return allQuery(query, params);

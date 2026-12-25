@@ -1,7 +1,7 @@
 import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
+import { hasTypeToChoose, incomeTypeOf } from '@renderer/utils/incomeTypes';
 import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
 
-export const CASH_DONATION_CATEGORY = 'التبرعات النقدية';
 export const CASH_LIMIT_MESSAGE = 'المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي';
 
 /** What the form starts with: a new transaction, or the stored one to edit. */
@@ -35,6 +35,8 @@ export function initialFormData(transaction, defaultCategory) {
       ? toDateInputValue(transaction.transaction_date)
       : initialData.transaction_date,
   };
+  // The type the list shows, also for an income saved without one.
+  if (hasTypeToChoose(transaction)) merged.receipt_type = incomeTypeOf(transaction);
   // An in-kind donation's item is shown as it was recorded (read-only).
   const details =
     transaction.category === IN_KIND_CATEGORY ? parseInKindDetails(transaction.description) : null;

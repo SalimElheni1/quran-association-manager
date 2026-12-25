@@ -15,6 +15,7 @@ const { translateTransaction, translateArray } = require('../utils/translations'
 const {
   INCOME_KINDS,
   INCOME_TYPE_SQL,
+  LISTED_CATEGORY_SQL,
   withStoredKinds,
 } = require('../services/finance/incomeTypes');
 const {
@@ -38,10 +39,10 @@ const {
  */
 async function getTransactionKinds({ type, showVoided }) {
   const stored = await db.allQuery(
-    `SELECT DISTINCT t.category, CASE WHEN t.type = 'INCOME' THEN ${INCOME_TYPE_SQL} END as income_type
+    `SELECT DISTINCT ${LISTED_CATEGORY_SQL} as category, ${INCOME_TYPE_SQL} as income_type
      FROM transactions t
      WHERE t.type = ? AND t.voided_at IS ${showVoided ? 'NOT NULL' : 'NULL'}
-     ORDER BY t.category, income_type`,
+     ORDER BY category, income_type`,
     [type],
   );
   if (type === 'INCOME') return withStoredKinds(INCOME_KINDS, stored);
@@ -71,7 +72,7 @@ async function handleGetTransactions(event, filters) {
 
     let sql = `
       SELECT t.*, a.name as account_name, u.username as created_by,
-             CASE WHEN t.type = 'INCOME' THEN ${INCOME_TYPE_SQL} END as income_type
+             ${LISTED_CATEGORY_SQL} as listed_category, ${INCOME_TYPE_SQL} as income_type
       FROM transactions t
       LEFT JOIN accounts a ON t.account_id = a.id
       LEFT JOIN users u ON t.created_by_user_id = u.id
@@ -84,11 +85,11 @@ async function handleGetTransactions(event, filters) {
       params.push(type);
     }
     if (category) {
-      sql += ' AND t.category = ?';
+      sql += ` AND ${LISTED_CATEGORY_SQL} = ?`;
       params.push(category);
     }
     if (incomeType) {
-      sql += ` AND t.type = 'INCOME' AND ${INCOME_TYPE_SQL} = ?`;
+      sql += ` AND ${INCOME_TYPE_SQL} = ?`;
       params.push(incomeType);
     }
     // Each bound applies on its own: «from» alone or «until» alone is a valid filter.
@@ -253,29 +254,19 @@ async function handleGetFinancialSummary(_event, period) {
 
     const { startDate, endDate } = period;
 
-    // Get income grouped by receipt_type only (regular transactions)
+    // Income by «نوع المدخول», the in-kind donations (which have none) on a line of their own.
     // Exclude legacy categories and student fee related transactions.
-    // An empty receipt type counts as none (as in the reports): a cash donation is then «تبرع».
     const incomeSql = `
       SELECT
-        CASE
-          WHEN NULLIF(receipt_type, '') IS NOT NULL AND receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment' THEN receipt_type
-          WHEN category = 'التبرعات النقدية' THEN 'تبرع'
-          ELSE category
-        END as category,
-        SUM(amount) as total,
+        COALESCE(${INCOME_TYPE_SQL}, t.category) as category,
+        SUM(t.amount) as total,
         COUNT(*) as count
-      FROM transactions
-      WHERE transaction_date BETWEEN ? AND ?
-        AND type = 'INCOME' AND voided_at IS NULL
-        AND category NOT IN ('معلوم الترسيم', 'معلوم شهري', 'رسوم الطلاب')
-        AND (receipt_type IS NULL OR (receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment'))
-      GROUP BY
-        CASE
-          WHEN NULLIF(receipt_type, '') IS NOT NULL AND receipt_type != 'رسوم الطلاب' AND receipt_type != 'fee_payment' THEN receipt_type
-          WHEN category = 'التبرعات النقدية' THEN 'تبرع'
-          ELSE category
-        END
+      FROM transactions t
+      WHERE t.transaction_date BETWEEN ? AND ?
+        AND t.type = 'INCOME' AND t.voided_at IS NULL
+        AND t.category NOT IN ('معلوم الترسيم', 'معلوم شهري', 'رسوم الطلاب')
+        AND (t.receipt_type IS NULL OR t.receipt_type NOT IN ('رسوم الطلاب', 'fee_payment'))
+      GROUP BY 1
     `;
 
     // Get student fees as separate income category
