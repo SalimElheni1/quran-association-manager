@@ -338,10 +338,10 @@ Reproduced, but rare or with little effect.
 - L30. `security.md`, `architecture.md`, `deployment.md` and `building.md` say there is no
   auto-updater, but the About page downloads and installs updates (`updateHandlers.js`).
   `development.md` says Electron 32; the app uses 45. `api.md` lacks six channels, which
-  `npm run docs:api` adds.
+  `npm run docs:api` adds. _Corrected._
 - L31. The user manual does not mention the backup key asked for at first run.
   `import-export-map.md` has a broken second Classes table and allows a schedule in free text, which
-  is what causes finding 9. _The map is corrected._
+  is what causes finding 9. _Both are corrected._
 
 ## From reading the code only
 
@@ -484,12 +484,13 @@ Results on `release-1.5.0`, with the fixes and the decisions merged:
 
 | Suite | Result |
 |---|---|
-| Jest, main process and renderer | 109 suites, 1,445 tests pass |
+| Jest, main process and renderer | 110 suites, 1,447 tests pass |
 | `npm run test:db` | 48 suites, 610 tests pass |
 | Playwright | 137 tests pass |
 | Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass. One step moved the clock by 12 days with the app open: the session had ended, so finding 27's fix showed the login page. It now passes midnight within one session |
 | Random branches | 205 runs over two school years each, no money error. The first ones had found a mistake in the new fee rules, fixed in `48037dc` |
 | Branches billed by the reviewed version, opened with this one | 240 random ones with 3,031 students: no payment lost or changed, no year asked twice |
+| A branch made with the published 1.4.3, opened with this version | 11 students: every payment and the cash box unchanged, and only yearly payers owe more, the registration fee. The backup of 1.4.3 restores here with the same amounts; the backup made here is refused by 1.4.3 with its message to update |
 | `npm run lint`, `vite build` | clean |
 
 Not tested, as for the review: the Windows installer, the Windows key store and a real printer.
