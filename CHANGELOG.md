@@ -10,19 +10,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Fixes for 32 of the 34 findings of the review of 1.5.0, and the association's answers to its
 questions (`docs/dev/review-2026-12-release-1.5.0.md`).
 
-One database migration (067): a backup made with this version cannot be restored with 1.4.2, 1.4.3 or
-1.5.0, which ask to update the program first. Update every computer of a branch.
+Two database migrations (067 and 068): a backup made with this version cannot be restored with 1.4.2,
+1.4.3 or 1.5.0, which ask to update the program first. Update every computer of a branch.
 
 ### Changed
 
 Decided by the association:
 
-- **The discount reduces the yearly fee too.** A yearly fee already billed in full keeps its amount
-  until «إعادة ضبط الرسوم»; one with a payment on it never changes. A discount of 100% bills nothing: it
-  added a charge of 0 dinars every month.
+- **The registration fee and the fee of a class paid yearly are two fees.** Its students owe both: with
+  a registration fee of 20 and a class at 300 for the year, 320. They were asked for one amount, and a
+  student who had paid the registration fee before joining the class was never asked for the year. An
+  age group paid yearly has a new field, «رسوم الفصل السنوية», and each fee has its own line in the
+  student's details.
+  - **This school year too:** the students of these classes are asked for the registration fee at the
+    first start of this version, also when they have paid their year. What they paid stays the price of
+    the year.
+  - **Check these age groups after the update** in «فئات عمرية»: the annual fee typed for one is now the
+    price of its year, and its registration fee is the branch's. If it was empty or not above the
+    branch's, it stays the registration fee: type the price of the year. If the price of the year
+    includes the registration, type 0 as the registration fee, then use «إعادة ضبط الرسوم».
+- **The discount reduces the registration fee and the yearly fee too.** One already billed in full keeps
+  its amount until «إعادة ضبط الرسوم»; one with a payment on it never changes. A discount of 100% bills
+  nothing: it added a charge of 0 dinars every month.
 - **A student who pays yearly owes nothing more for the school year once their class ends or is
   deleted.** The monthly fee was added from the next time the program was opened, for that month too.
-  It now starts when the student joins a class paid monthly, or with the next school year.
+  It now starts when the student joins a class paid monthly, or with the next school year. The same
+  goes for a student who leaves the class after a payment for its year.
 - **Cancelling an in-kind donation takes its items out of the stock**, the donated quantity only. The
   confirmation names the item, and a message says what left. When the item can't be found, as for a
   donation imported from Excel, the message asks to check the stock.
@@ -55,7 +68,7 @@ Decided by the association:
   group, applies at once; a new class fee applies from the next month. A class that ends or is
   deleted leaves what its students were billed until then.
 - **A student who leaves no longer owes the month billed in advance.** One who becomes exempt no
-  longer owes the unpaid current month and yearly fee either.
+  longer owes the unpaid current month, registration fee and yearly fee either.
 - **A class that is restored gets all its students back.** The ones whose file was saved while it was
   deleted were no longer in it.
 

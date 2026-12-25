@@ -3,10 +3,10 @@
 A review of the whole app at `release-1.5.0` (`de9c416`): main process, database, money, people,
 imports and exports, and the screens.
 
-**Status on 24 December 2026:** 32 of the 34 numbered findings are fixed on the review's branch, each
-with its tests; see [The fixes](#the-fixes). The association decided to leave 19 and 34 as they are;
-see [The decisions](#the-decisions). One [new question](#found-while-fixing) came up. The low findings
-are open, except where they say otherwise. The findings describe the app as it was reviewed, line
+**Status on 25 December 2026:** 32 of the 34 numbered findings are fixed on the review's branch, each
+with its tests; see [The fixes](#the-fixes). The association decided to leave 19 and 34 as they are,
+and answered the questions that came up; see [The decisions](#the-decisions). The low findings are
+open, except where they say otherwise. The findings describe the app as it was reviewed, line
 numbers included.
 
 A numbered finding is listed only after it was reproduced, against a real, migrated SQLite database
@@ -386,8 +386,9 @@ The association answered on 24 December 2026.
 | Is the hidden money of versions 1.0.x copied back (34)? | No. Nothing changed: the rows stay in the database and in its backups |
 | Does the discount apply to the yearly fee? | Yes |
 | What does a student who pays yearly owe once their class ends or is deleted? | Nothing more for that school year. The monthly fee starts when they join a class paid monthly, or with the next school year |
+| Are the registration fee and the fee of a class paid yearly one amount? The app asked for one: a student who paid the registration fee of 20, then joined a class at 300 for the year, was never asked for the 300 | No, they are two fees: 20 + 300 = 320. This school year too, also for the students who have paid their year |
 
-What to know about the four that changed the app:
+What to know about the five that changed the app:
 
 - **22.** Only the donated quantity leaves: items added to the same line of the stock since stay. A
   donation imported from Excel has no item, so the app asks to check the stock.
@@ -396,11 +397,21 @@ What to know about the four that changed the app:
 - **The discount.** A yearly fee already billed in full keeps its amount until «إعادة ضبط الرسوم», and
   one with a payment on it never changes. After the update, a branch presses that button once if
   students with a discount still owe a yearly fee.
-- **Yearly payers.** A student taken out of the class by hand before paying anything is billed as a
-  student without a class. An age group with a yearly fee of 0 bills no year, so nothing tells later
-  that its students paid yearly: they are billed the monthly fee when their class ends, as before.
+- **Yearly payers.** A student taken out of the class by hand before paying anything for its year is
+  billed as a student without a class. An age group paid yearly that asks for neither fee bills no
+  year, so nothing tells later that its students paid yearly: they are billed the monthly fee when
+  their class ends, as before.
   Migration 067 marks the years billed by earlier versions. Months these versions added after a class
   had ended stay as they were billed; «إعادة ضبط الرسوم» removes the current month if it is unpaid.
+- **The two fees.** An age group paid yearly has a new field, «رسوم الفصل السنوية». Migration 068 moves
+  to it the annual fee typed for the group when it is above the branch's; the group's registration
+  fee is then the branch's. An annual fee that was empty or not above the branch's stays the
+  registration fee, and nothing changes for the group's students until the price of the year is typed.
+  What was billed in the last school year as one amount counts as the year when it is nearer to the
+  price of a year than to a registration fee. No payment changes or moves to another charge. At its
+  first start, the new version bills the registration fee to the students of these classes. Where the
+  price of the year includes it, the branch types 0 as the registration fee of the age group, then
+  uses «إعادة ضبط الرسوم».
 
 ## The fixes
 
@@ -417,6 +428,7 @@ What to know about the four that changed the app:
 | 22 | `4a6130f` inventory |
 | The discount, L4 | `8a33f8b` yearly fee |
 | Yearly payers, L24 | `6cd14ea` student fees |
+| The two fees | `4e63b03`, `48037dc` student fees |
 
 Where a fix does more than the text of its finding suggests, or something else:
 
@@ -424,40 +436,35 @@ Where a fix does more than the text of its finding suggests, or something else:
   window that deletes a class says; only the months billed in advance follow. A new class fee applies
   from the next month, as an age group's does.
 - **9.** The import accepts the prayer times of the class form («السبت بعد صلاة العصر») besides hours.
-- **18.** A student who becomes exempt no longer owes the unpaid current month and yearly fee either.
+- **18.** A student who becomes exempt no longer owes the unpaid current month and yearly fees either.
 - **30.** Every search compares names in one form: students, teachers, users, classes, groups,
   inventory, transactions, student fees, and the lists of surahs and hizbs.
 - **31.** A corrected student is billed again only when the status or the fee category changes.
 
 None of them changes a payment, or the amount of a charge with something paid on it.
 
-There is one database migration, 067, which only marks the charges of yearly payers. A backup made
-with this version therefore can't be restored with 1.4.2, 1.4.3 or 1.5.0, which answer «حدّث البرنامج
-ثم أعد المحاولة»; versions before 1.4.2 don't check. Every computer of a branch should be updated.
+There are two database migrations: 067 marks the charges of yearly payers, and 068 tells the
+registration fee from the year of a class. A backup made with this version therefore can't be restored
+with 1.4.2, 1.4.3 or 1.5.0, which answer «حدّث البرنامج ثم أعد المحاولة»; versions before 1.4.2 don't
+check. Every computer of a branch should be updated.
 
 ## Found while fixing
 
-Reproduced, and not changed: they were not part of the review's findings.
-
-A question for the association:
-
-- **What does a student owe who has paid the registration fee, then joins a class paid yearly?** Today
-  the yearly fee is never asked. With a registration fee of 20 and a yearly fee of 300, a student who
-  paid the 20 and then moves to the yearly class owes nothing more, neither the 300 nor any month: a
-  charge with a payment on it never changes, and there is one annual charge per student and year.
-
-Two more low findings:
+Three more low findings, reproduced and not changed: they were not part of the review's.
 
 - L32. A students row with «مستوى الحفظ» filled is refused: «table students has no column named
   memorization_level». The app's own export writes that column.
 - L33. An attendance row for a day that already has a mark is refused with a database message in
   English. The mark in place is kept.
+- L34. A student in a class paid yearly and a class paid monthly, for whom the monthly age group is
+  chosen («اختر فئة الرسوم»), owes the registration fee only: no month, since they pay yearly, and no
+  year, since the chosen age group has none.
 
 ## Tests
 
 | File | What it checks |
 |---|---|
-| `tests/db/moneySimulation.spec.js` | Three random school years through the real handlers, with fees and classes changed on any day; the money must add up after every step. Other seeds: see the file's header |
+| `tests/db/moneySimulation.spec.js` | Three random branches through the real handlers, over two school years, with fees and classes changed on any day; the money must add up after every step. Other seeds: see the file's header |
 | `tests/db/financialFiles.spec.js` | The ledger, the summary, the inventory files and the Word report, read back figure by figure |
 | `tests/db/importSheets.spec.js` | The app's own template is accepted, a row with a number corrects that record only, imported students are billed |
 | `tests/db/importCells.spec.js` | What each kind of cell accepts and refuses: dates, numbers, words, schedules |
@@ -465,6 +472,8 @@ Two more low findings:
 | `tests/db/backups.spec.js` | Backups of old databases, keys made of digits, failed and interrupted backups and restores |
 | `tests/db/studentFees.monthsAhead.spec.js` | What a change after the 25th does to the months billed in advance |
 | `tests/db/studentFees.yearlyClassEnds.spec.js` | What a yearly payer owes once their class ends or is deleted, with the years billed by earlier versions (migration 067) |
+| `tests/db/studentFees.registrationFee.spec.js` | The registration fee and the year of a class: what each student is billed, what is billed again or removed, and what a payment settles first |
+| `tests/db/migration068.spec.js` | What the update makes of the years that earlier versions billed as one amount |
 
 The other fixes are tested in the existing files of their feature, in new files for the windows
 (`tests/renderer/components/`, `layouts/`, `pages/`) and in the end-to-end tests. Run against the app
@@ -474,11 +483,12 @@ Results on the fixed branch, with the decisions:
 
 | Suite | Result |
 |---|---|
-| Jest, main process and renderer | 108 suites, 1,439 tests pass |
-| `npm run test:db` | 46 suites, 560 tests pass |
+| Jest, main process and renderer | 109 suites, 1,445 tests pass |
+| `npm run test:db` | 48 suites, 610 tests pass |
 | Playwright | 137 tests pass |
 | Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass. One step moved the clock by 12 days with the app open: the session had ended, so finding 27's fix showed the login page. It now passes midnight within one session |
-| Random school years | 48 runs, no money error |
+| Random branches | 205 runs over two school years each, no money error. The first ones had found a mistake in the new fee rules, fixed in `48037dc` |
+| Branches billed by 1.5.0, opened with this version | 240 random ones with 3,031 students: no payment lost or changed, no year asked twice |
 | `npm run lint`, `vite build` | clean |
 
 Not tested, as for the review: the Windows installer, the Windows key store and a real printer.
