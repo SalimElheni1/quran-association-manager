@@ -66,7 +66,7 @@ it('offers the fee refunds in the expenses filter, and the income types in the i
 
   render(<TransactionFilters type="INCOME" filters={{}} onChange={jest.fn()} />);
   expect(optionsOf('نوع المدخول')).toEqual(
-    expect.arrayContaining(['كل الأنواع', 'رسوم الطلاب', 'ترسيم شهري', 'تبرع عيني']),
+    expect.arrayContaining(['نوع المدخول (الكل)', 'رسوم الطلاب', 'ترسيم شهري', 'تبرع عيني']),
   );
 });
 

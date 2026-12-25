@@ -53,7 +53,9 @@ Also:
 
 - **The income list is filtered by «نوع المدخول»** instead of the category: student fees, cash
   donation, membership, monthly registration, activity, in-kind donation and other income. Student
-  fees could not be filtered before, and memberships and activities came with the donations.
+  fees could not be filtered before, and memberships and activities came with the donations. The
+  filter says what it is, «نوع المدخول (الكل)», and is wide enough for its names, as is the one of
+  the expenses: they were cut.
 - The fee rules, transactions, Excel import, export and restore each have their own modules, with no
   import loop left between them; `tests/architecture.spec.js` keeps it so.
 
