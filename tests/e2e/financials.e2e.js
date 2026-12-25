@@ -29,6 +29,16 @@ async function openTab(page, title) {
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
+/** Whether a select is narrower than its longest option needs. */
+function isCut(select) {
+  const natural = select.cloneNode(true);
+  natural.style.cssText = 'position: absolute; width: auto; max-width: none';
+  select.after(natural);
+  const cut = natural.offsetWidth > select.offsetWidth;
+  natural.remove();
+  return cut;
+}
+
 /** Fills the transaction modal. Fields not given keep their defaults. */
 async function fillTransaction(page, { voucher, amount, receiptType, category, paymentMethod }) {
   const form = modal(page);
@@ -116,6 +126,8 @@ test.describe('financials', () => {
     // The filter tells it from a donation, and the reprinted receipt is a receipt, not a payment order.
     await addIncome(page, { voucher: 'E2E-DON-1', amount: 20 });
     const filter = activePane(page).getByRole('combobox', { name: 'نوع المدخول' });
+    await expect(filter.locator('option:checked')).toHaveText('نوع المدخول (الكل)');
+    expect(await filter.evaluate(isCut)).toBe(false);
     await filter.selectOption('ترسيم شهري');
     await expect(activePane(page).locator('tbody tr')).toHaveCount(1);
     await expect(row.locator('td.text-success')).toBeVisible();
