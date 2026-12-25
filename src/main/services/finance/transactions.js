@@ -361,6 +361,7 @@ async function voidTransaction(transactionId, userId) {
 }
 
 module.exports = {
+  FEE_REFUND_CATEGORY,
   addTransaction,
   updateTransaction,
   voidTransaction,

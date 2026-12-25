@@ -125,10 +125,9 @@ test.describe('financials', () => {
 
     // The filter tells it from a donation, and the reprinted receipt is a receipt, not a payment order.
     await addIncome(page, { voucher: 'E2E-DON-1', amount: 20 });
-    const filter = activePane(page).getByRole('combobox', { name: 'نوع المدخول' });
-    await expect(filter.locator('option:checked')).toHaveText('نوع المدخول (الكل)');
-    expect(await filter.evaluate(isCut)).toBe(false);
-    await filter.selectOption('ترسيم شهري');
+    await activePane(page)
+      .getByRole('combobox', { name: 'نوع المدخول' })
+      .selectOption('ترسيم شهري');
     await expect(activePane(page).locator('tbody tr')).toHaveCount(1);
     await expect(row.locator('td.text-success')).toBeVisible();
     await row.getByRole('button', { name: 'طباعة الوصل' }).click();
@@ -137,6 +136,70 @@ test.describe('financials', () => {
 
     await openTab(page, 'لوحة التحكم');
     await expect(activePane(page)).toContainText('ترسيم شهري');
+  });
+
+  test('the incomes are filtered by category, by type, and by both', async ({
+    authedPage: page,
+  }) => {
+    await addIncome(page, { voucher: 'E2E-DON-1', amount: 20 });
+    await addIncome(page, { voucher: 'E2E-REG-1', amount: 30, receiptType: 'ترسيم شهري' });
+    // An Excel import of an older version stored this type, which the form does not offer.
+    await page.evaluate(async () => {
+      const [account] = await window.electronAPI.getAccounts();
+      await window.electronAPI.addTransaction({
+        type: 'INCOME',
+        category: 'مداخيل أخرى',
+        receipt_type: 'زكاة',
+        amount: 40,
+        payment_method: 'CASH',
+        voucher_number: 'E2E-ZAKAT-1',
+        transaction_date: '2026-01-05',
+        account_id: account.id,
+      });
+      window.dispatchEvent(new Event('financial-data-changed'));
+    });
+
+    const pane = activePane(page);
+    const [category, type] = ['الفئة', 'نوع المدخول'].map((name) =>
+      pane.getByRole('combobox', { name }),
+    );
+    const vouchers = () => pane.locator('tbody tr td:nth-child(3)').allTextContents();
+    await expect.poll(vouchers).toEqual(['E2E-REG-1', 'E2E-DON-1', 'E2E-ZAKAT-1']);
+    for (const [select, title] of [
+      [category, 'الفئة (الكل)'],
+      [type, 'نوع المدخول (الكل)'],
+    ]) {
+      await expect(select.locator('option:checked')).toHaveText(title);
+      expect(await select.evaluate(isCut)).toBe(false);
+    }
+    await expect(category.locator('option')).toHaveText([
+      'الفئة (الكل)',
+      'رسوم الطلاب',
+      'التبرعات النقدية',
+      'التبرعات العينية',
+      'مداخيل أخرى',
+    ]);
+
+    await category.selectOption('التبرعات النقدية');
+    await expect.poll(vouchers).toEqual(['E2E-REG-1', 'E2E-DON-1']);
+    // The same types as the form.
+    await expect(type.locator('option')).toHaveText([
+      'نوع المدخول (الكل)',
+      'تبرع',
+      'انخراط',
+      'ترسيم شهري',
+      'نشاط',
+    ]);
+    await type.selectOption('تبرع');
+    await expect.poll(vouchers).toEqual(['E2E-DON-1']);
+
+    // This category has no «تبرع»: the type goes back to all of its own.
+    await category.selectOption('مداخيل أخرى');
+    await expect(type).toHaveValue('');
+    await expect.poll(vouchers).toEqual(['E2E-ZAKAT-1']);
+    await category.selectOption('');
+    await type.selectOption('زكاة');
+    await expect.poll(vouchers).toEqual(['E2E-ZAKAT-1']);
   });
 
   test('dashboard totals and net balance reflect new transactions', async ({

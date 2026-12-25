@@ -51,11 +51,15 @@ Decided by the association:
 
 Also:
 
-- **The income list is filtered by «نوع المدخول»** instead of the category: student fees, cash
-  donation, membership, monthly registration, activity, in-kind donation and other income. Student
-  fees could not be filtered before, and memberships and activities came with the donations. The
-  filter says what it is, «نوع المدخول (الكل)», and is wide enough for its names, as is the one of
-  the expenses: they were cut.
+- **The income list has two filters, «الفئة» and «نوع المدخول»**, like the two columns of its table.
+  They can be used together, and the types follow the chosen category. Student fees could not be
+  filtered before, and memberships and activities came with the donations.
+  - Both offer what the list can show: the program's own categories and types, and the older types a
+    branch's data holds. The income form offered «معلوم سنوي», «معلوم الترسيم» and «معلوم شهري» from
+    1.1.0 to 1.1.3, and the Excel import «هبة», «صدقة» and «زكاة» until 1.4.2.
+  - An income with such a type keeps it when it is edited, and is named by it on its receipt.
+  - The filters say what they are, «الفئة (الكل)», and are wide enough for their names, on the
+    expenses too: they were cut.
 - The fee rules, transactions, Excel import, export and restore each have their own modules, with no
   import loop left between them; `tests/architecture.spec.js` keeps it so.
 
