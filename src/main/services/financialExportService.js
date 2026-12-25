@@ -16,6 +16,7 @@ const { toLocalISODate } = require('../utils/dates');
 // HELPER FUNCTIONS
 // ============================================
 
+const { CONDITION_LABELS } = require('./finance/inKindRules');
 const { periodFigures, reportLabel, itemValues, IN_KIND_CATEGORY } = require('./reportFigures');
 const { roundCurrency } = require('../utils');
 
@@ -229,14 +230,6 @@ async function generateInventoryRegister(event, { period }) {
       cell.alignment = { horizontal: 'center', vertical: 'middle' };
     });
 
-    // Translate condition status
-    const conditionMap = {
-      New: 'جديد',
-      Good: 'جيد',
-      Fair: 'مقبول',
-      Poor: 'رديء',
-    };
-
     // Inventory items
     inventory.forEach((item, index) => {
       const row = worksheet.addRow([
@@ -246,7 +239,7 @@ async function generateInventoryRegister(event, { period }) {
         item.quantity,
         money(item.unitValue),
         money(item.totalValue),
-        conditionMap[item.condition] || item.condition || '-',
+        CONDITION_LABELS[item.condition] || item.condition || '-',
         item.acquisitionDate ? formatDateArabic(item.acquisitionDate) : '-',
         item.source || '-',
         item.notes || '-',
@@ -277,7 +270,7 @@ async function generateInventoryRegister(event, { period }) {
           donation.quantity ?? '-',
           donation.unitValue === null ? '-' : money(donation.unitValue),
           money(donation.totalValue),
-          conditionMap[donation.condition] || donation.condition || '-',
+          CONDITION_LABELS[donation.condition] || donation.condition || '-',
           formatDateArabic(donation.date),
           'تبرع',
           donation.donor || '-',

@@ -131,6 +131,8 @@ Also:
 - **An income printed again from the list is a receipt («وصل استلام»)**, no longer a payment order
   («إذن بالدفع»), and a receipt names a membership, monthly registration or activity instead of
   «التبرعات النقدية». So does the Word report where it lists where the income came from.
+- **The exported income list writes a donated item in words**, as on its receipt: «مصحف (كتب): 4 ×
+  20,000 د.ت، الحالة: جديد». Its description was the raw stored data.
 - **The Word export shows the national logo in the installed app.** It looked for the app's own
   logo in a folder that exists only in development, so the document had one only if a logo had been
   uploaded in the settings. The file did not declare the type of that logo either, and Word can call

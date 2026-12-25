@@ -5,6 +5,7 @@
 const { allQuery } = require('../../db/db');
 const { getSetting } = require('../settingsManager');
 const { INCOME_TYPE_SQL, LISTED_CATEGORY_SQL } = require('../services/finance/incomeTypes');
+const { describeInKindItem, parseInKindDetails } = require('../services/finance/inKindRules');
 
 async function getExportHeaderData() {
   const [
@@ -355,7 +356,12 @@ async function fetchExportData({ type, fields, options = {} }) {
                FROM transactions t
                WHERE type = 'INCOME' AND voided_at IS NULL
                ORDER BY transaction_date DESC`;
-      return allQuery(query, params);
+      const rows = await allQuery(query, params);
+      // An in-kind donation's description holds its item as JSON: export it in words.
+      return rows.map((row) => {
+        const item = parseInKindDetails(row.description);
+        return item?.item_name ? { ...row, description: describeInKindItem(item) } : row;
+      });
     }
     default:
       throw new Error(`Invalid export type: ${type}`);

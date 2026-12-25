@@ -55,6 +55,23 @@ function parseInKindDetails(description) {
   }
 }
 
+const CONDITION_LABELS = { New: 'جديد', Good: 'جيد', Fair: 'مقبول', Poor: 'رديء' };
+
+/**
+ * The donated item in words, as its receipt has it (describeInKindItem in the renderer), e.g.
+ * «مصاحف (كتب): 20 × 30,000 د.ت، الحالة: جديد».
+ * @param {object} details - parseInKindDetails() result
+ * @returns {string}
+ */
+function describeInKindItem({ item_name: name, category, quantity, unit_value, condition }) {
+  const unitValue = (Number(unit_value) || 0).toLocaleString('ar-TN', {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  });
+  const words = `${name || '-'}${category ? ` (${category})` : ''}: ${quantity ?? '-'} × ${unitValue} د.ت`;
+  return condition ? `${words}، الحالة: ${CONDITION_LABELS[condition] || condition}` : words;
+}
+
 /**
  * Whether an edit changes what an in-kind donation shares with its inventory item (the item,
  * its quantity, value and the donation's amount) or makes a transaction in-kind or not. The
@@ -84,7 +101,9 @@ module.exports = {
   IN_KIND_CATEGORY,
   INVENTORY_ITEM,
   isInKind,
+  CONDITION_LABELS,
   parseInKindDetails,
+  describeInKindItem,
   withoutPaymentIfInKind,
   requiresDualSignature,
   IN_KIND_LOCKED_MESSAGE,

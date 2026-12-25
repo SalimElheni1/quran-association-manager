@@ -141,6 +141,32 @@ describe('fetchExportData with the real schema', () => {
     );
   });
 
+  test('a donated item is exported in words, and any other description as it is', async () => {
+    ctx.run('DELETE FROM transactions');
+    const item = { item_name: 'مصحف', category: 'كتب', quantity: '4', unit_value: '20' };
+    const add = (category, description, amount) =>
+      ctx.run(
+        `INSERT INTO transactions (type, category, description, amount, transaction_date, account_id)
+         VALUES ('INCOME', ?, ?, ?, '2026-10-05', 1)`,
+        [category, description, amount],
+      );
+    add('التبرعات العينية', JSON.stringify({ ...item, condition: 'New', total_value: 80 }), 80);
+    add('التبرعات العينية', 'كتب مستعملة', 45);
+    add('التبرعات النقدية', 'تبرع لشراء المصاحف', 30);
+    add('التبرعات النقدية', null, 20);
+
+    const rows = await fetchExportData({ type: 'income', fields: ['amount', 'description'] });
+
+    expect(new Map(rows.map((row) => [row.amount, row.description]))).toEqual(
+      new Map([
+        [80, 'مصحف (كتب): 4 × 20,000 د.ت، الحالة: جديد'],
+        [45, 'كتب مستعملة'],
+        [30, 'تبرع لشراء المصاحف'],
+        [20, null],
+      ]),
+    );
+  });
+
   test("a child's guardian, emergency contact, health and school are exported", async () => {
     const child = {
       parent_name: 'ولي تجريبي',
