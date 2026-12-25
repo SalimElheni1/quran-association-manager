@@ -45,7 +45,7 @@ export function useFeePayment({ academicYear, reloadAcademicYear }) {
   };
 
   useEffect(() => {
-    loadAccounts();
+    void loadAccounts();
   }, []);
 
   const openPaymentModal = async (student, year = academicYear, balance = student.balance) => {
@@ -89,14 +89,14 @@ export function useFeePayment({ academicYear, reloadAcademicYear }) {
       }
       const paymentDetails = {
         student_id: selectedStudent.id,
-        amount: parseFloat(paymentAmount),
+        amount: Number.parseFloat(paymentAmount),
         payment_method: paymentMethod,
         payment_type: 'CUSTOM', // Payment type is now automatic
         notes: notes,
         academic_year: paymentYear,
         receipt_number: receiptNumber,
         payment_date: paymentDate,
-        ...(selectedAccountId && { account_id: parseInt(selectedAccountId, 10) }),
+        ...(selectedAccountId && { account_id: Number.parseInt(selectedAccountId, 10) }),
         ...(paymentMethod === 'CHECK' && checkNumber && { check_number: checkNumber }),
         ...(selectedStudent.fee_category === 'SPONSORED' && {
           sponsor_name: selectedStudent.sponsor_name,

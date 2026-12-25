@@ -88,7 +88,7 @@ function normalizeAcademicYear(value) {
   const s = String(value).trim();
   if (/^\d{4}-\d{4}$/.test(s)) return s;
   if (/^\d{4}$/.test(s)) {
-    const year = parseInt(s, 10);
+    const year = Number.parseInt(s, 10);
     return `${year - 1}-${year}`;
   }
   return s;

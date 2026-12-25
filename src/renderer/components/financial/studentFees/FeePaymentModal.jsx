@@ -86,7 +86,7 @@ const FeePaymentModal = ({ payment, academicYear }) => {
             disabled={
               payment.isSaving ||
               !form.paymentAmount ||
-              parseFloat(form.paymentAmount) <= 0 ||
+              Number.parseFloat(form.paymentAmount) <= 0 ||
               !form.receiptNumber
             }
           >

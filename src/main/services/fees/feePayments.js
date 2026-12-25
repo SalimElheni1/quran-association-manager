@@ -223,7 +223,8 @@ async function settleCharges(
 `,
     [student_id, academicYear],
   );
-  const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
+  const startMonth =
+    Number.parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
   const chargesInBillingOrder = billingOrder(outstandingCharges, startMonth);
 
   // class_id-aware allocation: when a class is specified, satisfy that

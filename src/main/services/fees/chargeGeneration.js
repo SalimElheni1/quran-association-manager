@@ -456,8 +456,8 @@ async function checkAndGenerateChargesForAllStudents(settings) {
     // Use provided settings to check if fees are configured
     // Fees may be set for the branch or for individual age groups.
     const configured = await getConfiguredFeeKinds({
-      annual: parseFloat(settings.annual_fee || '0') || 0,
-      monthly: parseFloat(settings.standard_monthly_fee || '0') || 0,
+      annual: Number.parseFloat(settings.annual_fee || '0') || 0,
+      monthly: Number.parseFloat(settings.standard_monthly_fee || '0') || 0,
     });
 
     log(
@@ -471,7 +471,7 @@ async function checkAndGenerateChargesForAllStudents(settings) {
       return { success: true, studentsProcessed: 0, skipped: true, message: 'Fees not configured' };
     }
 
-    const startMonth = parseInt(settings.academic_year_start_month || 9);
+    const startMonth = Number.parseInt(settings.academic_year_start_month || 9);
     const academicYear = getCurrentAcademicYear(startMonth);
     log(`[checkAndGenerateChargesForAllStudents] Using academic year: ${academicYear}`);
 

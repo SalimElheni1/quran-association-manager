@@ -31,7 +31,7 @@ export function useFeeCharges(academicYear) {
       setIsSavingFeeGroup(true);
       await window.electronAPI.studentFeesSetFeeGroup(
         selectedStudent.id,
-        parseInt(feeGroupChoice, 10),
+        Number.parseInt(feeGroupChoice, 10),
       );
       toast.success('تم حفظ فئة الرسوم وتحديث رسوم السنة غير المدفوعة');
       // The list reloads on this event.

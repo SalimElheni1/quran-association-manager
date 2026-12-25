@@ -24,7 +24,7 @@ const StudentFilterBar = ({ filters, setFilter, canShowDeleted }) => {
         toast.error('فشل تحميل بيانات التصفية.');
       }
     };
-    fetchFilterData();
+    void fetchFilterData();
   }, []);
 
   return (

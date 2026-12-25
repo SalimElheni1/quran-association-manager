@@ -43,7 +43,7 @@ const normalizeSheetName = (s) => {
     .replace(/\s+/g, ' ')
     .trim()
     // map Arabic alef/yaa/taa variants that commonly differ in input files
-    .replace(/ى/g, 'ي')
+    .replaceAll('ى', 'ي')
     .replace(/أ|إ|آ/g, 'ا');
   return withoutDiacritics;
 };
@@ -93,7 +93,7 @@ const CIVIL_STATUSES = {
 };
 
 /** What two ways of typing a word have in common («أنثى» and «انثى», male_only and "Male only"). */
-const wordKey = (word) => searchKey(String(word).replace(/_/g, ' '));
+const wordKey = (word) => searchKey(String(word).replaceAll('_', ' '));
 
 /** The kinds of column readRow knows. Each reads a cell that is not blank; null refuses it. */
 const text = (header) => ({

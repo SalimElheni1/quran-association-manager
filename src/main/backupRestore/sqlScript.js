@@ -292,7 +292,7 @@ const LEGACY_USER_ROLES = {
 function sqlLiteralValue(token) {
   const text = String(token).trim();
   if (/^NULL$/i.test(text)) return null;
-  if (text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1).replace(/''/g, "'");
+  if (text.startsWith("'") && text.endsWith("'")) return text.slice(1, -1).replaceAll("''", "'");
   return text;
 }
 

@@ -131,7 +131,7 @@ async function processStudentFeesRow(row, headerRow, { userId = null } = {}) {
       );
       let sequence = 1;
       if (lastPayment?.receipt_number) {
-        const lastSeq = parseInt(lastPayment.receipt_number.split('-')[2]);
+        const lastSeq = Number.parseInt(lastPayment.receipt_number.split('-')[2]);
         sequence = lastSeq + 1;
       }
       data.receipt_number = `RCP-${year}-${sequence.toString().padStart(4, '0')}`;

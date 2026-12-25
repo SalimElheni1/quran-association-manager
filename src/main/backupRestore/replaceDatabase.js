@@ -83,7 +83,7 @@ async function convertLegacyMatricules() {
       const parts = record.matricule.split('-');
       if (parts.length === 2) {
         const prefix = parts[0] + '-';
-        const number = parseInt(parts[1], 10);
+        const number = Number.parseInt(parts[1], 10);
         const newMatricule = prefix + number.toString().padStart(4, '0');
 
         await runQuery(`UPDATE ${table.name} SET matricule = ? WHERE id = ?`, [
