@@ -273,7 +273,8 @@ async function syncStudentCharges(studentId, academicYear, { repriceBilledCharge
  * @returns {Promise<Array<object>>} The charges, with `month` (1-12).
  */
 async function unpaidMonthsAhead(studentId, { includingThisMonth = false } = {}) {
-  const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
+  const startMonth =
+    Number.parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
   const now = new Date();
   const thisMonth = now.getFullYear() * 12 + now.getMonth();
   const charges = await db.allQuery(

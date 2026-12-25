@@ -24,7 +24,7 @@ async function getSetting(key) {
  */
 async function getConfiguredAcademicYear(referenceDate = new Date()) {
   const startMonthSetting = await getSetting('academic_year_start_month');
-  const startMonth = parseInt(startMonthSetting || '9', 10);
+  const startMonth = Number.parseInt(startMonthSetting || '9', 10);
   return getCurrentAcademicYear(startMonth, referenceDate);
 }
 
@@ -70,7 +70,8 @@ async function resolveCurrentFeeAcademicYear(academicYear) {
  * @returns {Promise<{startMonth: number, academicYear: string}>}
  */
 async function getAcademicYearInfo() {
-  const startMonth = parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
+  const startMonth =
+    Number.parseInt((await getSetting('academic_year_start_month')) || '9', 10) || 9;
   return { startMonth, academicYear: getCurrentAcademicYear(startMonth) };
 }
 

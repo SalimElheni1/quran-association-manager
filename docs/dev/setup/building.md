@@ -41,7 +41,8 @@ run against.
 release needs no Windows PC and no token (it uses the workflow's own `GITHUB_TOKEN`).
 
 1. Set the version in `package.json` (e.g. `1.4.0-beta.1`), move the `[Unreleased]` entries of
-   `CHANGELOG.md` under it, commit, and push to `main`.
+   `CHANGELOG.md` under it, write what changes for users in `src/renderer/data/releaseNotes.js`
+   («ما الجديد»), with the release date in both, commit, and push to `main`.
 2. Tag that commit with the same version and push the tag:
 
    ```bash
@@ -57,15 +58,16 @@ release needs no Windows PC and no token (it uses the workflow's own `GITHUB_TOK
 To try an installer before releasing it: **Actions → Release (Windows) → Run workflow**, leave
 "publish" unticked, then download the installer from the run's **Artifacts**.
 
-Publishing from a local machine is not set up: `electron-builder.yml` has no `publish` section
-(the workflow passes it on the command line), so use the workflow.
+Don't publish from a local machine: the workflow runs the tests before it publishes. The `publish`
+section of `electron-builder.yml` tells the installed app where to look for updates.
 
 ## Updates
 
-The app has no auto-updater. Users install a new version by downloading the installer from the
-GitHub release and running it over the existing installation; the database lives in the user's
-app data folder and is kept (`deleteAppDataOnUninstall: false`), and migrations run on the next
-start.
+Nothing is updated on its own. From 1.4.3 on, the About page looks for a newer GitHub release when
+asked («تفاصيل تقنية» → «التحقق من وجود تحديث»), then downloads and installs it
+(`updateHandlers.js`). With any version, users can also download the installer from the GitHub
+release and run it over the existing installation. The database lives in the user's app data folder
+and is kept (`deleteAppDataOnUninstall: false`), and migrations run on the next start.
 
 ## Code Signing
 

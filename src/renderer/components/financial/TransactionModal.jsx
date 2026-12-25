@@ -75,7 +75,7 @@ function TransactionModal({
     }
 
     setIsSaving(true);
-    Promise.resolve(
+    void Promise.resolve(
       onSave(
         toSavedTransaction(formData, { type, isEditMode }),
         transaction ? transaction.id : null,

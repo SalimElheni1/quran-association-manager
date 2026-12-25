@@ -39,8 +39,8 @@ const ENROLLED_FEE_GROUPS_SQL = `
  */
 async function getBranchFees() {
   return {
-    annual: parseFloat((await getSetting('annual_fee')) || '0') || 0,
-    monthly: parseFloat((await getSetting('standard_monthly_fee')) || '0') || 0,
+    annual: Number.parseFloat((await getSetting('annual_fee')) || '0') || 0,
+    monthly: Number.parseFloat((await getSetting('standard_monthly_fee')) || '0') || 0,
   };
 }
 

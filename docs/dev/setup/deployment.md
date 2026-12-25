@@ -39,7 +39,7 @@ computer does not work**. Use a backup instead.
 
 In **الإعدادات → النسخ الاحتياطي**:
 
-- **Association transfer key («رمز النقل الموحد للمؤسسة»)**: set it first. Backups are encrypted with
+- **Association transfer key («رمز حماية النسخ الاحتياطية»)**: set it first. Backups are encrypted with
   it, so they can be restored on any computer that knows the key. Without it, backups use this
   computer's own key and can only be restored here; the tab warns while the field is empty.
   Keep the key somewhere safe: a backup cannot be opened without it.
@@ -55,17 +55,23 @@ refused on restore.
 1. On the old computer, make sure the transfer key is set, then make a backup.
 2. Install the app on the new computer and create a superadmin.
 3. In **النسخ الاحتياطي**, use **«استرجاع من نسخة احتياطية...»**, choose the backup file, and
-   enter your password and the transfer key («رمز النسخة الاحتياطية») when asked. The app
+   enter your password and the transfer key («رمز حماية النسخ الاحتياطية») when asked. The app
    restarts on the restored data, which brings its own users, so log in with an account from
    the old computer afterwards.
 
 ## Upgrading
 
-Download the new installer and run it over the existing installation. The data folder is kept
-(`deleteAppDataOnUninstall: false`), and database migrations run automatically on the next
-start. Make a backup before upgrading to a pre-release.
+From 1.4.3 on, a superadmin or administrator updates from the About page: **«تفاصيل تقنية» → «التحقق من
+وجود تحديث»** finds the newest release, downloads it and installs it. On older versions, download the
+new installer and run it over the existing installation. The app never updates on its own.
 
-There is no auto-updater; users are told about new versions and install them by hand.
+Make a backup first. The data folder is kept (`deleteAppDataOnUninstall: false`), and database
+migrations run automatically on the next start.
+
+Update every computer of a branch: a backup made with the new version can't be restored with an older
+one that lacks its migrations. Don't install an older version over updated data either: it opens it,
+but works by its old rules. On the data of 1.5.0, 1.4.3 asks a new student of a class paid yearly for
+the registration fee only.
 
 ## Uninstalling
 

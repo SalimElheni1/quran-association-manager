@@ -1,8 +1,8 @@
 # Security
 
 How the app protects its data, as implemented. Procedures for staff (recovery, key rotation,
-incidents) are in [security-runbook.md](../security-runbook.md). There is no auto-updater: new
-versions are installed by hand from the GitHub Releases page.
+incidents) are in [security-runbook.md](../security-runbook.md). The app never updates on its own: an
+administrator installs a new version from the About page, or by hand from the GitHub Releases page.
 
 ## Threat Model
 

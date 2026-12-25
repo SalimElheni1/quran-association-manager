@@ -48,7 +48,12 @@ const internalGetSettingsHandler = async () => {
       acc[camelKey] = true;
     } else if (value === 'false') {
       acc[camelKey] = false;
-    } else if (!isNaN(value) && value !== null && value !== undefined && value.trim() !== '') {
+    } else if (
+      !Number.isNaN(Number(value)) &&
+      value !== null &&
+      value !== undefined &&
+      value.trim() !== ''
+    ) {
       acc[camelKey] = Number(value);
     } else {
       acc[camelKey] = value;

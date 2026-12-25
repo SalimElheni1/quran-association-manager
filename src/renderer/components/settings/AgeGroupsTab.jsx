@@ -144,7 +144,7 @@ const AgeGroupsTab = () => {
     setSaving(true);
 
     try {
-      const fee = (value) => (value === '' ? null : parseFloat(value));
+      const fee = (value) => (value === '' ? null : Number.parseFloat(value));
       const data = {
         ...formData,
         min_age: parseInt(formData.min_age),

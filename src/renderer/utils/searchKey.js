@@ -13,8 +13,8 @@ export const searchKey = (text) =>
     .normalize('NFKC')
     .replace(VOWELS_AND_TATWEEL, '')
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
+    .replaceAll('ى', 'ي')
+    .replaceAll('ة', 'ه')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();

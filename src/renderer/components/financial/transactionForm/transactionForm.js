@@ -50,7 +50,8 @@ export function initialFormData(transaction, defaultCategory) {
   return merged;
 }
 
-const sameAmount = (a, b) => Math.round(parseFloat(a) * 1000) === Math.round(parseFloat(b) * 1000);
+const sameAmount = (a, b) =>
+  Math.round(Number.parseFloat(a) * 1000) === Math.round(Number.parseFloat(b) * 1000);
 
 /**
  * Whether an amount and method break the cash limit. It applies to the ones being set: an edit
@@ -59,7 +60,7 @@ const sameAmount = (a, b) => Math.round(parseFloat(a) * 1000) === Math.round(par
  */
 export function breaksCashLimit({ amount, payment_method, category }, transaction) {
   if (category === IN_KIND_CATEGORY) return false;
-  if (!(parseFloat(amount) > 500 && payment_method === 'CASH')) return false;
+  if (!(Number.parseFloat(amount) > 500 && payment_method === 'CASH')) return false;
   const isUnchanged =
     !!transaction &&
     sameAmount(amount, transaction.amount) &&

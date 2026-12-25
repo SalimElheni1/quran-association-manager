@@ -3,11 +3,11 @@
 A review of the whole app at `release-1.5.0` (`de9c416`): main process, database, money, people,
 imports and exports, and the screens.
 
-**Status on 25 December 2026:** 32 of the 34 numbered findings are fixed on the review's branch, each
-with its tests; see [The fixes](#the-fixes). The association decided to leave 19 and 34 as they are,
-and answered the questions that came up; see [The decisions](#the-decisions). The low findings are
-open, except where they say otherwise. The findings describe the app as it was reviewed, line
-numbers included.
+**Status on 25 December 2026:** 32 of the 34 numbered findings are fixed and merged into
+`release-1.5.0`, each with its tests; see [The fixes](#the-fixes). The association decided to leave 19
+and 34 as they are, and answered the questions that came up; see [The decisions](#the-decisions). The
+low findings are open, except where they say otherwise. The findings describe the app as it was
+reviewed, line numbers included.
 
 A numbered finding is listed only after it was reproduced, against a real, migrated SQLite database
 through the IPC handlers the app registers, or in the running app. What is known only from reading
@@ -338,10 +338,10 @@ Reproduced, but rare or with little effect.
 - L30. `security.md`, `architecture.md`, `deployment.md` and `building.md` say there is no
   auto-updater, but the About page downloads and installs updates (`updateHandlers.js`).
   `development.md` says Electron 32; the app uses 45. `api.md` lacks six channels, which
-  `npm run docs:api` adds.
+  `npm run docs:api` adds. _Corrected._
 - L31. The user manual does not mention the backup key asked for at first run.
   `import-export-map.md` has a broken second Classes table and allows a schedule in free text, which
-  is what causes finding 9. _The map is corrected._
+  is what causes finding 9. _Both are corrected._
 
 ## From reading the code only
 
@@ -445,8 +445,9 @@ None of them changes a payment, or the amount of a charge with something paid on
 
 There are two database migrations: 067 marks the charges of yearly payers, and 068 tells the
 registration fee from the year of a class. A backup made with this version therefore can't be restored
-with 1.4.2, 1.4.3 or 1.5.0, which answer «حدّث البرنامج ثم أعد المحاولة»; versions before 1.4.2 don't
-check. Every computer of a branch should be updated.
+with 1.4.2, 1.4.3 or 1.4.4, nor with 1.5.0 as it was reviewed (it was not released), which answer
+«حدّث البرنامج ثم أعد المحاولة»; versions before 1.4.2 don't check. Every computer of a branch should
+be updated.
 
 ## Found while fixing
 
@@ -459,6 +460,22 @@ Three more low findings, reproduced and not changed: they were not part of the r
 - L34. A student in a class paid yearly and a class paid monthly, for whom the monthly age group is
   chosen («اختر فئة الرسوم»), owes the registration fee only: no month, since they pay yearly, and no
   year, since the chosen age group has none.
+
+## Packages
+
+`npm audit --omit=dev` reports known problems in 16 of the packages the app ships (10 high, 6 moderate,
+on 25 December 2026). None can be reached from outside in this app:
+
+- `exceljs` brings `unzipper`, `tmp`, `minimatch` and `brace-expansion` for its streaming reader and
+  writer; the app opens and saves whole workbooks. `uuid` is affected in v3, v5 and v6, and `exceljs`
+  uses v4. No code of the app uses its own `uuid` dependency.
+- `electron-updater` reads the `latest.yml` of the project's own releases with `js-yaml` and `semver`.
+- `electron-store` brings `ajv`, `fast-uri` and `semver` to check a schema, and the app gives it none.
+- `joi`, `react-router` and `nanoid` (from `docx`) are affected by rules, addresses and sizes that come
+  from outside; the app only gives them its own.
+
+`npm audit fix` clears nine of them without a breaking change. It is better done at the start of the
+next version than right before a release, along with Electron (45.1.0, when 45.8.2 is out).
 
 ## Tests
 
@@ -479,16 +496,17 @@ The other fixes are tested in the existing files of their feature, in new files 
 (`tests/renderer/components/`, `layouts/`, `pages/`) and in the end-to-end tests. Run against the app
 before the fixes, these tests fail.
 
-Results on the fixed branch, with the decisions:
+Results on `release-1.5.0`, with the fixes and the decisions merged:
 
 | Suite | Result |
 |---|---|
-| Jest, main process and renderer | 109 suites, 1,445 tests pass |
+| Jest, main process and renderer | 110 suites, 1,447 tests pass |
 | `npm run test:db` | 48 suites, 610 tests pass |
 | Playwright | 137 tests pass |
 | Real-world scenario (`QBM_REALWORLD=1`) | 5 tests pass. One step moved the clock by 12 days with the app open: the session had ended, so finding 27's fix showed the login page. It now passes midnight within one session |
 | Random branches | 205 runs over two school years each, no money error. The first ones had found a mistake in the new fee rules, fixed in `48037dc` |
-| Branches billed by 1.5.0, opened with this version | 240 random ones with 3,031 students: no payment lost or changed, no year asked twice |
+| Branches billed by the reviewed version, opened with this one | 240 random ones with 3,031 students: no payment lost or changed, no year asked twice |
+| A branch made with the published 1.4.3, opened with this version | 11 students: every payment and the cash box unchanged, and only yearly payers owe more, the registration fee. The backup of 1.4.3 restores here with the same amounts; the backup made here is refused by 1.4.3 with its message to update |
 | `npm run lint`, `vite build` | clean |
 
 Not tested, as for the review: the Windows installer, the Windows key store and a real printer.

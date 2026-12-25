@@ -138,5 +138,5 @@ toast.
 ## Packaging
 
 `npm run build` bundles the renderer with Vite into `dist/renderer`; electron-builder packages it
-with `src/main`, `src/db` and production `node_modules` into a Windows NSIS installer. There is
-no auto-updater. See [building.md](../setup/building.md).
+with `src/main`, `src/db` and production `node_modules` into a Windows NSIS installer. The About page
+updates the app from the GitHub releases when asked. See [building.md](../setup/building.md).

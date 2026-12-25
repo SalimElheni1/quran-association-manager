@@ -8,7 +8,7 @@ How to set up, run and change the Quran Association Manager. For where files liv
 
 | Layer | Technology |
 |---|---|
-| Desktop shell | Electron 32 (main process in plain Node.js/CommonJS, no bundler) |
+| Desktop shell | Electron 45 (main process in plain Node.js/CommonJS, no bundler) |
 | UI | React 19, React Router 6, Bootstrap 5 / react-bootstrap, Vite 5 (renderer only), Sass |
 | Database | SQLite, encrypted, through `better-sqlite3-multiple-ciphers` (synchronous API) |
 | Validation | Joi |
