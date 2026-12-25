@@ -145,6 +145,8 @@ Also:
   of saying there are no students.
 - **In the surah and hizb dialogs, a click on the name ticks its box**, not only a click on the box.
 - **Settings:** if the last backup's status cannot be read, the page still opens, with a message.
+- **The About page shows the release date of the installed version.** It said 1 September 2025 for
+  every version.
 
 ### Performance
 
