@@ -44,6 +44,9 @@ video does not perform (they need a file or a printer, or would undo the demo) a
 highlighted, with a blue dashed ring and a «للاطلاع فقط» badge. It is an e2e test, so each step
 is also checked against the app.
 
+The finished videos for the branches and the community, one without voice and one with a spoken
+narration, are made by [`scripts/guide-film`](scripts/guide-film/README.md).
+
 - `npm run docs:guide` records it with **Arabic captions on screen**.
 - `npm run docs:guide:audio` records it with a **spoken Arabic narration** instead
   (`QBM_GUIDE_MODE=both` gives captions and narration).
