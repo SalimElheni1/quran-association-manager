@@ -12,13 +12,22 @@ const fee = {
   type: 'INCOME',
   category: 'رسوم الطلاب',
   receipt_type: 'fee_payment',
+  listed_category: 'نقدي',
   income_type: 'رسوم الطلاب',
   amount: 50,
   payment_method: 'CASH',
   voucher_number: 'FEE-1',
   transaction_date: '2026-10-05',
 };
-const rent = { ...fee, id: 2, type: 'EXPENSE', category: 'كراء وفواتير', income_type: null };
+const rent = {
+  ...fee,
+  id: 2,
+  type: 'EXPENSE',
+  category: 'كراء وفواتير',
+  receipt_type: null,
+  listed_category: 'كراء وفواتير',
+  income_type: null,
+};
 
 const show = (transaction, page = 1) =>
   render(
@@ -30,16 +39,18 @@ const show = (transaction, page = 1) =>
   );
 const amountCell = () => screen.getByText(/د\.ت/);
 
-it('shows an income in green, with its type in Arabic', () => {
+it('shows an income in green, as money of its type in Arabic', () => {
   show(fee);
   expect(screen.getByRole('columnheader', { name: 'نوع المدخول' })).toBeInTheDocument();
-  expect(screen.getAllByRole('cell', { name: 'رسوم الطلاب' })).toHaveLength(2);
+  expect(screen.getByRole('cell', { name: 'نقدي' })).toBeInTheDocument();
+  expect(screen.getByRole('cell', { name: 'رسوم الطلاب' })).toBeInTheDocument();
   expect(screen.queryByText('fee_payment')).toBeNull();
   expect(amountCell()).toHaveClass('text-success');
 });
 
 it('shows an expense in red, without an income type column', () => {
   show(rent);
+  expect(screen.getByRole('cell', { name: 'كراء وفواتير' })).toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: 'نوع المدخول' })).toBeNull();
   expect(screen.getAllByRole('cell')).toHaveLength(screen.getAllByRole('columnheader').length);
   expect(amountCell()).toHaveClass('text-danger');
@@ -53,9 +64,8 @@ it('numbers the rows on from the previous page', () => {
 describe('the filters', () => {
   // As transactions:get gives them; «زكاة» came with an old Excel import.
   const incomeKinds = [
-    { category: 'رسوم الطلاب', incomeTypes: ['رسوم الطلاب'] },
-    { category: 'التبرعات النقدية', incomeTypes: ['تبرع', 'ترسيم شهري', 'زكاة'] },
-    { category: 'مداخيل أخرى', incomeTypes: ['مداخيل أخرى', 'زكاة'] },
+    { category: 'نقدي', incomeTypes: ['تبرع', 'ترسيم شهري', 'رسوم الطلاب', 'زكاة'] },
+    { category: 'عيني', incomeTypes: [] },
   ];
   const select = (name) => screen.getByRole('combobox', { name });
   const optionsOf = (name) =>
@@ -73,45 +83,47 @@ describe('the filters', () => {
 
   it('offers the category and the type of an income, as the table has both columns', () => {
     render(<Page type="INCOME" kinds={incomeKinds} />);
-    expect(optionsOf('الفئة')).toEqual([
-      'الفئة (الكل)',
-      'رسوم الطلاب',
-      'التبرعات النقدية',
-      'مداخيل أخرى',
-    ]);
-    expect(optionsOf('نوع المدخول')).toEqual([
-      'نوع المدخول (الكل)',
-      'رسوم الطلاب',
-      'تبرع',
-      'ترسيم شهري',
-      'زكاة',
-      'مداخيل أخرى',
-    ]);
+    expect(optionsOf('الفئة')).toEqual(['الفئة (الكل)', 'نقدي', 'عيني']);
+    const types = ['نوع المدخول (الكل)', 'تبرع', 'ترسيم شهري', 'رسوم الطلاب', 'زكاة'];
+    expect(optionsOf('نوع المدخول')).toEqual(types);
+
+    fireEvent.change(select('الفئة'), { target: { value: 'نقدي' } });
+    expect(optionsOf('نوع المدخول')).toEqual(types);
+    expect(select('نوع المدخول')).toBeEnabled();
   });
 
-  it('offers the types of the chosen category, and forgets one it does not have', () => {
+  it('keeps the chosen type for money, and forgets it for goods, which have none', () => {
     render(<Page type="INCOME" kinds={incomeKinds} />);
     fireEvent.change(select('نوع المدخول'), { target: { value: 'زكاة' } });
     expect(lastFilters).toHaveBeenLastCalledWith(
       expect.objectContaining({ incomeType: 'زكاة', page: 1 }),
     );
 
-    fireEvent.change(select('الفئة'), { target: { value: 'مداخيل أخرى' } });
+    fireEvent.change(select('الفئة'), { target: { value: 'نقدي' } });
     expect(lastFilters).toHaveBeenLastCalledWith(
-      expect.objectContaining({ category: 'مداخيل أخرى', incomeType: 'زكاة', page: 1 }),
+      expect.objectContaining({ category: 'نقدي', incomeType: 'زكاة', page: 1 }),
     );
-    expect(optionsOf('نوع المدخول')).toEqual(['نوع المدخول (الكل)', 'مداخيل أخرى', 'زكاة']);
 
-    fireEvent.change(select('الفئة'), { target: { value: 'رسوم الطلاب' } });
+    fireEvent.change(select('الفئة'), { target: { value: 'عيني' } });
     expect(lastFilters).toHaveBeenLastCalledWith(
-      expect.objectContaining({ category: 'رسوم الطلاب', incomeType: '' }),
+      expect.objectContaining({ category: 'عيني', incomeType: '' }),
     );
     expect(select('نوع المدخول')).toHaveValue('');
+    expect(select('نوع المدخول')).toBeDisabled();
+
+    fireEvent.change(select('الفئة'), { target: { value: '' } });
+    expect(select('نوع المدخول')).toBeEnabled();
+  });
+
+  it('can still choose a type while the list is loading for the first time', () => {
+    render(<Page type="INCOME" kinds={[]} />);
+    expect(select('نوع المدخول')).toBeEnabled();
   });
 
   it('keeps showing a chosen type whose last income is gone', () => {
-    const start = { category: 'التبرعات النقدية', incomeType: 'صدقة' };
-    render(<Page type="INCOME" kinds={incomeKinds} start={start} />);
+    render(
+      <Page type="INCOME" kinds={incomeKinds} start={{ category: 'نقدي', incomeType: 'صدقة' }} />,
+    );
     expect(select('نوع المدخول')).toHaveValue('صدقة');
   });
 
@@ -126,14 +138,28 @@ describe('the filters', () => {
   });
 });
 
-it('prints an income from the table as a receipt, named by its type', () => {
-  const registration = {
-    ...fee,
-    category: 'التبرعات النقدية',
-    receipt_type: 'ترسيم شهري',
-    income_type: 'ترسيم شهري',
-  };
-  render(<VoucherPrintModal show transaction={registration} onHide={jest.fn()} />);
-  expect(document.querySelector('.modal-title')).toHaveTextContent('وصل استلام');
-  expect(screen.getByText('الفئة:').nextSibling).toHaveTextContent('ترسيم شهري');
+describe('the printed voucher', () => {
+  const print = (transaction) =>
+    render(<VoucherPrintModal show transaction={transaction} onHide={jest.fn()} />);
+  const title = () => document.querySelector('.modal-title');
+
+  it('is a receipt with the type of a money income', () => {
+    const registration = {
+      ...fee,
+      category: 'التبرعات النقدية',
+      receipt_type: 'ترسيم شهري',
+      income_type: 'ترسيم شهري',
+    };
+    print(registration);
+    expect(title()).toHaveTextContent('وصل استلام');
+    expect(screen.getByText('نوع المدخول:').nextSibling).toHaveTextContent(/^ترسيم شهري$/);
+    expect(screen.queryByText('الفئة:')).toBeNull();
+  });
+
+  it('is a payment order with the category of an expense', () => {
+    print(rent);
+    expect(title()).toHaveTextContent('إذن بالدفع');
+    expect(screen.getByText('الفئة:').nextSibling).toHaveTextContent(/^كراء وفواتير$/);
+    expect(screen.queryByText('نوع المدخول:')).toBeNull();
+  });
 });

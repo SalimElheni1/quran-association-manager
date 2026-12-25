@@ -112,22 +112,31 @@ describe('an in-kind donation in the income list and on its receipt', () => {
     id: 9,
     type: 'INCOME',
     category: 'التبرعات العينية',
+    listed_category: 'عيني',
+    income_type: null,
     amount: 600,
     payment_method: null,
     transaction_date: '2026-10-05',
     voucher_number: null,
   };
 
-  it('shows no payment method in the list', () => {
+  it('is «عيني» in the list, without a type or a payment method', () => {
     render(<TransactionTable transactions={[donation]} loading={false} />);
 
-    const cells = screen.getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells[cells.length - 2]).toBe('-');
+    const cellUnder = (header) => {
+      const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+      return screen.getAllByRole('cell')[headers.indexOf(header)];
+    };
+    expect(cellUnder('الفئة')).toHaveTextContent(/^عيني$/);
+    expect(cellUnder('نوع المدخول')).toHaveTextContent(/^-$/);
+    expect(cellUnder('طريقة الدفع')).toHaveTextContent(/^-$/);
   });
 
-  it('prints «تبرع عيني» as its payment method', () => {
+  it('prints «عيني» as its category and «تبرع عيني» as its payment method', () => {
     render(<VoucherPrintModal show transaction={donation} onHide={() => {}} />);
 
+    expect(screen.getByText('الفئة:').nextSibling).toHaveTextContent(/^عيني$/);
+    expect(screen.queryByText('نوع المدخول:')).toBeNull();
     expect(screen.getByText('طريقة الدفع:').nextSibling).toHaveTextContent('تبرع عيني');
   });
 

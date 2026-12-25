@@ -27,6 +27,7 @@ const EXPORT_FIELDS = [
   { key: 'description', label: 'الوصف' },
   { key: 'amount', label: 'المبلغ' },
   { key: 'category_name', label: 'الفئة' },
+  { key: 'income_type', label: 'نوع المدخول' },
   { key: 'payment_method', label: 'طريقة الدفع' },
 ];
 
@@ -37,6 +38,7 @@ export const TRANSACTION_PAGES = {
     one: 'المدخول', // «تم إضافة المدخول بنجاح»
     addLabel: 'إضافة مدخول',
     exportType: 'income',
+    exportFields: EXPORT_FIELDS,
     importType: 'المداخيل',
     defaultCategory: 'التبرعات النقدية',
     customTitle: 'إضافة مدخول',
@@ -47,6 +49,7 @@ export const TRANSACTION_PAGES = {
     one: 'المصروف',
     addLabel: 'إضافة مصروف',
     exportType: 'expenses',
+    exportFields: EXPORT_FIELDS.filter((field) => field.key !== 'income_type'),
     importType: 'المصاريف',
     voidedSwitchId: 'expense-show-voided',
   },
@@ -247,7 +250,7 @@ function TransactionsPage({ type }) {
         show={showExportModal}
         handleClose={() => setShowExportModal(false)}
         exportType={page.exportType}
-        fields={EXPORT_FIELDS}
+        fields={page.exportFields}
         title={`تصدير ${page.title}`}
       />
 

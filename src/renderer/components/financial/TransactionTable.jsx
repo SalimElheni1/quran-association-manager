@@ -95,7 +95,7 @@ function TransactionTable({
             <td>{formatDate(transaction.transaction_date)}</td>
             {!compact && <td>{transaction.voucher_number || '-'}</td>}
             <td>
-              {transaction.category || '-'}
+              {transaction.listed_category || '-'}
               {transaction.voided_at && (
                 <Badge bg="secondary" className="ms-2">
                   ملغاة

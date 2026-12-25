@@ -407,7 +407,7 @@ function templateSheets() {
         { header: 'الرقم التسلسلي', key: 'matricule', width: 18 },
         { header: 'النوع', key: 'type', width: 12 },
         { header: 'الفئة', key: 'category', width: 20 },
-        { header: 'نوع الوصل', key: 'receipt_type', width: 18 },
+        { header: 'نوع المدخول', key: 'receipt_type', width: 18 },
         { header: 'المبلغ', key: 'amount', width: 15 },
         { header: 'التاريخ', key: 'transaction_date', width: 15 },
         { header: 'الوصف', key: 'description', width: 30 },
@@ -419,7 +419,7 @@ function templateSheets() {
       dummyData: [
         {
           type: 'مدخول',
-          category: 'التبرعات النقدية',
+          category: 'نقدي',
           receipt_type: 'تبرع',
           amount: 100,
           transaction_date: '2024-09-10',
@@ -437,13 +437,14 @@ function templateSheets() {
         },
         {
           type: 'مدخول',
-          category: 'مداخيل أخرى',
+          category: 'نقدي',
+          receipt_type: 'نشاط',
           amount: 250,
           transaction_date: '2024-09-05',
           payment_method: 'شيك',
           check_number: 'CHK-2024-001',
           related_person_name: 'أحمد محمد',
-          description: 'دفع رسوم خدمات',
+          description: 'مداخيل حفل آخر السنة',
         },
         {
           type: 'مصروف',

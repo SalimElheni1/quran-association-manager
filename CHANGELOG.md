@@ -48,18 +48,26 @@ Decided by the association:
   donation imported from Excel, the message asks to check the stock.
 - **The students export offers the guardian, emergency contact, health and school columns again.** A
   Word export of more than four columns is in landscape.
+- **An income is money («نقدي») or goods («عيني»), and money has a type («نوع المدخول»).** The list gave
+  a membership or an activity the category «التبرعات النقدية». Money is also a cheque, a transfer and
+  the students' fees. Only the names changed, not the saved data.
+  - **The income list has two filters, «الفئة» and «نوع المدخول»**, which can be used together. Student
+    fees could not be filtered before, and memberships and activities came with the donations.
+  - The types are those of the income form and «رسوم الطلاب», then the older ones a branch's data holds.
+    The form offered «معلوم سنوي», «معلوم الترسيم» and «معلوم شهري» from 1.1.0 to 1.1.3, and the Excel
+    import «هبة», «صدقة» and «زكاة» until 1.4.2. An income with such a type keeps it when it is edited,
+    unless another is chosen. One imported as «مداخيل أخرى» can now be given a type too.
+  - **The type has one name.** The dashboard and the Excel template called it «نوع الوصل», and the
+    receipt «الفئة». In the template, an income is now «نقدي» or «عيني»; files made with an older one are
+    still read.
+  - The exported list has a column for the type.
+  - Goods imported from Excel with a type («تبرع») are on the dashboard's line «التبرعات العينية», no
+    longer on the line of that type. The total is the same.
 
 Also:
 
-- **The income list has two filters, «الفئة» and «نوع المدخول»**, like the two columns of its table.
-  They can be used together, and the types follow the chosen category. Student fees could not be
-  filtered before, and memberships and activities came with the donations.
-  - Both offer what the list can show: the program's own categories and types, and the older types a
-    branch's data holds. The income form offered «معلوم سنوي», «معلوم الترسيم» and «معلوم شهري» from
-    1.1.0 to 1.1.3, and the Excel import «هبة», «صدقة» and «زكاة» until 1.4.2.
-  - An income with such a type keeps it when it is edited, and is named by it on its receipt.
-  - The filters say what they are, «الفئة (الكل)», and are wide enough for their names, on the
-    expenses too: they were cut.
+- **The filters of the income and expense lists say what they are**, «الفئة (الكل)», and are wide
+  enough for their names: they were cut.
 - The fee rules, transactions, Excel import, export and restore each have their own modules, with no
   import loop left between them; `tests/architecture.spec.js` keeps it so.
 
@@ -122,7 +130,7 @@ Also:
 - **«التقرير المالي» and «سجل الجرد» keep their layout.** The line that lists the incomes was cut.
 - **An income printed again from the list is a receipt («وصل استلام»)**, no longer a payment order
   («إذن بالدفع»), and a receipt names a membership, monthly registration or activity instead of
-  «التبرعات النقدية».
+  «التبرعات النقدية». So does the Word report where it lists where the income came from.
 - **The Word export shows the national logo in the installed app.** It looked for the app's own
   logo in a folder that exists only in development, so the document had one only if a logo had been
   uploaded in the settings. The file did not declare the type of that logo either, and Word can call

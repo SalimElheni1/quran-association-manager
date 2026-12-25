@@ -4,9 +4,12 @@
 
 const { withTransaction, allQuery, getQuery } = require('../../db/db');
 const { getColumnIndex, getCellValueByHeader, CASH_ACCOUNT_ID, isBlank } = require('./cells');
-const { CASH_INCOME_TYPES } = require('../services/finance/incomeTypes');
+const { CASH_INCOME_TYPES, STORED_INCOME_CATEGORIES } = require('../services/finance/incomeTypes');
 
 const IN_KIND_DONATIONS = 'التبرعات العينية';
+
+// «نوع الوصل» is its name in the files made with the template of 1.4.3 and older.
+const INCOME_TYPE_HEADERS = ['نوع المدخول', 'نوع الوصل'];
 
 // What a corrected row leaves as it is when its cell is blank.
 const EDITABLE_FIELDS = [
@@ -72,7 +75,9 @@ async function processTransactionRow(row, headerRow, { userId = null } = {}) {
   const rawAmount = value('المبلغ');
   const rawDate = value('التاريخ');
   const type = TRANSACTION_TYPE_MAP[rawType] || rawType;
-  const category = CATEGORY_MAP[rawCategory] || rawCategory;
+  // An income is «نقدي» or «عيني», as on the income screen; older files name the stored category.
+  const namedCategory = type === 'INCOME' ? STORED_INCOME_CATEGORIES[rawCategory] : undefined;
+  const category = namedCategory || CATEGORY_MAP[rawCategory] || rawCategory;
   // An in-kind donation is goods: it has no payment method.
   const isInKind = category === IN_KIND_DONATIONS;
 
@@ -117,22 +122,23 @@ async function processTransactionRow(row, headerRow, { userId = null } = {}) {
   const categoryNames = validCategories.map((cat) => cat.name);
 
   if (!categoryNames.includes(category)) {
+    const offered = type === 'INCOME' ? Object.keys(STORED_INCOME_CATEGORIES) : categoryNames;
     return {
       success: false,
-      message: `الفئة "${category}" غير موجودة في قاعدة البيانات. الفئات الصالحة: ${categoryNames.join(', ')}`,
+      message: `الفئة "${category}" غير موجودة في قاعدة البيانات. الفئات الصالحة: ${offered.join(', ')}`,
     };
   }
 
-  // A cash donation needs its receipt type when the sheet has the column, as the form asks.
-  const receiptType = text('نوع الوصل');
-  const receiptTypeIndex = getColumnIndex(headerRow, 'نوع الوصل');
-  if (category === 'التبرعات النقدية' && receiptTypeIndex !== -1 && !receiptType) {
-    return { success: false, message: 'نوع الوصل مطلوب للتبرعات النقدية.' };
+  // A money income needs its type when the sheet has the column, as the form asks. Goods have none.
+  const typeHeader = INCOME_TYPE_HEADERS.find((name) => getColumnIndex(headerRow, name) !== -1);
+  const receiptType = typeHeader && !isInKind ? text(typeHeader) : undefined;
+  if (category === STORED_INCOME_CATEGORIES['نقدي'] && typeHeader && !receiptType) {
+    return { success: false, message: 'نوع المدخول مطلوب عندما تكون الفئة «نقدي».' };
   }
   if (receiptType && !CASH_INCOME_TYPES.includes(receiptType)) {
     return {
       success: false,
-      message: `نوع الوصل غير صالح. الأنواع الصالحة: ${CASH_INCOME_TYPES.join('، ')}`,
+      message: `نوع المدخول غير صالح. الأنواع الصالحة: ${CASH_INCOME_TYPES.join('، ')}`,
     };
   }
 

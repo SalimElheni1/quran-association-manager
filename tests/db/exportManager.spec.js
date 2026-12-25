@@ -11,6 +11,7 @@ const { registerClassHandlers } = require('../../src/main/handlers/classHandlers
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
 const { registerAgeGroupHandlers } = require('../../src/main/handlers/ageGroupHandlers');
 const { fetchExportData } = require('../../src/main/exportManager');
+const { STORED_INCOMES } = require('../helpers/storedIncomes');
 
 const ctx = useRealDb({
   register: [
@@ -25,7 +26,7 @@ const ctx = useRealDb({
 const RENDERER = path.join(__dirname, '..', '..', 'src', 'renderer');
 
 // The field lists each export screen hands to ExportModal, read from the screens themselves so
-// this test follows them.
+// this test follows them, and the keys the screen leaves out.
 const SCREENS = {
   students: ['components/students/exportFields.js', ['studentsFields']],
   teachers: ['pages/TeachersPage.jsx', ['teachersFields']],
@@ -34,12 +35,12 @@ const SCREENS = {
   attendance: ['pages/AttendancePage.jsx', ['attendanceFields']],
   inventory: ['components/financial/InventoryTab.jsx', ['inventoryFields']],
   'student-fees': ['components/financial/StudentFeesTab.jsx', ['studentPaymentFields']],
-  expenses: ['components/financial/TransactionsPage.jsx', ['EXPORT_FIELDS']],
+  expenses: ['components/financial/TransactionsPage.jsx', ['EXPORT_FIELDS'], ['income_type']],
   income: ['components/financial/TransactionsPage.jsx', ['EXPORT_FIELDS']],
 };
 
 function screenKeys(type) {
-  const [file, arrays] = SCREENS[type];
+  const [file, arrays, leftOut = []] = SCREENS[type];
   const source = fs.readFileSync(path.join(RENDERER, file), 'utf8');
   const keys = new Set();
   for (const name of arrays) {
@@ -48,7 +49,7 @@ function screenKeys(type) {
     const block = source.slice(start, source.indexOf('];', start));
     for (const match of block.matchAll(/key:\s*'([^']+)'/g)) keys.add(match[1]);
   }
-  return [...keys];
+  return [...keys].filter((key) => !leftOut.includes(key));
 }
 
 const TRANSFER_KEY = 'branch-transfer-key-123';
@@ -118,6 +119,27 @@ describe('fetchExportData with the real schema', () => {
       expect(Object.keys(rows[0])).toEqual([firstKey]);
     },
   );
+
+  test('an income is exported with the category and the type its list shows', async () => {
+    ctx.run('DELETE FROM transactions');
+    STORED_INCOMES.forEach(([category, receiptType], index) =>
+      ctx.run(
+        `INSERT INTO transactions (type, category, receipt_type, amount, transaction_date, account_id)
+         VALUES ('INCOME', ?, ?, ?, '2026-10-05', 1)`,
+        [category, receiptType, index + 1],
+      ),
+    );
+
+    const rows = await fetchExportData({
+      type: 'income',
+      fields: ['amount', 'category_name', 'income_type'],
+    });
+
+    const names = new Map(rows.map((row) => [row.amount, [row.category_name, row.income_type]]));
+    expect(STORED_INCOMES.map((income, index) => names.get(index + 1))).toEqual(
+      STORED_INCOMES.map(([, , listedCategory, incomeType]) => [listedCategory, incomeType]),
+    );
+  });
 
   test("a child's guardian, emergency contact, health and school are exported", async () => {
     const child = {

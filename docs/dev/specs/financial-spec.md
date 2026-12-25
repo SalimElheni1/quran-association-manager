@@ -36,7 +36,7 @@ One row per movement of money.
 | `payment_method` | `CASH`, `CHECK` (`check_number`) or `TRANSFER`; NULL for in-kind donations |
 | `voucher_number` | Unique among transactions that are not voided, typed by the user (required, except for in-kind donations); can be corrected when editing. Excel imports without one get `R-YYYY-NNNN` (income) / `P-YYYY-NNNN` (expense) from `voucherService.js`. |
 | `receipt_number` | Receipt from a receipt book, when one is used |
-| `receipt_type` | For a cash income, its type: تبرع, انخراط, ترسيم شهري or نشاط. `fee_payment` on fee payments and refunds. |
+| `receipt_type` | «نوع المدخول» of a money income: تبرع, انخراط, ترسيم شهري or نشاط. `fee_payment` on fee payments and refunds. |
 | `account_id` | The account the money goes into or out of. It must exist and be active (`is_active`) when it is set; a transaction on an account deactivated since stays editable. |
 | `related_entity_type` / `related_entity_id` / `related_person_name` | Who it concerns (student, teacher, donor…). On an in-kind donation, the inventory item it brought in (`InventoryItem`) |
 | `donor_cin` | The donor's (or payee's) national ID card number: 8 digits, optional (migration 065). Printed on the receipt; personal data, never logged. |
@@ -72,13 +72,17 @@ Rules:
   number. Their type, category, amount, date, account, voucher (receipt) number, payment method,
   cheque number, student (`related_entity_*`) and `receipt_type` are refused. Voiding a payment
   from the ledger voids it the way the fees tab does; a refund cannot be voided on its own.
-- **Income type** («نوع المدخول» in the income list, `income_type` in `transactions:get`, and its
-  `incomeType` filter): one per income, by `INCOME_TYPE_SQL` (`services/finance/incomeTypes.js`).
-  A fee payment is «رسوم الطلاب». Any other income has the `receipt_type` it was stored with, also
-  one only older versions offered («معلوم شهري», «زكاة»). Without one it is «تبرع» under «التبرعات
-  النقدية», «تبرع عيني» under «التبرعات العينية», and else its category. The dashboard and the
-  reports group the incomes the same way, and name an in-kind donation without a type by its
-  category.
+- **What the screens call an income** (`services/finance/incomeTypes.js`). The names below are worked
+  out when an income is shown; the row keeps the category it is stored under.
+  - «الفئة» (`listed_category` in `transactions:get`, and its `category` filter) is «عيني» for an
+    in-kind donation and «نقدي» for everything else: money in cash, by cheque or by transfer, the
+    students' fees included. An expense has its own category.
+  - «نوع المدخول» (`income_type`, and the `incomeType` filter) is for money only. A fee payment is
+    «رسوم الطلاب». Any other income has the `receipt_type` it was stored with, also one only older
+    versions offered («معلوم شهري», «زكاة»). Without one it is «تبرع» under «التبرعات النقدية», and else
+    its category («مداخيل أخرى», from the Excel import).
+  - The exported list, the receipt, the dashboard and the reports name the incomes the same way. The
+    dashboard and the reports have a line «التبرعات العينية» for the in-kind donations.
 - **Choices of the list's filters** (`kinds` in `transactions:get`): its categories, each with its
   income types. The program's own come first (`INCOME_KINDS`, or the expense categories and «استرجاع
   رسوم»), then those only the stored rows have, so that every row can be found by both filters.
@@ -99,9 +103,11 @@ Rules:
   «الخزينة», id 1), numbering and balance update, with the importing user as
   `created_by_user_id`. Before that the row is read with `utils/importValues.js`: a date cell or
   `YYYY-MM-DD` / `DD/MM/YYYY` text (a day not in the calendar is refused), an amount with a
-  decimal comma or point; the category must be an active one of the row's type and the receipt
-  type one the income form offers (تبرع، انخراط، ترسيم شهري، نشاط); an in-kind donation needs no payment
-  method. A row without a voucher number gets `voucherService.generateVoucherNumber(type, year)`
+  decimal comma or point; an income is «نقدي» (stored under «التبرعات النقدية») or «عيني»
+  («التبرعات العينية»), and an expense has an active category of its own; a money income has a type the
+  income form offers (تبرع، انخراط، ترسيم شهري، نشاط); an in-kind donation has no type and needs no payment
+  method. The files of 1.4.3 and older, with the stored category and «نوع الوصل», are read too.
+  A row without a voucher number gets `voucherService.generateVoucherNumber(type, year)`
   of its own date. Optional columns are read by header and may be missing. A refused row is
   reported as `[العمليات المالية] Row N: <reason>` and the other rows are still imported.
 
@@ -252,8 +258,8 @@ The summary export, the Word report and the cash ledger take their figures from
   period closes with `opening + income − in-kind − expenses`, which is what the next period
   opens with; the cash ledger lists the same transactions (all but in-kind donations).
   `accounts.current_balance` is not involved.
-- **Lines:** a transaction is reported under the receipt type a person chose, else «تبرع» for a
-  cash donation without one (as on the dashboard), else its category; fee payments and refunds
+- **Lines:** a money income is reported under its type, as on the dashboard («تبرع» for a cash donation
+  without one, else its category), an in-kind donation under its category; fee payments and refunds
   under «رسوم الطلاب» / «استرجاع رسوم».
 - **Fees in the Word report:** a payment counts on the day of `payment_date`, which holds a time.
 - **Inventory:** quantities and values are read as numbers (the in-kind form stored them as

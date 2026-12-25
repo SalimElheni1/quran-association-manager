@@ -81,6 +81,7 @@ function changesInKindItem(oldTransaction, newTransaction) {
 }
 
 module.exports = {
+  IN_KIND_CATEGORY,
   INVENTORY_ITEM,
   isInKind,
   parseInKindDetails,

@@ -186,8 +186,8 @@ Rows become `transactions`. Arabic type, category and payment-method values are 
 |---|---:|---|---|
 | الرقم التسلسلي | matricule | matricule | Optional. A correction follows the rules of the income and expense screens |
 | النوع | type | type | **Required**. «مدخول» / «مصروف» (or «إيراد» / «مصاريف») |
-| الفئة | category | category | **Required** |
-| نوع الوصل | receipt_type | receipt_type | |
+| الفئة | category | category | **Required**. An income: «نقدي» (stored as «التبرعات النقدية») or «عيني» («التبرعات العينية»); the stored names of older files are read too |
+| نوع المدخول | receipt_type | receipt_type | «تبرع» / «انخراط» / «ترسيم شهري» / «نشاط». Needed for «نقدي» when the sheet has the column, not read for «عيني». «نوع الوصل» in the files of 1.4.3 and older |
 | المبلغ | amount | amount | **Required**. Amount |
 | التاريخ | transaction_date | transaction_date | **Required**. Date |
 | الوصف | description | description | |

@@ -58,6 +58,25 @@ test('the example rows of the app’s own template are accepted, sheet after she
   });
 });
 
+test('the template names an income as the income screen does', async () => {
+  const file = path.join(ctx.dir, 'template.xlsx');
+  await generateExcelTemplate(file, {});
+
+  await ctx.invoke('import:excel', file, ['العمليات المالية']);
+
+  const { transactions } = await ctx.invoke('transactions:get', { type: 'INCOME', page: 1 });
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(file);
+  const [, headers, ...rows] = book.getWorksheet('العمليات المالية').getSheetValues().slice(1);
+  const written = rows
+    .filter((row) => row[headers.indexOf('النوع')] === 'مدخول')
+    .map((row) => ['الفئة', 'نوع المدخول'].map((header) => row[headers.indexOf(header)]));
+  expect(written).toHaveLength(2);
+  expect(transactions.map((t) => [t.listed_category, t.income_type]).sort()).toEqual(
+    written.sort(),
+  );
+});
+
 // The attendance page asks for its own sheet, which the template of everything has too.
 test('the attendance page gives a template with its sheet only', async () => {
   const filePath = path.join(ctx.dir, 'attendance.xlsx');
@@ -143,8 +162,8 @@ describe('a row with the number of an existing record', () => {
   const item = { 'اسم العنصر': 'كراسي', الفئة: 'أثاث', 'قيمة الوحدة': 30 };
   const donation = {
     النوع: 'مدخول',
-    الفئة: 'التبرعات النقدية',
-    'نوع الوصل': 'تبرع',
+    الفئة: 'نقدي',
+    'نوع المدخول': 'تبرع',
     المبلغ: 100,
     التاريخ: '2026-10-05',
     'طريقة الدفع': 'نقدي',

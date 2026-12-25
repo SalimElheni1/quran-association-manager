@@ -65,30 +65,68 @@ it('offers the income types, the monthly registration included, and saves the ch
   expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'ترسيم شهري', amount: '30' });
 });
 
-it('keeps the type of an old income that is edited, though it is no longer offered', async () => {
-  window.electronAPI.getCategories = jest.fn().mockResolvedValue([]);
-  window.electronAPI.getInKindCategories = jest.fn().mockResolvedValue([]);
-  const onSave = jest.fn();
-  const zakat = {
-    id: 7,
-    category: 'التبرعات النقدية',
-    receipt_type: 'زكاة',
-    amount: 40,
-    payment_method: 'CASH',
-    transaction_date: '2026-01-05',
-    voucher_number: 'R-7',
+describe('the type of a saved income that is edited', () => {
+  const FORM_TYPES = ['تبرع', 'انخراط', 'ترسيم شهري', 'نشاط'];
+  const edit = (category, receiptType) => {
+    window.electronAPI.getCategories = jest.fn().mockResolvedValue([]);
+    window.electronAPI.getInKindCategories = jest.fn().mockResolvedValue([]);
+    const onSave = jest.fn();
+    const income = {
+      id: 7,
+      category,
+      receipt_type: receiptType,
+      amount: 40,
+      payment_method: 'CASH',
+      transaction_date: '2026-01-05',
+      voucher_number: 'R-7',
+    };
+    render(
+      <TransactionModal
+        show
+        type="INCOME"
+        transaction={income}
+        onHide={jest.fn()}
+        onSave={onSave}
+      />,
+    );
+    return onSave;
   };
-  render(
-    <TransactionModal show type="INCOME" transaction={zakat} onHide={jest.fn()} onSave={onSave} />,
-  );
-  const select = document.querySelector('[name=receipt_type]');
-  expect(select).toHaveValue('زكاة');
+  const typeSelect = () => document.querySelector('[name=receipt_type]');
+  const save = () =>
+    act(async () => {
+      fireEvent.submit(document.querySelector('form'));
+    });
 
-  fireEvent.change(document.querySelector('[name=amount]'), { target: { value: '45' } });
-  await act(async () => {
-    fireEvent.submit(document.querySelector('form'));
+  it.each([
+    ['التبرعات النقدية', 'زكاة', 'زكاة', [...FORM_TYPES, 'زكاة']],
+    ['التبرعات النقدية', null, 'تبرع', FORM_TYPES],
+    ['مداخيل أخرى', null, 'مداخيل أخرى', [...FORM_TYPES, 'مداخيل أخرى']],
+    ['مداخيل أخرى', 'نشاط', 'نشاط', FORM_TYPES],
+  ])('is the one its list shows, and stays: %s, %s', async (category, stored, shown, offered) => {
+    const onSave = edit(category, stored);
+    expect(typeSelect()).toHaveValue(shown);
+    expect([...typeSelect().options].map((option) => option.value).filter(Boolean)).toEqual(
+      offered,
+    );
+
+    fireEvent.change(document.querySelector('[name=amount]'), { target: { value: '45' } });
+    await save();
+    expect(onSave.mock.calls[0][0]).toMatchObject({ category, receipt_type: shown, amount: '45' });
   });
-  expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'زكاة', amount: '45' });
+
+  it('can be chosen for an income «مداخيل أخرى»', async () => {
+    const onSave = edit('مداخيل أخرى', null);
+    fireEvent.change(typeSelect(), { target: { value: 'نشاط' } });
+    await save();
+    expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'نشاط' });
+  });
+
+  it('is not asked for a fee payment, which keeps its own', async () => {
+    const onSave = edit('رسوم الطلاب', 'fee_payment');
+    expect(typeSelect()).toBeNull();
+    await save();
+    expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'fee_payment' });
+  });
 });
 
 it('saves goods with their value and no payment method, and keeps a stored item as it is', () => {
