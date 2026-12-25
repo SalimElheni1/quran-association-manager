@@ -53,6 +53,13 @@ function TransactionModal({
   const isInKindEdit = isEditMode && isInKindDonation;
   const storedDetails = isInKindEdit ? parseInKindDetails(transaction.description) : null;
 
+  // An income of an older version keeps its type, also one no longer offered («زكاة»).
+  const storedType = transaction?.receipt_type;
+  const incomeTypes =
+    storedType && !CASH_INCOME_TYPES.includes(storedType)
+      ? [...CASH_INCOME_TYPES, storedType]
+      : CASH_INCOME_TYPES;
+
   const amountWarning = breaksCashLimit(formData, transaction) ? CASH_LIMIT_MESSAGE : '';
 
   const handleChange = (e) => {
@@ -173,7 +180,7 @@ function TransactionModal({
                   required
                 >
                   <option value="">اختر نوع المدخول</option>
-                  {CASH_INCOME_TYPES.map((incomeType) => (
+                  {incomeTypes.map((incomeType) => (
                     <option key={incomeType} value={incomeType}>
                       {incomeType}
                     </option>

@@ -1,52 +1,54 @@
 import React from 'react';
 import { Form, InputGroup } from 'react-bootstrap';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
-import { useCategories } from '@renderer/hooks/useCategories';
-import { INCOME_TYPE_LABELS } from '@renderer/utils/incomeTypes';
 
-// Recorded by the student fees tab only: not a category the expense form offers.
-const FEE_REFUND_CATEGORY = 'استرجاع رسوم';
+/** The income types of a category, or of all of them. */
+const incomeTypesOf = (kinds, category) => [
+  ...new Set(
+    kinds
+      .filter((kind) => !category || kind.category === category)
+      .flatMap((kind) => kind.incomeTypes),
+  ),
+];
 
-/** Incomes are filtered by what the table shows under «نوع المدخول». */
-const IncomeTypeSelect = ({ value, onChange }) => (
-  <Form.Select
-    value={value || ''}
-    onChange={(e) => onChange('incomeType', e.target.value)}
-    className="filter-select"
-    aria-label="نوع المدخول"
-  >
-    <option value="">نوع المدخول (الكل)</option>
-    {INCOME_TYPE_LABELS.map((label) => (
-      <option key={label} value={label}>
-        {label}
-      </option>
-    ))}
-  </Form.Select>
-);
-
-const ExpenseCategorySelect = ({ value, onChange }) => {
-  const { categories } = useCategories('EXPENSE');
+/** A column's choices, after «… (الكل)», which filters nothing. */
+const ColumnSelect = ({ label, choices, value, onChange }) => {
+  // The chosen one stays, also when the last row that had it is gone: the list is still filtered.
+  const listed = value && !choices.includes(value) ? [...choices, value] : choices;
   return (
     <Form.Select
       value={value || ''}
-      onChange={(e) => onChange('category', e.target.value)}
+      onChange={(e) => onChange(e.target.value)}
       className="filter-select"
-      aria-label="الفئة"
+      aria-label={label}
     >
-      <option value="">كل الفئات</option>
-      {[...categories.map((category) => category.name), FEE_REFUND_CATEGORY].map((name) => (
-        <option key={name} value={name}>
-          {name}
+      <option value="">{label} (الكل)</option>
+      {listed.map((choice) => (
+        <option key={choice} value={choice}>
+          {choice}
         </option>
       ))}
     </Form.Select>
   );
 };
 
-function TransactionFilters({ type, filters, onChange }) {
+/**
+ * The filters above the incomes or the expenses.
+ * @param {object} props
+ * @param {'INCOME'|'EXPENSE'} props.type
+ * @param {object} props.filters
+ * @param {{category: string, incomeTypes: string[]}[]} props.kinds - what the list can be filtered
+ *   by, as transactions:get gives it
+ * @param {(filters: object) => void} props.onChange
+ */
+function TransactionFilters({ type, filters, kinds, onChange }) {
   // Other filters change what the pages hold: start again from the first page.
-  const handleChange = (field, value) => {
-    onChange({ ...filters, [field]: value, page: 1 });
+  const change = (changes) => onChange({ ...filters, ...changes, page: 1 });
+
+  // The types follow the category: one it doesn't have would leave the list empty.
+  const handleCategory = (category) => {
+    const keepsType = incomeTypesOf(kinds, category).includes(filters.incomeType);
+    change({ category, incomeType: keepsType ? filters.incomeType : '' });
   };
 
   return (
@@ -59,27 +61,36 @@ function TransactionFilters({ type, filters, onChange }) {
           type="search"
           placeholder="البحث..."
           value={filters.searchTerm || ''}
-          onChange={(e) => handleChange('searchTerm', e.target.value)}
+          onChange={(e) => change({ searchTerm: e.target.value })}
         />
       </InputGroup>
 
-      {type === 'INCOME' ? (
-        <IncomeTypeSelect value={filters.incomeType} onChange={handleChange} />
-      ) : (
-        <ExpenseCategorySelect value={filters.category} onChange={handleChange} />
+      <ColumnSelect
+        label="الفئة"
+        choices={kinds.map((kind) => kind.category)}
+        value={filters.category}
+        onChange={handleCategory}
+      />
+      {type === 'INCOME' && (
+        <ColumnSelect
+          label="نوع المدخول"
+          choices={incomeTypesOf(kinds, filters.category)}
+          value={filters.incomeType}
+          onChange={(incomeType) => change({ incomeType })}
+        />
       )}
 
       <div className="filter-dates">
         <Form.Control
           type="date"
           value={filters.startDate || ''}
-          onChange={(e) => handleChange('startDate', e.target.value)}
+          onChange={(e) => change({ startDate: e.target.value })}
           placeholder="من تاريخ"
         />
         <Form.Control
           type="date"
           value={filters.endDate || ''}
-          onChange={(e) => handleChange('endDate', e.target.value)}
+          onChange={(e) => change({ endDate: e.target.value })}
           placeholder="إلى تاريخ"
         />
       </div>

@@ -73,9 +73,15 @@ Rules:
   cheque number, student (`related_entity_*`) and `receipt_type` are refused. Voiding a payment
   from the ledger voids it the way the fees tab does; a refund cannot be voided on its own.
 - **Income type** («نوع المدخول» in the income list, `income_type` in `transactions:get`, and its
-  `incomeType` filter): one label per income, derived from `category` and `receipt_type` by
-  `INCOME_TYPE_SQL` (`services/finance/incomeTypes.js`). Categories of older versions come under
-  «مداخيل أخرى».
+  `incomeType` filter): one per income, by `INCOME_TYPE_SQL` (`services/finance/incomeTypes.js`).
+  A fee payment is «رسوم الطلاب». Any other income has the `receipt_type` it was stored with, also
+  one only older versions offered («معلوم شهري», «زكاة»). Without one it is «تبرع» under «التبرعات
+  النقدية», «تبرع عيني» under «التبرعات العينية», and else its category. The dashboard and the
+  reports group the incomes the same way, and name an in-kind donation without a type by its
+  category.
+- **Choices of the list's filters** (`kinds` in `transactions:get`): its categories, each with its
+  income types. The program's own come first (`INCOME_KINDS`, or the expense categories and «استرجاع
+  رسوم»), then those only the stored rows have, so that every row can be found by both filters.
 - **Void, not delete (migration 061):** deleting a transaction voids it (`voided_at` /
   `voided_by`). It stays in history marked «ملغاة» («عرض الملغاة» on the income and expense
   lists), its amount is taken back out of the account balance, and it no longer counts in totals,

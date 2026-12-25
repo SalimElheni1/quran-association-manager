@@ -12,8 +12,13 @@ const { getUserIdForEvent } = require('../sessionManager');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { searchCondition } = require('../utils/searchKey');
 const { translateTransaction, translateArray } = require('../utils/translations');
-const { INCOME_TYPE_SQL } = require('../services/finance/incomeTypes');
 const {
+  INCOME_KINDS,
+  INCOME_TYPE_SQL,
+  withStoredKinds,
+} = require('../services/finance/incomeTypes');
+const {
+  FEE_REFUND_CATEGORY,
   addTransaction,
   updateTransaction,
   voidTransaction,
@@ -26,6 +31,29 @@ const {
 // ============================================
 // TRANSACTION HANDLERS
 // ============================================
+
+/**
+ * What the list can be filtered by: its categories, each with the income types it goes with.
+ * Every row of the list has its own among them.
+ */
+async function getTransactionKinds({ type, showVoided }) {
+  const stored = await db.allQuery(
+    `SELECT DISTINCT t.category, CASE WHEN t.type = 'INCOME' THEN ${INCOME_TYPE_SQL} END as income_type
+     FROM transactions t
+     WHERE t.type = ? AND t.voided_at IS ${showVoided ? 'NOT NULL' : 'NULL'}
+     ORDER BY t.category, income_type`,
+    [type],
+  );
+  if (type === 'INCOME') return withStoredKinds(INCOME_KINDS, stored);
+
+  const categories = await handleGetCategories(null, type);
+  // The student fees tab writes the refunds under a category of its own.
+  const names = [...categories.map(({ name }) => name), FEE_REFUND_CATEGORY];
+  return withStoredKinds(
+    names.map((category) => ({ category, incomeTypes: [] })),
+    stored,
+  );
+}
 
 async function handleGetTransactions(event, filters) {
   try {
@@ -112,6 +140,7 @@ async function handleGetTransactions(event, filters) {
         page,
         limit,
         totalPages: Math.ceil(totalCount / limit),
+        kinds: type ? await getTransactionKinds({ type, showVoided: filters.showVoided }) : [],
       };
     } else {
       // Return direct array for backwards compatibility

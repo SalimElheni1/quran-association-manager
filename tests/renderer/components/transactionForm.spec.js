@@ -65,6 +65,32 @@ it('offers the income types, the monthly registration included, and saves the ch
   expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'ترسيم شهري', amount: '30' });
 });
 
+it('keeps the type of an old income that is edited, though it is no longer offered', async () => {
+  window.electronAPI.getCategories = jest.fn().mockResolvedValue([]);
+  window.electronAPI.getInKindCategories = jest.fn().mockResolvedValue([]);
+  const onSave = jest.fn();
+  const zakat = {
+    id: 7,
+    category: 'التبرعات النقدية',
+    receipt_type: 'زكاة',
+    amount: 40,
+    payment_method: 'CASH',
+    transaction_date: '2026-01-05',
+    voucher_number: 'R-7',
+  };
+  render(
+    <TransactionModal show type="INCOME" transaction={zakat} onHide={jest.fn()} onSave={onSave} />,
+  );
+  const select = document.querySelector('[name=receipt_type]');
+  expect(select).toHaveValue('زكاة');
+
+  fireEvent.change(document.querySelector('[name=amount]'), { target: { value: '45' } });
+  await act(async () => {
+    fireEvent.submit(document.querySelector('form'));
+  });
+  expect(onSave.mock.calls[0][0]).toMatchObject({ receipt_type: 'زكاة', amount: '45' });
+});
+
 it('saves goods with their value and no payment method, and keeps a stored item as it is', () => {
   const goods = {
     category: IN_KIND_CATEGORY,

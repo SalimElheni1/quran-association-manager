@@ -69,7 +69,7 @@ function TransactionsPage({ type }) {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printTransaction, setPrintTransaction] = useState(null);
 
-  const { transactions, pagination, loading, error, refresh } = useTransactions(filters);
+  const { transactions, pagination, kinds, loading, error, refresh } = useTransactions(filters);
 
   // A page past the end (its last row voided, or fewer rows after a reload) moves to the last one.
   useEffect(() => {
@@ -177,7 +177,7 @@ function TransactionsPage({ type }) {
 
       <Card>
         <Card.Body>
-          <TransactionFilters type={type} filters={filters} onChange={setFilters} />
+          <TransactionFilters type={type} filters={filters} kinds={kinds} onChange={setFilters} />
           <div className="d-flex justify-content-end mb-2">
             <ShowDeletedSwitch
               id={page.voidedSwitchId}
