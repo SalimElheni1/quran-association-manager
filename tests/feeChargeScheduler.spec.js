@@ -1,7 +1,7 @@
 // '../src/db/db' resolves to tests/mocks/db.js through jest.config.js.
 jest.mock('../src/main/logger');
-jest.mock('../src/main/handlers/studentFeeHandlers', () => ({
-  ...jest.requireActual('../src/main/handlers/studentFeeHandlers'),
+jest.mock('../src/main/services/fees/chargeGeneration', () => ({
+  ...jest.requireActual('../src/main/services/fees/chargeGeneration'),
   generateAnnualFeeCharges: jest.fn(),
   generateMonthlyFeeCharges: jest.fn(),
 }));
@@ -10,7 +10,7 @@ const db = require('../src/db/db');
 const {
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
-} = require('../src/main/handlers/studentFeeHandlers');
+} = require('../src/main/services/fees/chargeGeneration');
 const {
   runManualCheck,
   getNextBillingMonth,

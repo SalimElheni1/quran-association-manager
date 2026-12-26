@@ -6,7 +6,7 @@
 
 const { useFeeWorld } = require('./helpers/feeWorld');
 const { addClass } = require('./helpers/fixtures');
-const { rebillLaterMonthsForAllStudents } = require('../../src/main/handlers/studentFeeHandlers');
+const { rebillLaterMonthsForAllStudents } = require('../../src/main/services/fees/chargeSync');
 const scheduler = require('../../src/main/feeChargeScheduler');
 const { internalGetSettingsHandler } = require('../../src/main/handlers/settingsHandlers');
 

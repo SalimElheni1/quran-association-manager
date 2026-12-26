@@ -71,24 +71,33 @@
   margin-inline: auto;
 }
 
+/* The receipt alone, from the top of the sheet: the page behind and the window around it take no
+   room. */
 @media print {
   @page {
     margin: 12mm;
   }
 
-  body * {
-    visibility: hidden;
+  body:has(.voucher-print) > :not(.modal),
+  .modal:not(:has(.voucher-print)),
+  .modal:has(.voucher-print) :is(.modal-header, .modal-footer) {
+    display: none !important;
   }
 
-  .voucher-print,
-  .voucher-print * {
-    visibility: visible;
+  .modal:has(.voucher-print),
+  .modal:has(.voucher-print) :is(.modal-dialog, .modal-content, .modal-body) {
+    display: block !important;
+    position: static;
+    min-height: 0;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    transform: none;
   }
 
   .voucher-print {
-    position: absolute;
-    top: 0;
-    inset-inline-start: 0;
-    width: 100%;
+    padding: 0;
   }
 }

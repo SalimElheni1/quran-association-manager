@@ -5,6 +5,7 @@ const { registerStudentHandlers } = require('../../src/main/handlers/studentHand
 const { registerClassHandlers } = require('../../src/main/handlers/classHandlers');
 const { registerTeacherHandlers } = require('../../src/main/handlers/teacherHandlers');
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('../../src/main/handlers/ageGroupHandlers');
 
 const ctx = useRealDb({
   register: [
@@ -13,6 +14,7 @@ const ctx = useRealDb({
     registerClassHandlers,
     registerTeacherHandlers,
     () => registerSettingsHandlers(async () => {}),
+    registerAgeGroupHandlers,
   ],
 });
 
@@ -60,6 +62,44 @@ describe('attendance: save and load per class and date', () => {
       [b]: 'absent',
       [c]: 'late',
     });
+  });
+
+  test('correcting an old day keeps the marks of the students the page no longer lists', async () => {
+    const { classId, studentIds } = await classWith(4);
+    const [left, moved, deleted, corrected] = studentIds;
+    const day = { classId, date: '2026-09-07' };
+    const everyone = Object.fromEntries(studentIds.map((id) => [id, 'present']));
+    await ctx.invoke('attendance:save', { ...day, records: everyone });
+    await ctx.invoke('classes:updateEnrollments', {
+      classId,
+      studentIds: [left, deleted, corrected],
+    });
+    ctx.run("UPDATE students SET status = 'inactive' WHERE id = ?", [left]);
+    await ctx.invoke('students:delete', deleted);
+
+    // The page sends the students it lists.
+    const listed = await ctx.invoke('attendance:getStudentsForClass', classId);
+    expect(listed.map((student) => student.id)).toEqual([corrected]);
+    await ctx.invoke('attendance:save', { ...day, records: { [corrected]: 'absent' } });
+
+    expect(storedAttendance(classId, day.date)).toEqual([
+      { student_id: left, status: 'present' },
+      { student_id: moved, status: 'present' },
+      { student_id: deleted, status: 'present' },
+      { student_id: corrected, status: 'absent' },
+    ]);
+  });
+
+  test('a student who left after the page was opened is still saved', async () => {
+    const { classId, studentIds } = await classWith(1);
+    const [student] = studentIds;
+    const day = { classId, date: '2026-09-08' };
+    await ctx.invoke('attendance:save', { ...day, records: { [student]: 'present' } });
+    ctx.run("UPDATE students SET status = 'inactive' WHERE id = ?", [student]);
+
+    await ctx.invoke('attendance:save', { ...day, records: { [student]: 'late' } });
+
+    expect(storedAttendance(classId, day.date)).toEqual([{ student_id: student, status: 'late' }]);
   });
 
   test('saving the same class and date again replaces the register instead of adding to it', async () => {

@@ -4,6 +4,15 @@ const PizZip = require('pizzip');
 const { test, expect, navigate, modal, expectToast } = require('./fixtures');
 
 const STUDENT_NAME = 'يوسف بن علي';
+// What the form asks of a child, by the id of its field.
+const CHILD = {
+  '#formStudentDob': `${new Date().getFullYear() - 10}-01-15`,
+  '#formParentName': 'علي بن صالح',
+  '#formParentContact': '20111222',
+  '#formEmergencyContactName': 'مريم بنت صالح',
+  '#formHealthConditions': 'حساسية من الغبار',
+  '#formSchoolName': 'مدرسة النجاح',
+};
 
 /**
  * Replaces the native save dialog in the main process so exports write to `filePath`
@@ -15,9 +24,12 @@ async function stubSaveDialog(electronApp, filePath) {
   }, filePath);
 }
 
-async function addStudent(page, name) {
+async function addStudent(page, name, fields = {}) {
   await page.getByRole('button', { name: 'إضافة طالب' }).click();
   await modal(page).locator('#formStudentName').fill(name);
+  for (const [field, value] of Object.entries(fields)) {
+    await modal(page).locator(field).fill(value);
+  }
   await modal(page).getByRole('button', { name: 'إضافة الطالب' }).click();
   await expectToast(page, 'success', `تمت إضافة الطالب "${name}" بنجاح!`);
 }
@@ -42,19 +54,22 @@ test.describe('students export (save dialog stubbed)', () => {
     await navigate(authedPage, 'شؤون الطلاب');
   });
 
-  test('Excel export writes a workbook containing the student', async ({
+  test('Excel export writes a workbook containing the student, a child with a guardian', async ({
     authedPage: page,
     electronApp,
   }, testInfo) => {
     const filePath = testInfo.outputPath('students.xlsx');
     await stubSaveDialog(electronApp, filePath);
-    await addStudent(page, STUDENT_NAME);
+    await addStudent(page, STUDENT_NAME, CHILD);
 
     await exportStudents(page, 'تصدير إلى Excel');
 
     await expectToast(page, 'success', 'تم تصدير الملف بنجاح!');
     expect(fs.existsSync(filePath)).toBe(true);
-    expect(await worksheetText(filePath)).toContain(STUDENT_NAME);
+    const cells = await worksheetText(filePath);
+    expect(cells).toEqual(
+      expect.arrayContaining([STUDENT_NAME, 'اسم ولي الأمر (طفل)', ...Object.values(CHILD)]),
+    );
   });
 
   test('DOCX export writes a document containing the student', async ({

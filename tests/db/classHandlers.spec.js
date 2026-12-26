@@ -5,7 +5,8 @@ const { registerStudentHandlers } = require('../../src/main/handlers/studentHand
 const { registerTeacherHandlers } = require('../../src/main/handlers/teacherHandlers');
 const { registerClassHandlers } = require('../../src/main/handlers/classHandlers');
 const { registerSettingsHandlers } = require('../../src/main/handlers/settingsHandlers');
-const studentFeeHandlers = require('../../src/main/handlers/studentFeeHandlers');
+const { registerAgeGroupHandlers } = require('../../src/main/handlers/ageGroupHandlers');
+const chargeSync = require('../../src/main/services/fees/chargeSync');
 
 const ctx = useRealDb({
   register: [
@@ -13,6 +14,7 @@ const ctx = useRealDb({
     registerTeacherHandlers,
     registerClassHandlers,
     () => registerSettingsHandlers(async () => {}),
+    registerAgeGroupHandlers,
   ],
 });
 
@@ -66,7 +68,7 @@ describe('classes:updateEnrollments', () => {
 
   test('regenerates charges as the logged-in user, not a user id from the window', async () => {
     const regenerate = jest
-      .spyOn(studentFeeHandlers, 'triggerChargeRegenerationForStudent')
+      .spyOn(chargeSync, 'triggerChargeRegenerationForStudent')
       .mockResolvedValue({ success: true });
     try {
       await ctx.invoke('classes:updateEnrollments', {
@@ -75,10 +77,47 @@ describe('classes:updateEnrollments', () => {
         userId: 999,
       });
 
-      expect(regenerate).toHaveBeenCalledWith(newcomer, { userId: ctx.user.id });
+      expect(regenerate).toHaveBeenCalledWith(
+        newcomer,
+        expect.objectContaining({ userId: ctx.user.id }),
+      );
     } finally {
       regenerate.mockRestore();
     }
+  });
+});
+
+describe('a deleted class', () => {
+  test('gets its students back when restored, also those saved in the meantime', async () => {
+    const age_group_id = await addAgeGroup(ctx);
+    const [deleted, left, joined] = [
+      await addClass(ctx, { age_group_id }),
+      await addClass(ctx, { age_group_id }),
+      await addClass(ctx, { age_group_id }),
+    ];
+    const student = {
+      name: 'طالب',
+      gender: 'Male',
+      date_of_birth: '2000-01-01',
+      status: 'active',
+      fee_category: 'CAN_PAY',
+    };
+    const id = await addStudent(ctx, { ...student, classIds: [deleted, left] });
+    const classesShown = async () =>
+      (await ctx.invoke('students:getById', id)).classes.map((c) => c.id).sort((a, b) => a - b);
+
+    await ctx.invoke('classes:delete', deleted);
+    const whileDeleted = await classesShown();
+    // The form shows the classes left: the student moves from one to another.
+    await ctx.invoke('students:update', id, { ...student, classIds: [joined] });
+    const moved = await classesShown();
+    await ctx.invoke('classes:restore', deleted);
+
+    expect({ whileDeleted, moved, restored: await classesShown() }).toEqual({
+      whileDeleted: [left],
+      moved: [joined],
+      restored: [deleted, joined],
+    });
   });
 });
 

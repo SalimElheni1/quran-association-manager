@@ -204,3 +204,180 @@ describe('in-kind donations are goods, not cash', () => {
     );
   });
 });
+
+describe('cancelling an in-kind donation takes what it brought out of the stock', () => {
+  const stock = () =>
+    ctx.all(
+      `SELECT item_name, quantity, total_value FROM inventory_items
+       WHERE deleted_at IS NULL ORDER BY id`,
+    );
+  const give = (itemName) =>
+    ctx.invoke('inventory:add-in-kind', donation({ voucher: '', itemName }));
+  const cancel = ({ transaction }) => ctx.invoke('transactions:delete', transaction.id);
+  /** What the inventory form sends for the stored item, with `changes`. */
+  const editItem = ({ item }, changes) => ctx.invoke('inventory:update', { ...item, ...changes });
+  /** A donation as it was recorded before donations were linked to their item. */
+  const unlink = ({ transaction }) =>
+    ctx.run(
+      'UPDATE transactions SET related_entity_type = NULL, related_entity_id = NULL WHERE id = ?',
+      [transaction.id],
+    );
+
+  test('its item leaves the inventory with it, and stays with the deleted ones', async () => {
+    const chairs = await give('كراسي');
+    const tables = await give('طاولات');
+
+    const result = await cancel(chairs);
+
+    expect(result).toEqual({
+      id: chairs.transaction.id,
+      stock: { found: true, itemName: 'كراسي', taken: 10, left: 0 },
+    });
+    expect(stock()).toEqual([{ item_name: 'طاولات', quantity: 10, total_value: 300 }]);
+    expect(cash()).toBe(300);
+    const { items: deleted } = await ctx.invoke('inventory:get', {
+      showDeleted: true,
+      page: 1,
+      limit: 25,
+    });
+    expect(deleted).toEqual([
+      expect.objectContaining({ id: chairs.item.id, quantity: 10, deleted_by: ctx.user.id }),
+    ]);
+    expect(tables.item.item_name).toBe('طاولات');
+  });
+
+  test('only the donated quantity leaves an item that holds more', async () => {
+    const chairs = await give('كراسي');
+    // 15 more were bought since, and the item was renamed and revalued.
+    await editItem(chairs, { item_name: 'كراسي بلاستيكية', quantity: 25, unit_value: 12.5 });
+
+    const { stock: change } = await cancel(chairs);
+
+    expect(change).toEqual({ found: true, itemName: 'كراسي بلاستيكية', taken: 10, left: 15 });
+    expect(stock()).toEqual([{ item_name: 'كراسي بلاستيكية', quantity: 15, total_value: 187.5 }]);
+  });
+
+  test('what is left of a donation partly handed out leaves, never more than there is', async () => {
+    const chairs = await give('كراسي');
+    await editItem(chairs, { quantity: 4 });
+
+    const { stock: change } = await cancel(chairs);
+
+    expect(change).toEqual({ found: true, itemName: 'كراسي', taken: 4, left: 0 });
+    expect(stock()).toEqual([]);
+  });
+
+  test('an item already deleted stays deleted', async () => {
+    const chairs = await give('كراسي');
+    await ctx.invoke('inventory:delete', chairs.item.id);
+    const before = ctx.get('SELECT * FROM inventory_items WHERE id = ?', [chairs.item.id]);
+
+    const { stock: change } = await cancel(chairs);
+
+    expect(change).toEqual({ found: true, itemName: 'كراسي', taken: 0, left: 0 });
+    expect(ctx.get('SELECT * FROM inventory_items WHERE id = ?', [chairs.item.id])).toEqual(before);
+    expect(cash()).toBe(0);
+  });
+
+  test('the donation still finds its item after an edit of its date and donor', async () => {
+    const chairs = await give('كراسي');
+    const stored = ctx.get('SELECT * FROM transactions WHERE id = ?', [chairs.transaction.id]);
+    await ctx.invoke('transactions:update', stored.id, {
+      ...stored,
+      transaction_date: '2026-10-09',
+      related_person_name: 'فاعل خير',
+      // An older window sends no link: it is kept.
+      related_entity_type: null,
+      related_entity_id: null,
+    });
+    await editItem(chairs, { item_name: 'مقاعد' });
+
+    await cancel(chairs);
+
+    expect(stock()).toEqual([]);
+  });
+
+  test('a donation recorded before the link is matched by its name and the moment it was saved', async () => {
+    const older = await give('كراسي');
+    const other = await give('كراسي');
+    // Another branch member recorded the same goods an hour before.
+    for (const table of ['transactions', 'inventory_items']) {
+      const { id } = table === 'transactions' ? older.transaction : older.item;
+      ctx.run(`UPDATE ${table} SET created_at = datetime(created_at, '-1 hour') WHERE id = ?`, [
+        id,
+      ]);
+    }
+    unlink(older);
+    unlink(other);
+    await editItem(other, { quantity: 30 });
+
+    await cancel(older);
+    expect(stock()).toEqual([{ item_name: 'كراسي', quantity: 30, total_value: 900 }]);
+
+    await cancel(other);
+    expect(stock()).toEqual([{ item_name: 'كراسي', quantity: 20, total_value: 600 }]);
+  });
+
+  test("another donation's item is never taken for an older one without a link", async () => {
+    const older = await give('كراسي');
+    unlink(older);
+    ctx.run('DELETE FROM inventory_items WHERE id = ?', [older.item.id]);
+    await give('كراسي');
+
+    const { stock: change } = await cancel(older);
+
+    expect(change).toEqual({ found: false, itemName: 'كراسي', taken: 0, left: 0 });
+    expect(stock()).toEqual([{ item_name: 'كراسي', quantity: 10, total_value: 300 }]);
+  });
+
+  test('a donation without an item, from the Excel import, is cancelled alone', async () => {
+    await give('كراسي');
+    const imported = await ctx.invoke('transactions:add', {
+      type: 'INCOME',
+      category: 'التبرعات العينية',
+      amount: 80,
+      transaction_date: '2026-10-05',
+      description: 'كراسي',
+      account_id: CASH_ACCOUNT,
+    });
+
+    const { stock: change } = await cancel({ transaction: imported });
+
+    expect(change).toEqual({ found: false, itemName: null, taken: 0, left: 0 });
+    expect(stock()).toEqual([{ item_name: 'كراسي', quantity: 10, total_value: 300 }]);
+    expect(cash()).toBe(300);
+  });
+
+  test('cancelling any other income says nothing about the stock', async () => {
+    await give('كراسي');
+    const income = await ctx.invoke('transactions:add', {
+      type: 'INCOME',
+      category: 'التبرعات النقدية',
+      receipt_type: 'تبرع',
+      amount: 50,
+      transaction_date: '2026-10-05',
+      payment_method: 'CASH',
+      voucher_number: 'V-1',
+      account_id: CASH_ACCOUNT,
+    });
+
+    expect(await cancel({ transaction: income })).toEqual({ id: income.id });
+    expect(stock()).toHaveLength(1);
+  });
+
+  test('nothing is cancelled when the stock cannot be changed', async () => {
+    ctx.expectErrorLogs();
+    const chairs = await give('كراسي');
+    ctx.run(
+      `CREATE TRIGGER stock_locked BEFORE UPDATE ON inventory_items
+       BEGIN SELECT RAISE(ABORT, 'locked'); END`,
+    );
+
+    await expect(cancel(chairs)).rejects.toThrow('فشل في إلغاء العملية المالية');
+    ctx.run('DROP TRIGGER stock_locked');
+
+    expect(incomes()).toEqual([{ amount: 300 }]);
+    expect(stock()).toHaveLength(1);
+    expect(cash()).toBe(300);
+  });
+});

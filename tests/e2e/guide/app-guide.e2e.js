@@ -232,7 +232,7 @@ test('video guide: set up and run a branch from a fresh install', async () => {
     await guide.chapter('الإعدادات: الرسوم والفئات العمرية', 'حدد الرسوم قبل تسجيل الطلاب.');
     await guide.say('اختر تبويب «إعدادات الرسوم».');
     await openTab(guide, 'إعدادات الرسوم');
-    await guide.say('الرسوم السنوية (معلوم الترسيم) تُطلب مرة واحدة في كل سنة دراسية.');
+    await guide.say('معلوم الترسيم يُطلب مرة واحدة في كل سنة دراسية من كل طالب يدفع.');
     await guide.type(activePane(page).locator('input[name="annual_fee"]'), '30');
     await guide.say('الرسوم الشهرية تُطلب في بداية كل شهر من الطلاب الذين يدفعون شهرياً.');
     await guide.type(activePane(page).locator('input[name="standard_monthly_fee"]'), '20');

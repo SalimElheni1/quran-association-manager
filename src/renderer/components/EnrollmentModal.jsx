@@ -67,6 +67,10 @@ function EnrollmentModal({ show, handleClose, classData }) {
 
     if (show) {
       fetchEnrollmentData();
+      // What was ticked for another class and not saved.
+      setSelectedGroupIds(new Set());
+      setSelectedEnrolledIds(new Set());
+      setSelectedNotEnrolledIds(new Set());
       setValidationWarnings({});
       setPendingEnrollment(null);
       setShowNoAgeGroupWarning(false);

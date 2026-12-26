@@ -1,4 +1,13 @@
-const { test, expect, setupSuperadmin, login, dismissOnboarding, logout } = require('./fixtures');
+const {
+  test,
+  expect,
+  setupSuperadmin,
+  login,
+  dismissOnboarding,
+  logout,
+  navigate,
+  setAppDate,
+} = require('./fixtures');
 
 test.describe('smoke', () => {
   test('first run: create superadmin, log in, reach the dashboard', async ({ page }) => {
@@ -26,5 +35,17 @@ test.describe('smoke', () => {
     await page.locator('button.logout-btn').click();
     await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'إنشاء مدير النظام' })).toHaveCount(0);
+  });
+
+  test('once the session has ended, the next page is the login page', async ({
+    authedPage: page,
+    electronApp,
+  }) => {
+    // Sessions last eight hours.
+    const later = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    await setAppDate(electronApp, page, later.toISOString());
+    await navigate(page, 'شؤون الطلاب');
+
+    await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
   });
 });

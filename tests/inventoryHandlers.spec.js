@@ -304,11 +304,9 @@ describe('Inventory Handlers', () => {
       await handleGetInventoryItems(null, { search: 'مصحف', category: 'الكل' });
 
       const [sql, params] = db.allQuery.mock.calls[0];
-      expect(sql).toContain(
-        '(item_name LIKE ? OR category LIKE ? OR location LIKE ? OR matricule LIKE ?)',
-      );
+      expect(sql).toMatch(/search_key\(.*item_name, category, location, matricule/);
       expect(sql).not.toContain('category = ?');
-      expect(params).toEqual(['%مصحف%', '%مصحف%', '%مصحف%', '%مصحف%']);
+      expect(params).toEqual(['مصحف']);
     });
 
     it('returns a page of items with the total count when paginated', async () => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Table, Button, Spinner, Form, InputGroup, Badge } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import TeacherFormModal from '@renderer/components/TeacherFormModal';
@@ -9,6 +9,8 @@ import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
 import '@renderer/styles/StudentsPage.css';
 import { error as logError } from '@renderer/utils/logger';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
+import { usePagedList } from '@renderer/hooks/usePagedList';
 import PlusIcon from '@renderer/components/icons/PlusIcon';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
 import EyeIcon from '@renderer/components/icons/EyeIcon';
@@ -35,13 +37,8 @@ const teachersFields = [
 
 function TeachersPage() {
   const { hasPermission } = usePermissions();
-  const [teachers, setTeachers] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [genderFilter, setGenderFilter] = useState('all');
-  const [showDeleted, setShowDeleted] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [teacherToDelete, setTeacherToDelete] = useState(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
@@ -49,95 +46,18 @@ function TeachersPage() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [totalTeachers, setTotalTeachers] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
+  const list = usePagedList({
+    load: (query) => window.electronAPI.getTeachers(query),
+    itemsKey: 'teachers',
+    initialFilters: { genderFilter: 'all', showDeleted: false },
+    errorMessage: 'فشل تحميل بيانات المعلمين.',
+  });
+  const { items: teachers, loading, reload: fetchTeachers, filters, setFilter, showDeleted } = list;
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, genderFilter, showDeleted]);
-
-  const fetchTeachers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const filters = {
-        searchTerm,
-        genderFilter,
-        showDeleted,
-        page: currentPage,
-        limit: pageSize,
-      };
-      const result = await window.electronAPI.getTeachers(filters);
-      if (result && result.teachers) {
-        setTeachers(result.teachers);
-        setTotalTeachers(result.total);
-        setTotalPages(result.totalPages);
-      } else {
-        setTeachers(result);
-        setTotalTeachers(result.length);
-        setTotalPages(1);
-      }
-    } catch (err) {
-      logError('Error fetching teachers:', err);
-      toast.error('فشل تحميل بيانات المعلمين.');
-    } finally {
-      setLoading(false);
-    }
-  }, [searchTerm, genderFilter, showDeleted, currentPage, pageSize]);
-
-  useEffect(() => {
+  useImportCompleted(['المعلمون', 'المعلمين'], () => {
     fetchTeachers();
-  }, [fetchTeachers]);
-
-  // Listen for global import completion events and refresh if teachers were imported
-  useEffect(() => {
-    const handler = (e) => {
-      try {
-        const detail = e?.detail || {};
-        const sheets = detail.sheets || [];
-        if (sheets.includes('المعلمون') || sheets.includes('المعلمين')) {
-          fetchTeachers();
-          toast.info('تم تحديث قائمة المعلمين بعد الاستيراد.');
-        }
-      } catch (err) {
-        logError('Error handling import-completed event:', err);
-      }
-    };
-
-    window.addEventListener('app:import-completed', handler);
-    return () => window.removeEventListener('app:import-completed', handler);
-  }, [fetchTeachers]);
-
-  // Also subscribe via the secure preload IPC listener if available (preferred)
-  useEffect(() => {
-    let unsubscribe = null;
-    try {
-      if (window.electronAPI && typeof window.electronAPI.onImportCompleted === 'function') {
-        unsubscribe = window.electronAPI.onImportCompleted((payload) => {
-          try {
-            const sheets = payload?.sheets || [];
-            if (sheets.includes('المعلمون') || sheets.includes('المعلمين')) {
-              fetchTeachers();
-              toast.info('تم تحديث قائمة المعلمين بعد الاستيراد.');
-            }
-          } catch (err) {
-            logError('Error handling import-completed IPC payload:', err);
-          }
-        });
-      }
-    } catch (err) {
-      logError('Failed to register import completion IPC listener:', err);
-    }
-
-    return () => {
-      try {
-        if (typeof unsubscribe === 'function') unsubscribe();
-      } catch (err) {
-        /* ignore */
-      }
-    };
-  }, [fetchTeachers]);
+    toast.info('تم تحديث قائمة المعلمين بعد الاستيراد.');
+  });
 
   const handleShowAddModal = () => {
     setEditingTeacher(null);
@@ -255,15 +175,15 @@ function TeachersPage() {
           <Form.Control
             type="search"
             placeholder="البحث بالاسم أو الرقم التعريفي..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            value={filters.searchTerm}
+            onChange={(e) => setFilter('searchTerm', e.target.value)}
           />
         </InputGroup>
         <div className="filter-controls">
           <Form.Select
             aria-label="Filter by gender"
-            value={genderFilter}
-            onChange={(e) => setGenderFilter(e.target.value)}
+            value={filters.genderFilter}
+            onChange={(e) => setFilter('genderFilter', e.target.value)}
             className="filter-select"
           >
             <option value="all">الجنس (الكل)</option>
@@ -274,7 +194,7 @@ function TeachersPage() {
             <ShowDeletedSwitch
               id="teachers-show-deleted"
               checked={showDeleted}
-              onChange={setShowDeleted}
+              onChange={(value) => setFilter('showDeleted', value)}
             />
           )}
         </div>
@@ -299,7 +219,7 @@ function TeachersPage() {
               {teachers.length > 0 ? (
                 teachers.map((teacher, index) => (
                   <tr key={teacher.id}>
-                    <td>{(currentPage - 1) * pageSize + index + 1}</td>
+                    <td>{list.firstNumber + index}</td>
                     <td>{teacher.matricule}</td>
                     <td>
                       {teacher.name}
@@ -361,7 +281,7 @@ function TeachersPage() {
                   <td colSpan="5" className="text-center">
                     {showDeleted
                       ? 'لا يوجد معلمون محذوفون.'
-                      : searchTerm || genderFilter !== 'all'
+                      : list.isFiltered
                         ? 'لا توجد نتائج تطابق معايير البحث.'
                         : 'لا يوجد معلمون مسجلون حالياً.'}
                   </td>
@@ -370,17 +290,7 @@ function TeachersPage() {
             </tbody>
           </Table>
 
-          <TablePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalItems={totalTeachers}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(newPageSize, newPage) => {
-              setPageSize(newPageSize);
-              setCurrentPage(newPage);
-            }}
-          />
+          <TablePagination {...list.pagination} />
         </div>
       )}
       <TeacherFormModal

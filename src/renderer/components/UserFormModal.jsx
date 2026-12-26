@@ -77,6 +77,10 @@ function UserFormModal({ show, handleClose, onSaveSuccess, user }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!formData.roles || formData.roles.length === 0) {
+      toast.error('اختر دوراً واحداً على الأقل.');
+      return;
+    }
     // An empty password on edit keeps the current one.
     if (formData.password) {
       const passwordError = checkPasswordRules(formData.password, {
@@ -88,17 +92,11 @@ function UserFormModal({ show, handleClose, onSaveSuccess, user }) {
       }
     }
     try {
-      // Ensure roles array is not empty
-      const dataToSubmit = {
-        ...formData,
-        roles: formData.roles && formData.roles.length > 0 ? formData.roles : ['Administrator'],
-      };
-
       if (isEditMode) {
-        await window.electronAPI.updateUser(user.id, dataToSubmit);
+        await window.electronAPI.updateUser(user.id, formData);
         toast.success('تم تحديث بيانات المستخدم بنجاح!');
       } else {
-        await window.electronAPI.addUser(dataToSubmit);
+        await window.electronAPI.addUser(formData);
       }
       onSaveSuccess();
     } catch (err) {

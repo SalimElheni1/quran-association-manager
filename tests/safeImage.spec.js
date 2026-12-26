@@ -19,6 +19,7 @@ jest.mock('../src/main/handlers/userHandlers');
 jest.mock('../src/main/handlers/attendanceHandlers');
 jest.mock('../src/main/handlers/authHandlers');
 jest.mock('../src/main/handlers/settingsHandlers');
+jest.mock('../src/main/handlers/ageGroupHandlers');
 jest.mock('../src/main/handlers/dashboardHandlers');
 jest.mock('../src/main/handlers/systemHandlers');
 jest.mock('../src/main/exportManager');

@@ -14,8 +14,8 @@
 const {
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
-  getCurrentAcademicYear,
-} = require('./handlers/studentFeeHandlers');
+} = require('./services/fees/chargeGeneration');
+const { getCurrentAcademicYear } = require('./services/fees/feeRules');
 const { log, error: logError, warn: logWarn } = require('./logger');
 
 let schedulerIntervalId = null;

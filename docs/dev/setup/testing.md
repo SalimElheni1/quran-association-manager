@@ -95,6 +95,16 @@ it('shows the value', () => {
 
 Stub any extra `window.electronAPI` method a component calls in the test itself.
 
+### Money simulation
+
+`tests/db/moneySimulation.spec.js` plays random school years through the real handlers (payments,
+refunds, voids, discounts, class changes…) and checks after every step that the money adds up. It
+runs three seeds with `npm run test:db`. After a change to fees, transactions or reports, try others:
+
+```bash
+SIM_SEEDS=21,22 npm run test:db -- --runTestsByPath tests/db/moneySimulation.spec.js
+```
+
 ## End-to-end tests (Playwright + Electron)
 
 Specs live in `tests/e2e/` and end in `.e2e.js`, so Jest never picks them up. They run against

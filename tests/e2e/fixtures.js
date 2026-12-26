@@ -218,6 +218,16 @@ async function logout(page) {
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
 }
 
+const tndFormat = new Intl.NumberFormat('ar-TN', {
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+});
+
+/** An amount as the screens show it (src/renderer/utils/money.js): 3 decimals, no currency. */
+function tnd(amount) {
+  return tndFormat.format(amount);
+}
+
 module.exports = {
   test,
   expect,
@@ -235,5 +245,6 @@ module.exports = {
   logout,
   createUser,
   sidebarLink,
+  tnd,
   SUPERADMIN,
 };

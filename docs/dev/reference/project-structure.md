@@ -47,6 +47,7 @@ docs/
 db/
 ├── migrations/             # SQL migrations (001-058), applied in filename order
 ├── db.js                   # Encrypted connection, migration runner, query helpers
+├── quranReference.js       # The surahs and hizbs
 ├── schema.js               # Schema for fresh installs
 └── seederFunctions.js      # Seed data functions
 ```
@@ -56,6 +57,7 @@ db/
 ```
 main/
 ├── handlers/               # IPC handlers by feature
+│   ├── ageGroupHandlers.js
 │   ├── attendanceHandlers.js
 │   ├── authHandlers.js
 │   ├── classHandlers.js
@@ -66,27 +68,48 @@ main/
 │   ├── inventoryHandlers.js
 │   ├── receiptHandlers.js
 │   ├── settingsHandlers.js
-│   ├── studentFeeHandlers.js      # Student fee charges and payments
+│   ├── studentFeeHandlers.js      # Student fee channels (the rules are in services/fees/)
 │   ├── studentHandlers.js
 │   ├── systemHandlers.js
 │   ├── teacherHandlers.js
 │   └── userHandlers.js
-├── services/               # Business logic services
+├── services/               # Business logic services (no IPC)
+│   ├── fees/                      # Student fees
+│   │   ├── feeRules.js            # Rules that need no database
+│   │   ├── academicYears.js       # Academic year in force, years a caller may ask for
+│   │   ├── feeGroups.js           # Which fees apply to a student
+│   │   ├── chargeGeneration.js    # Bills the missing annual and monthly charges
+│   │   ├── chargeSync.js          # Re-bills after a change; repair tools
+│   │   ├── feeBalances.js         # Due, paid, credit, arrears
+│   │   └── feePayments.js         # Records, voids and refunds payments
+│   ├── finance/                   # Income and expenses
+│   │   ├── accounts.js            # Accounts and their balances
+│   │   ├── inKindRules.js         # In-kind donations (no database)
+│   │   ├── inKindStock.js         # The item an in-kind donation brought in, out of stock when it is voided
+│   │   └── transactions.js        # Records, changes and voids a transaction
+│   ├── backupStatus.js            # When the last backup that succeeded was made
 │   ├── cashLedgerExport.js
+│   ├── cashRule.js                # The 500 TND cash limit
+│   ├── financialEvents.js         # Tells the windows that financial data changed
 │   ├── financialExportService.js
 │   ├── financialWordExportService.js
 │   ├── inventoryLedgerExport.js
 │   ├── matriculeService.js
 │   ├── receiptService.js
+│   ├── settingsStore.js           # Settings read from the database, with defaults
+│   ├── superadminRule.js          # There is always an active Superadmin
 │   └── voucherService.js
-├── utils/                  # Shared helpers (age, dates, translations)
+├── utils/                  # Shared helpers (age, dates, search, translations)
+├── backupRestore/          # Restoring a backup: package, SQL script, database files
+├── excelImport/            # Excel import, one module per sheet
+├── export/                 # Exports (PDF, Excel, Word) and the import template
 ├── export_templates/       # Export templates
 ├── __mocks__/              # Jest manual mocks
 ├── authMiddleware.js       # Role checks for IPC handlers
 ├── backupManager.js        # Database backup
-├── exportManager.js        # Export functionality
+├── exportManager.js        # Entry point of export/
 ├── feeChargeScheduler.js   # Monthly fee charge generation
-├── importManager.js        # Import functionality
+├── importManager.js        # Excel import, sheet by sheet; entry point of backupRestore/
 ├── importConstants.js      # Import column definitions
 ├── ipcSecurity.js          # IPC sender/channel guard
 ├── keyManager.js           # Encryption keys
@@ -112,7 +135,8 @@ renderer/
 │   ├── financial/          # Financial module UI (transactions, fees, inventory, reports)
 │   ├── icons/              # Icon components
 │   ├── modals/             # Import/export modals
-│   └── settings/           # Settings tabs
+│   ├── settings/           # Settings tabs
+│   └── students/           # Students list and student form
 ├── contexts/               # React contexts
 │   └── AuthContext.jsx
 ├── data/                   # Static data
@@ -121,8 +145,9 @@ renderer/
 │   ├── useAcademicYear.js
 │   ├── useCategories.js
 │   ├── useFinancialSummary.js
+│   ├── useImportCompleted.js  # Reacts to a finished Excel import
+│   ├── usePagedList.js        # Search, filters and pages of a list screen
 │   ├── usePermissions.js
-│   ├── useStudents.js
 │   └── useTransactions.js
 ├── layouts/                # Layout components
 │   └── MainLayout.jsx
@@ -143,13 +168,13 @@ renderer/
 │   ├── TeachersPage.jsx
 │   └── UsersPage.jsx
 ├── styles/                 # CSS/SCSS files
-├── utils/                  # Helpers (age, dates, academic year, permissions, toasts)
+├── utils/                  # Helpers (age, dates, academic year, search, permissions, toasts)
 ├── App.jsx                 # Routes
 └── index.jsx               # Entry point
 ```
 
 The main process and the renderer do not share modules, so a few small helpers exist in both
-(`utils/age.js`, `utils/dates.js`). Keep each pair in step.
+(`utils/age.js`, `utils/dates.js`, `utils/searchKey.js`). Keep each pair in step.
 
 ## Scripts (`scripts/`)
 
@@ -211,8 +236,9 @@ tests/
 
 - UI: `src/renderer/components/financial/` and the pages it serves
   (`FinancialsPage`, `FinancialDashboard`, `IncomePage`, `ExpensesPage`, `AccountsPage`)
-- Handlers: `src/main/handlers/financialHandlers.js` (unified `transactions` table) and
-  `src/main/handlers/studentFeeHandlers.js` (student fees)
+- Handlers: `src/main/handlers/financialHandlers.js` (unified `transactions` table, over
+  `src/main/services/finance/`) and
+  `src/main/handlers/studentFeeHandlers.js` (student fees, over `src/main/services/fees/`)
 
 ## Migration Files
 

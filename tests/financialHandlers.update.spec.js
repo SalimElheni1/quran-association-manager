@@ -165,9 +165,9 @@ describe('transactions linked to a student fee payment', () => {
   });
 
   it('voids a fee payment through the student fee reversal', async () => {
-    const studentFeeHandlers = require('../src/main/handlers/studentFeeHandlers');
+    const feePayments = require('../src/main/services/fees/feePayments');
     const spy = jest
-      .spyOn(studentFeeHandlers, 'deleteStudentPayment')
+      .spyOn(feePayments, 'deleteStudentPayment')
       .mockResolvedValue({ success: true });
     db.getQuery.mockResolvedValueOnce(feeTxn).mockResolvedValueOnce({ id: 3 });
 

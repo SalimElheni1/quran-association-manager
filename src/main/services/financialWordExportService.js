@@ -20,7 +20,7 @@ function formatDateArabic(dateStr) {
   return date.toLocaleDateString('ar-TN');
 }
 
-const { periodFigures } = require('./reportFigures');
+const { periodFigures, reportLabel } = require('./reportFigures');
 
 /**
  * The figures of the Word report of a period: where the income came from, the income and
@@ -31,7 +31,7 @@ const { periodFigures } = require('./reportFigures');
 async function getWordReportData({ startDate, endDate }) {
   // Income sources only (no amounts)
   const incomeRaw = await db.allQuery(
-    `SELECT DISTINCT category FROM transactions
+    `SELECT DISTINCT category, receipt_type FROM transactions
      WHERE transaction_date BETWEEN ? AND ? AND type = 'INCOME' AND voided_at IS NULL
      AND category NOT IN ('معلوم الترسيم', 'معلوم شهري')`,
     [startDate, endDate],
@@ -51,14 +51,11 @@ async function getWordReportData({ startDate, endDate }) {
     incomeSourcesSet.add('رسوم الطلاب');
   }
   incomeRaw.forEach((item) => {
-    // Skip legacy categories and English duplicates
-    if (item.category === 'التبرعات النقدية') {
-      incomeSourcesSet.add('التبرعات النقدية');
-    } else if (item.category === 'التبرعات العينية') {
-      incomeSourcesSet.add('التبرعات العينية');
-    } else if (item.category !== 'Student Fees' && item.category !== 'رسوم الطلاب') {
-      incomeSourcesSet.add(item.category);
-    }
+    // The fees are named above, under one name
+    if (item.category === 'Student Fees' || item.category === 'رسوم الطلاب') return;
+    // Each income by its own type: a membership or an activity is no donation
+    const source = reportLabel(item);
+    incomeSourcesSet.add(source === 'تبرع' ? 'التبرعات النقدية' : source);
   });
 
   const byCategory = (type) =>

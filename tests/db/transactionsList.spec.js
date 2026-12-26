@@ -44,14 +44,14 @@ describe('transactions:get, paged', () => {
   });
 
   test('the total counts only what the filters keep', async () => {
-    await add({ category: 'التبرعات النقدية' });
-    await add({ category: 'التبرعات النقدية' });
-    await add({ category: 'معاليم أخرى' });
+    await add();
+    await add();
+    const goods = await add({ category: 'التبرعات العينية', payment_method: null });
 
-    const result = await page({ category: 'معاليم أخرى', page: 1, limit: 25 });
+    const result = await page({ category: 'عيني', page: 1, limit: 25 });
 
     expect(result.total).toBe(1);
-    expect(result.transactions).toMatchObject([{ category: 'معاليم أخرى' }]);
+    expect(ids(result)).toEqual([goods.id]);
   });
 });
 
@@ -84,5 +84,151 @@ describe('transactions:get, filters', () => {
 
     expect(ids(await page({ page: 1 }))).toEqual([kept.id]);
     expect(ids(await page({ showVoided: true, page: 1 }))).toEqual([voided.id]);
+  });
+});
+
+describe('transactions:get, «الفئة» and «نوع المدخول»', () => {
+  const {
+    INCOME_KINDS,
+    STORED_INCOME_CATEGORIES,
+  } = require('../../src/main/services/finance/incomeTypes');
+  const { STORED_INCOMES } = require('../helpers/storedIncomes');
+
+  let amount = 0;
+  const store = ([category, receiptType, listedCategory, incomeType], type = 'INCOME') => {
+    amount += 1; // every row its own, so that a wrong sum shows
+    const id = ctx.run(
+      `INSERT INTO transactions (type, category, receipt_type, amount, transaction_date, account_id)
+       VALUES (?, ?, ?, ?, '2026-10-05', 1)`,
+      [type, category, receiptType, amount],
+    ).lastInsertRowid;
+    return { id: Number(id), category, listedCategory, incomeType, amount };
+  };
+  const list = (filters) => page({ page: 1, limit: 100, ...filters });
+  const sorted = (rows) => rows.map((row) => row.id).sort((x, y) => x - y);
+
+  test('an income is money or goods, and money has a type, whichever version stored it', async () => {
+    const rows = STORED_INCOMES.map((income) => store(income));
+    const { transactions } = await list();
+    const shown = new Map(transactions.map((t) => [t.id, [t.listed_category, t.income_type]]));
+    expect(rows.map((row) => shown.get(row.id))).toEqual(
+      STORED_INCOMES.map(([, , listedCategory, incomeType]) => [listedCategory, incomeType]),
+    );
+    // The form, the receipt and the inventory go by the stored category.
+    const stored = new Map(transactions.map((t) => [t.id, t.category]));
+    expect(rows.map((row) => stored.get(row.id))).toEqual(rows.map((row) => row.category));
+  });
+
+  test('both selectors offer every income of the list, and each choice finds its own', async () => {
+    const rows = STORED_INCOMES.map((income) => store(income));
+    const { kinds, total } = await list();
+    expect(total).toBe(STORED_INCOMES.length);
+    expect(kinds.map((kind) => kind.category)).toEqual(['نقدي', 'عيني']);
+
+    const [money, goods] = kinds;
+    const isMoney = (row) => row.listedCategory === 'نقدي';
+    expect(sorted((await list({ category: 'نقدي' })).transactions)).toEqual(
+      sorted(rows.filter(isMoney)),
+    );
+    expect(sorted((await list({ category: 'عيني' })).transactions)).toEqual(
+      sorted(rows.filter((row) => !isMoney(row))),
+    );
+    expect(goods.incomeTypes).toEqual([]);
+
+    const found = [];
+    for (const incomeType of money.incomeTypes) {
+      const expected = sorted(rows.filter((row) => row.incomeType === incomeType));
+      const alone = await list({ incomeType });
+      const both = await list({ category: 'نقدي', incomeType });
+      expect(sorted(alone.transactions)).toEqual(expected);
+      expect(sorted(both.transactions)).toEqual(expected);
+      found.push(...alone.transactions);
+    }
+    expect(sorted(found)).toEqual(sorted(rows.filter(isMoney)));
+  });
+
+  test("a type's incomes add up to its line on the dashboard", async () => {
+    const rows = STORED_INCOMES.map((income) => store(income));
+    const { incomeByCategory } = await ctx.invoke('financial:get-summary', {
+      startDate: '2026-10-01',
+      endDate: '2026-10-31',
+    });
+    // The dashboard takes the fees from the payments, and has one line for the in-kind donations.
+    const expected = {};
+    for (const row of rows.filter((r) => r.incomeType !== 'رسوم الطلاب')) {
+      const line = row.incomeType ?? 'التبرعات العينية';
+      expected[line] = (expected[line] || 0) + row.amount;
+    }
+    expect(Object.fromEntries(incomeByCategory.map((l) => [l.category, l.total]))).toEqual(
+      expected,
+    );
+  });
+
+  test("without older incomes, the choices are the program's own", async () => {
+    await add({ receipt_type: 'انخراط' });
+    const { kinds } = await list();
+    expect(kinds).toEqual(INCOME_KINDS);
+    expect(kinds).toEqual([
+      { category: 'نقدي', incomeTypes: ['تبرع', 'انخراط', 'ترسيم شهري', 'نشاط', 'رسوم الطلاب'] },
+      { category: 'عيني', incomeTypes: [] },
+    ]);
+  });
+
+  test('an income «مداخيل أخرى» that is given a type in the form is listed under it', async () => {
+    const { id } = await add({ category: 'مداخيل أخرى' });
+    const [row] = (await list()).transactions;
+    expect(row.income_type).toBe('مداخيل أخرى');
+
+    await ctx.invoke('transactions:update', id, { ...row, receipt_type: 'نشاط' });
+
+    const { kinds, transactions } = await list();
+    expect(transactions).toEqual([
+      expect.objectContaining({ id, listed_category: 'نقدي', income_type: 'نشاط' }),
+    ]);
+    expect(kinds).toEqual(INCOME_KINDS);
+  });
+
+  test('an income is stored under a category the database holds', () => {
+    const names = ctx
+      .all("SELECT name FROM categories WHERE type = 'INCOME' AND is_active = 1")
+      .map((category) => category.name);
+    expect(names).toEqual(expect.arrayContaining(Object.values(STORED_INCOME_CATEGORIES)));
+  });
+
+  test('a voided income is offered among the voided ones only', async () => {
+    const zakat = store(['التبرعات النقدية', 'زكاة']);
+    ctx.run("UPDATE transactions SET voided_at = '2026-10-06' WHERE id = ?", [zakat.id]);
+    const [money] = (await list()).kinds;
+    const [voidedMoney] = (await list({ showVoided: true })).kinds;
+    expect(money.incomeTypes).not.toContain('زكاة');
+    expect(voidedMoney.incomeTypes).toContain('زكاة');
+  });
+
+  test('the expenses are offered by category, the fee refunds and older ones included', async () => {
+    store(['استرجاع رسوم', 'fee_payment'], 'EXPENSE');
+    const rent = store(['الإيجار', null], 'EXPENSE');
+    const { kinds, transactions } = await list({ type: 'EXPENSE' });
+    const categories = ctx.all(
+      "SELECT name FROM categories WHERE type = 'EXPENSE' AND is_active = 1",
+    );
+    expect(kinds.map((kind) => kind.category).sort()).toEqual(
+      [...categories.map((c) => c.name), 'استرجاع رسوم', 'الإيجار'].sort(),
+    );
+    expect(kinds.every((kind) => kind.incomeTypes.length === 0)).toBe(true);
+    expect(transactions).toHaveLength(2);
+    expect(ids(await list({ type: 'EXPENSE', category: 'الإيجار' }))).toEqual([rent.id]);
+  });
+
+  test('a row keeps its type as a code, and an expense its category, without an income type', async () => {
+    await add();
+    await add({ type: 'EXPENSE', category: 'نفقات متنوعة' });
+    const [income] = (await page({ page: 1 })).transactions;
+    const [expense] = (await page({ type: 'EXPENSE', page: 1 })).transactions;
+    expect(income.type).toBe('INCOME');
+    expect(expense).toMatchObject({
+      type: 'EXPENSE',
+      listed_category: 'نفقات متنوعة',
+      income_type: null,
+    });
   });
 });

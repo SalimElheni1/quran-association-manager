@@ -22,7 +22,7 @@ export function useFinancialSummary(period) {
     try {
       const data = await window.electronAPI.getFinancialSummary(period);
 
-      // Filter out specific payment type categories that shouldn't appear in "المداخيل حسب نوع الوصل"
+      // Filter out specific payment type categories that shouldn't appear in "المداخيل حسب نوع المدخول"
       // These are covered under "رسوم الطلاب" category
       const filteredIncomeByCategory =
         data.incomeByCategory?.filter((cat) => !['ANNUAL', 'MONTHLY'].includes(cat.category)) || [];

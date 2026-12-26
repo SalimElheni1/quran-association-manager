@@ -12,6 +12,7 @@ const {
   logout,
   login,
   dismissOnboarding,
+  tnd,
 } = require('./fixtures');
 
 // Deleting records keeps them (soft delete): their money stays in the reports, they leave the
@@ -168,9 +169,9 @@ test.describe('soft delete', () => {
     // Their charges and payment are back as they were
     await openFeesTab(page);
     const cells = feeRow(page, name).locator('td');
-    await expect(cells.nth(1)).toHaveText(`${ANNUAL_FEE.toFixed(2)} د.ت`);
-    await expect(cells.nth(2)).toHaveText('50.00 د.ت');
-    await expect(cells.nth(3)).toHaveText(`${(ANNUAL_FEE - 50).toFixed(2)} د.ت`);
+    await expect(cells.nth(1)).toHaveText(`${tnd(ANNUAL_FEE)} د.ت`);
+    await expect(cells.nth(2)).toHaveText(`${tnd(50)} د.ت`);
+    await expect(cells.nth(3)).toHaveText(`${tnd(ANNUAL_FEE - 50)} د.ت`);
   });
 
   test('a deleted student is left out of enrollment, attendance, counts and exports, and keeps their place', async ({

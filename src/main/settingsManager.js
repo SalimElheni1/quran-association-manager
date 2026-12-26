@@ -1,4 +1,4 @@
-const { internalGetSettingsHandler } = require('./handlers/settingsHandlers');
+const { internalGetSettingsHandler } = require('./services/settingsStore');
 const { log, error: logError } = require('./logger');
 
 let settingsCache = null;

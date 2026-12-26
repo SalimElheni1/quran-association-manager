@@ -141,13 +141,13 @@ function FinancialDashboard() {
           <Row className="mb-4">
             <Col md={6}>
               <CategoryChart
-                title="المداخيل حسب نوع الوصل"
+                title="المداخيل حسب نوع المدخول"
                 data={summary?.incomeByCategory || []}
                 variant="success"
               />
               {summary?.incomeByCategory?.length === 0 && summary?.totalIncome > 0 && (
                 <small className="text-muted d-block mt-2 text-center">
-                  تنبيه: لا توجد بيانات مفصلة. تأكد من إدخال نوع الوصل للتبرعات النقدية.
+                  تنبيه: لا توجد بيانات مفصلة. تأكد من إدخال نوع المدخول.
                 </small>
               )}
             </Col>

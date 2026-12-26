@@ -312,7 +312,11 @@ function wrapHandle(channel, handler, policy) {
     await startupMaintenance;
 
     const session = senderSession(event);
-    if (!session) throw new Error(ERRORS.AUTH_REQUIRED);
+    if (!session) {
+      // The session ended (sessionManager): the window goes back to the login page.
+      event.sender.send?.('force-logout');
+      throw new Error(ERRORS.AUTH_REQUIRED);
+    }
     const { roles } = session;
     if (policy.roles && !policy.roles.some((role) => roles.includes(role))) {
       throw new Error(ERRORS.FORBIDDEN);

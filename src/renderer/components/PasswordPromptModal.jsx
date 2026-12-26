@@ -20,20 +20,22 @@ const PasswordPromptModal = ({
     setBackupKey('');
   };
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && password) {
-      handleConfirm();
-    }
+  // Enter in a field confirms; on a button it presses that button. The window opens from inside
+  // other forms: its submit is not theirs.
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (password) handleConfirm();
   };
 
   return (
-    <Modal show={show} onHide={onHide} centered onKeyPress={handleKeyPress} backdrop="static">
-      <Modal.Header closeButton>
-        <Modal.Title>{title}</Modal.Title>
-      </Modal.Header>
-      <Modal.Body>
-        <p>{body}</p>
-        <Form>
+    <Modal show={show} onHide={onHide} centered backdrop="static">
+      <Form onSubmit={handleSubmit}>
+        <Modal.Header closeButton>
+          <Modal.Title>{title}</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <p>{body}</p>
           <PasswordInput
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -50,16 +52,16 @@ const PasswordPromptModal = ({
               placeholder={backupKeyPlaceholder}
             />
           )}
-        </Form>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button variant="secondary" onClick={onHide}>
-          إلغاء
-        </Button>
-        <Button variant="primary" onClick={handleConfirm} disabled={!password}>
-          تأكيد
-        </Button>
-      </Modal.Footer>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={onHide}>
+            إلغاء
+          </Button>
+          <Button type="submit" variant="primary" disabled={!password}>
+            تأكيد
+          </Button>
+        </Modal.Footer>
+      </Form>
     </Modal>
   );
 };

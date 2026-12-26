@@ -5,6 +5,8 @@ const path = require('path');
 jest.mock('fs', () => ({
   promises: {
     writeFile: jest.fn().mockResolvedValue(),
+    rename: jest.fn().mockResolvedValue(),
+    rm: jest.fn().mockResolvedValue(),
     stat: jest.fn().mockResolvedValue({ size: 123 }),
   },
   statSync: jest.fn(),

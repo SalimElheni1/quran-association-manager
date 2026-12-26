@@ -3,11 +3,13 @@ const {
   expect,
   navigate,
   modal,
+  confirmDialog,
   expectNoModal,
   expectToast,
   logout,
   login,
   setAppDate,
+  tnd,
 } = require('./fixtures');
 
 const MONTHLY_FEE = 15;
@@ -26,13 +28,15 @@ function yearsAgo(years) {
   ).padStart(2, '0')}`;
 }
 
-async function setMonthlyFee(page, amount) {
+async function setBranchFee(page, field, amount) {
   await navigate(page, 'الإعدادات');
   await page.getByRole('tab', { name: 'إعدادات الرسوم' }).click();
-  await page.locator('input[name="standard_monthly_fee"]').fill(String(amount));
+  await page.locator(`input[name="${field}"]`).fill(String(amount));
   await page.getByRole('button', { name: 'حفظ جميع التغييرات' }).click();
   await expectToast(page, 'success', /تم تحديث الإعدادات بنجاح/);
 }
+
+const setMonthlyFee = (page, amount) => setBranchFee(page, 'standard_monthly_fee', amount);
 
 async function addStudent(page, name) {
   await navigate(page, 'شؤون الطلاب');
@@ -59,6 +63,36 @@ async function addClass(page, name, specialFee) {
     await form.locator('#customMonthlyFee').check();
     await form.locator('input[name="monthly_fee"]').fill(String(specialFee));
   }
+  await form.getByRole('button', { name: 'إضافة الفصل' }).click();
+  await expectToast(page, 'success', `تمت إضافة الفصل "${name}" بنجاح!`);
+  await expectNoModal(page);
+}
+
+/** An active class of a new age group (6 to 11 years) that pays yearly. */
+async function addYearlyClass(page, name, yearlyFee) {
+  const ageGroup = 'حفظة سنوي';
+  await navigate(page, 'الإعدادات');
+  await page.getByRole('tab', { name: 'فئات عمرية' }).click();
+  await page.locator('.tab-pane.active').getByRole('button', { name: 'إضافة فئة جديدة' }).click();
+  await modal(page).locator('input[name="name"]').fill(ageGroup);
+  await modal(page).locator('select[name="gender"]').selectOption('any');
+  await modal(page).locator('input[name="min_age"]').fill('6');
+  await modal(page).locator('input[name="max_age"]').fill('11');
+  await modal(page).locator('select[name="payment_frequency"]').selectOption('ANNUAL');
+  if (yearlyFee) await modal(page).locator('input[name="class_year_fee"]').fill(String(yearlyFee));
+  await modal(page).getByRole('button', { name: 'حفظ' }).click();
+  await expectToast(page, 'success', 'تم إنشاء الفئة العمرية بنجاح.');
+  await expectNoModal(page);
+
+  await navigate(page, 'الفصول الدراسية');
+  await page.getByRole('button', { name: 'إضافة فصل' }).click();
+  const form = modal(page);
+  await form.locator('input[name="name"]').fill(name);
+  const option = form.locator('select[name="age_group_id"] option', { hasText: ageGroup });
+  await form
+    .locator('select[name="age_group_id"]')
+    .selectOption(await option.getAttribute('value'));
+  await form.locator('select[name="status"]').selectOption('active');
   await form.getByRole('button', { name: 'إضافة الفصل' }).click();
   await expectToast(page, 'success', `تمت إضافة الفصل "${name}" بنجاح!`);
   await expectNoModal(page);
@@ -113,19 +147,19 @@ test.describe('monthly student fees', () => {
   }) => {
     await generateCharges(page);
 
-    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
     // Active paying students not enrolled in any class still pay the standard monthly fee.
-    await expect(dueCell(page, NOT_ENROLLED)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, NOT_ENROLLED)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
     // A class with its own monthly fee replaces the standard fee.
-    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${SPECIAL_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${tnd(SPECIAL_FEE)} د.ت`);
   });
 
   test('generating again does not bill the same month twice', async ({ authedPage: page }) => {
     await generateCharges(page);
     await generateCharges(page);
 
-    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
-    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${SPECIAL_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
+    await expect(dueCell(page, IN_SPECIAL_CLASS)).toHaveText(`${tnd(SPECIAL_FEE)} د.ت`);
   });
 
   test('paying the monthly fee settles it', async ({ authedPage: page }) => {
@@ -138,7 +172,7 @@ test.describe('monthly student fees', () => {
     await expectToast(page, 'success', 'تم تسجيل الدفعة بنجاح');
     await expectNoModal(page);
 
-    await expect(row.locator('td').nth(3)).toHaveText('0.00 د.ت');
+    await expect(row.locator('td').nth(3)).toHaveText(`${tnd(0)} د.ت`);
     await expect(row.locator('td').nth(4)).toHaveText('مدفوع');
   });
 
@@ -146,40 +180,57 @@ test.describe('monthly student fees', () => {
     authedPage: page,
   }) => {
     const student = 'منصور بن طه القلعي';
-    await navigate(page, 'الإعدادات');
-    await page.getByRole('tab', { name: 'فئات عمرية' }).click();
-    const pane = page.locator('.tab-pane.active');
-    await pane.getByRole('button', { name: 'إضافة فئة جديدة' }).click();
-    await modal(page).locator('input[name="name"]').fill('حفظة سنوي');
-    await modal(page).locator('select[name="gender"]').selectOption('any');
-    await modal(page).locator('input[name="min_age"]').fill('6');
-    await modal(page).locator('input[name="max_age"]').fill('11');
-    await modal(page).locator('select[name="payment_frequency"]').selectOption('ANNUAL');
-    await modal(page).getByRole('button', { name: 'حفظ' }).click();
-    await expectToast(page, 'success', 'تم إنشاء الفئة العمرية بنجاح.');
-    await expectNoModal(page);
-
     await addStudent(page, student);
-    await navigate(page, 'الفصول الدراسية');
-    await page.getByRole('button', { name: 'إضافة فصل' }).click();
-    const form = modal(page);
-    await form.locator('input[name="name"]').fill('حلقة الدفع السنوي');
-    const option = form.locator('select[name="age_group_id"] option', { hasText: 'حفظة سنوي' });
-    await form
-      .locator('select[name="age_group_id"]')
-      .selectOption(await option.getAttribute('value'));
-    await form.locator('select[name="status"]').selectOption('active');
-    await form.getByRole('button', { name: 'إضافة الفصل' }).click();
-    await expectToast(page, 'success', 'تمت إضافة الفصل "حلقة الدفع السنوي" بنجاح!');
-    await expectNoModal(page);
+    await addYearlyClass(page, 'حلقة الدفع السنوي');
     await enroll(page, 'حلقة الدفع السنوي', student);
 
     await generateCharges(page);
 
-    // No annual fee is configured in this test, so nothing is owed.
-    await expect(dueCell(page, student)).toHaveText('0.00 د.ت');
+    // Neither a registration fee nor a yearly fee is set in this test, so nothing is owed.
+    await expect(dueCell(page, student)).toHaveText(`${tnd(0)} د.ت`);
     // The students on monthly billing are still charged.
-    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
+    await expect(dueCell(page, IN_STANDARD_CLASS)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
+  });
+
+  test('a class paid yearly asks for the registration fee and the year, and nothing more once it is deleted', async ({
+    authedPage: page,
+  }) => {
+    const student = 'منصور بن طه القلعي';
+    const className = 'حلقة الدفع السنوي';
+    const registrationFee = 20;
+    const yearlyFee = 300;
+    const both = registrationFee + yearlyFee;
+    await setBranchFee(page, 'annual_fee', registrationFee);
+    await addStudent(page, student);
+    await addYearlyClass(page, className, yearlyFee);
+    await enroll(page, className, student);
+    await generateCharges(page);
+    await expect(dueCell(page, student)).toHaveText(`${tnd(both)} د.ت`);
+
+    const row = page.locator('.tab-pane.active tbody tr', { hasText: student });
+    await row.locator('button[title="عرض التفاصيل"]').click();
+    const charges = modal(page).locator('table').first().locator('tbody tr');
+    await expect(charges).toHaveCount(2);
+    await expect(charges.nth(0)).toContainText('معلوم الترسيم');
+    await expect(charges.nth(0)).toContainText(`${tnd(registrationFee)} د.ت`);
+    await expect(charges.nth(1)).toContainText('رسوم الفصل السنوية');
+    await expect(charges.nth(1)).toContainText(`${tnd(yearlyFee)} د.ت`);
+    await modal(page).getByRole('button', { name: 'إغلاق', exact: true }).click();
+    await expectNoModal(page);
+    await pay(page, student, both, 'YEAR-001');
+
+    await navigate(page, 'الفصول الدراسية');
+    await page
+      .locator('tbody tr', { hasText: className })
+      .getByRole('button', { name: 'حذف الفصل' })
+      .click();
+    await confirmDialog(page, 'نعم، حذف');
+    await expectToast(page, 'success', `تم حذف الفصل "${className}" بنجاح.`);
+    await generateCharges(page);
+
+    await expect(dueCell(page, student)).toHaveText(`${tnd(both)} د.ت`);
+    await expect(row.locator('td').nth(3)).toHaveText(`${tnd(0)} د.ت`);
+    await expect(row.locator('td').nth(4)).toHaveText('مدفوع');
   });
 });
 
@@ -221,9 +272,9 @@ test.describe('overpayment credit', () => {
     // November: the 5 of credit plus 10 cash settle the new month
     await moveTo(electronApp, page, '2026-11-05T09:00:00');
     await generateCharges(page);
-    await expect(cells().nth(1)).toHaveText(`${(2 * MONTHLY_FEE).toFixed(2)} د.ت`);
+    await expect(cells().nth(1)).toHaveText(`${tnd(2 * MONTHLY_FEE)} د.ت`);
     await pay(page, name, 10, 'CREDIT-2');
-    await expect(cells().nth(3)).toHaveText('0.00 د.ت');
+    await expect(cells().nth(3)).toHaveText(`${tnd(0)} د.ت`);
 
     // Voiding the November payment reopens November but keeps the credit it had used:
     // 30 due - 15 paid - 5 credit = 10 (the credit used to be lost, leaving 15)
@@ -244,7 +295,7 @@ test.describe('overpayment credit', () => {
     await modal(page).getByRole('button', { name: 'إلغاء', exact: true }).click();
     await expectNoModal(page);
 
-    await expect(cells().nth(2)).toHaveText(`${MONTHLY_FEE.toFixed(2)} د.ت`);
-    await expect(cells().nth(3)).toHaveText('10.00 د.ت');
+    await expect(cells().nth(2)).toHaveText(`${tnd(MONTHLY_FEE)} د.ت`);
+    await expect(cells().nth(3)).toHaveText(`${tnd(10)} د.ت`);
   });
 });

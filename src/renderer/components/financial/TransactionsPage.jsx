@@ -9,9 +9,15 @@ import VoucherPrintModal from '@renderer/components/financial/VoucherPrintModal'
 import ConfirmationModal from '@renderer/components/common/ConfirmationModal';
 import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
 import { useTransactions } from '@renderer/hooks/useTransactions';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
+import {
+  describeItemThatLeft,
+  describeItemToLeave,
+  ITEM_NOT_FOUND_MESSAGE,
+} from '@renderer/utils/inKindDonation';
 import { error as logError } from '@renderer/utils/logger';
 import ExportIcon from '@renderer/components/icons/ExportIcon';
 import ImportIcon from '@renderer/components/icons/ImportIcon';
@@ -21,6 +27,7 @@ const EXPORT_FIELDS = [
   { key: 'description', label: 'الوصف' },
   { key: 'amount', label: 'المبلغ' },
   { key: 'category_name', label: 'الفئة' },
+  { key: 'income_type', label: 'نوع المدخول' },
   { key: 'payment_method', label: 'طريقة الدفع' },
 ];
 
@@ -31,6 +38,7 @@ export const TRANSACTION_PAGES = {
     one: 'المدخول', // «تم إضافة المدخول بنجاح»
     addLabel: 'إضافة مدخول',
     exportType: 'income',
+    exportFields: EXPORT_FIELDS,
     importType: 'المداخيل',
     defaultCategory: 'التبرعات النقدية',
     customTitle: 'إضافة مدخول',
@@ -41,6 +49,7 @@ export const TRANSACTION_PAGES = {
     one: 'المصروف',
     addLabel: 'إضافة مصروف',
     exportType: 'expenses',
+    exportFields: EXPORT_FIELDS.filter((field) => field.key !== 'income_type'),
     importType: 'المصاريف',
     voidedSwitchId: 'expense-show-voided',
   },
@@ -63,7 +72,7 @@ function TransactionsPage({ type }) {
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printTransaction, setPrintTransaction] = useState(null);
 
-  const { transactions, pagination, loading, error, refresh } = useTransactions(filters);
+  const { transactions, pagination, kinds, loading, error, refresh } = useTransactions(filters);
 
   // A page past the end (its last row voided, or fewer rows after a reload) moves to the last one.
   useEffect(() => {
@@ -72,25 +81,14 @@ function TransactionsPage({ type }) {
     }
   }, [pagination, filters.page]);
 
-  // Listen for import completion events and financial data changes to refresh data
-  useEffect(() => {
-    const handleImportCompleted = (payload) => {
-      // Refresh when this page's data was imported (its UI sheet name, e.g. 'المداخيل')
-      if (payload.sheets && payload.sheets.includes(page.importType)) {
-        refresh();
-      }
-    };
+  // This page's data was imported (its UI sheet name, e.g. 'المداخيل')
+  useImportCompleted(page.importType, refresh);
 
+  useEffect(() => {
     const handleDataChange = () => refresh();
     window.addEventListener('financial-data-changed', handleDataChange);
-
-    const unsubscribe = window.electronAPI.onImportCompleted(handleImportCompleted);
-
-    return () => {
-      window.removeEventListener('financial-data-changed', handleDataChange);
-      unsubscribe();
-    };
-  }, [refresh, page.importType]);
+    return () => window.removeEventListener('financial-data-changed', handleDataChange);
+  }, [refresh]);
 
   const handleAdd = () => {
     setSelectedTransaction(null);
@@ -137,8 +135,13 @@ function TransactionsPage({ type }) {
     if (!transactionToDelete) return;
 
     try {
-      await window.electronAPI.deleteTransaction(transactionToDelete.id || transactionToDelete);
-      toast.success(`تم إلغاء ${page.one} بنجاح`);
+      const result = await window.electronAPI.deleteTransaction(
+        transactionToDelete.id || transactionToDelete,
+      );
+      // An in-kind donation takes what it brought out of the inventory with it.
+      const itemThatLeft = describeItemThatLeft(result?.stock);
+      toast.success(`تم إلغاء ${page.one} بنجاح${itemThatLeft && `. ${itemThatLeft}`}`);
+      if (result?.stock?.found === false) toast.warning(ITEM_NOT_FOUND_MESSAGE);
       refresh();
       window.dispatchEvent(new Event('financial-data-changed'));
     } catch (err) {
@@ -177,7 +180,7 @@ function TransactionsPage({ type }) {
 
       <Card>
         <Card.Body>
-          <TransactionFilters type={type} filters={filters} onChange={setFilters} />
+          <TransactionFilters type={type} filters={filters} kinds={kinds} onChange={setFilters} />
           <div className="d-flex justify-content-end mb-2">
             <ShowDeletedSwitch
               id={page.voidedSwitchId}
@@ -238,7 +241,7 @@ function TransactionsPage({ type }) {
         handleClose={() => setShowDeleteModal(false)}
         handleConfirm={confirmDelete}
         title={`تأكيد إلغاء ${page.one}`}
-        body={`هل أنت متأكد من رغبتك في إلغاء هذا ${page.one}؟ يبقى في السجل مع علامة «ملغاة» ولا يُحتسب بعد الآن في المجاميع والتقارير.`}
+        body={`هل أنت متأكد من رغبتك في إلغاء هذا ${page.one}؟ يبقى في السجل مع علامة «ملغاة» ولا يُحتسب بعد الآن في المجاميع والتقارير. ${describeItemToLeave(transactionToDelete)}`}
         confirmVariant="danger"
         confirmText="نعم، إلغاء"
       />
@@ -247,7 +250,7 @@ function TransactionsPage({ type }) {
         show={showExportModal}
         handleClose={() => setShowExportModal(false)}
         exportType={page.exportType}
-        fields={EXPORT_FIELDS}
+        fields={page.exportFields}
         title={`تصدير ${page.title}`}
       />
 

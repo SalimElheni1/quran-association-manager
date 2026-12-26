@@ -8,6 +8,7 @@ import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
 import { toast } from 'react-toastify';
 import { error as logError } from '@renderer/utils/logger';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import { formatTND } from '@renderer/utils/money';
@@ -79,19 +80,14 @@ function InventoryTab() {
     fetchItems();
   }, [fetchItems]);
 
-  // Listen for import completion events to refresh data
+  useImportCompleted('الجرد', fetchItems);
+
+  // The tab stays open behind the others: an in-kind donation cancelled in the income tab takes its
+  // item out of this list.
   useEffect(() => {
-    const handleImportCompleted = (payload) => {
-      // Check if inventory data was imported (UI sheet name is 'الجرد')
-      if (payload.sheets && payload.sheets.includes('الجرد')) {
-        fetchItems();
-      }
-    };
-
-    const unsubscribe = window.electronAPI.onImportCompleted(handleImportCompleted);
-
-    return unsubscribe;
-  }, []);
+    window.addEventListener('financial-data-changed', fetchItems);
+    return () => window.removeEventListener('financial-data-changed', fetchItems);
+  }, [fetchItems]);
 
   const handleAddItem = () => {
     setSelectedItem(null);
@@ -169,9 +165,8 @@ function InventoryTab() {
       await window.electronAPI.addInKindDonation({ transaction: data, item: inventoryData });
 
       toast.success('تم إضافة التبرع العيني بنجاح');
-      window.dispatchEvent(new Event('financial-data-changed'));
+      window.dispatchEvent(new Event('financial-data-changed')); // this list reloads too
       setShowInKindModal(false);
-      fetchItems();
     } catch (err) {
       logError('Error saving in-kind donation:', err);
       toast.error(err.message || 'فشل في حفظ التبرع العيني');

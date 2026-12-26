@@ -18,6 +18,8 @@ jest.mock('pizzip', () => {
 jest.mock('fs', () => ({
   promises: {
     writeFile: jest.fn().mockResolvedValue(),
+    rename: jest.fn().mockResolvedValue(),
+    rm: jest.fn().mockResolvedValue(),
     stat: jest.fn().mockResolvedValue({ size: 100 }),
   },
   existsSync: jest.fn().mockReturnValue(false),
@@ -78,12 +80,46 @@ describe('Backup Manager', () => {
         type: 'nodebuffer',
         compression: 'DEFLATE',
       });
-      expect(fs.writeFile).toHaveBeenCalledWith(backupFilePath, expect.any(Buffer));
+      // Written beside the target first, so a failed backup never damages an earlier file.
+      expect(fs.writeFile).toHaveBeenCalledWith(`${backupFilePath}.partial`, expect.any(Buffer), {
+        flush: true,
+      });
+      expect(fs.rename).toHaveBeenCalledWith(`${backupFilePath}.partial`, backupFilePath);
       expect(mockStore.set).toHaveBeenCalledWith(
         'last_backup_status',
         expect.objectContaining({ success: true }),
       );
       expect(result.success).toBe(true);
+    });
+
+    it('leaves out the old names of renumbered migrations, and keeps those it does not know', async () => {
+      keyManager.getDbSalt.mockReturnValue(mockSalt);
+      const names = [
+        '011-create-inventory-tables.sql', // 1.0.1-beta to 1.1.0
+        '012-create-inventory-tables.sql',
+        '999-from-a-newer-version.sql',
+      ];
+      db.allQuery.mockImplementation(async (sql) =>
+        sql.startsWith('SELECT name FROM migrations') ? names.map((name) => ({ name })) : [],
+      );
+
+      await runBackup(mockSettings, backupFilePath);
+
+      const [firstLine] = PizZip.mockInstance.file.mock.calls[0][1].split('\n');
+      // An older app must be able to tell that the backup comes from a newer one.
+      expect(firstLine).toBe(
+        '-- qdb-migrations: ["012-create-inventory-tables.sql","999-from-a-newer-version.sql"]',
+      );
+    });
+
+    it('tries again when Windows says that the file is in use', async () => {
+      keyManager.getDbSalt.mockReturnValue(mockSalt);
+      fs.rename.mockRejectedValueOnce(Object.assign(new Error('in use'), { code: 'EPERM' }));
+
+      const result = await runBackup(mockSettings, backupFilePath);
+
+      expect(result.success).toBe(true);
+      expect(fs.rename).toHaveBeenCalledTimes(2);
     });
 
     it('should call getDbSalt to ensure salt exists', async () => {

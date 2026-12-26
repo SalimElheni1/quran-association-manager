@@ -4,10 +4,8 @@
 // parts leaves it unpaid with nothing paid, and an amount finer than a millime is refused.
 
 const { useFeeWorld } = require('./helpers/feeWorld');
-const {
-  recordStudentPayment,
-  triggerChargeRegenerationForStudent,
-} = require('../../src/main/handlers/studentFeeHandlers');
+const { recordStudentPayment } = require('../../src/main/services/fees/feePayments');
+const { triggerChargeRegenerationForStudent } = require('../../src/main/services/fees/chargeSync');
 
 const ctx = useFeeWorld();
 

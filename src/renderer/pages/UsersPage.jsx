@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Table, Button, Spinner, Badge, Form, InputGroup } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import '@renderer/styles/StudentsPage.css'; // Reuse styles
@@ -8,6 +8,8 @@ import TablePagination from '@renderer/components/common/TablePagination';
 import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
 import { error as logError } from '@renderer/utils/logger';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
+import { usePagedList } from '@renderer/hooks/usePagedList';
 import { usePermissions } from '@renderer/hooks/usePermissions';
 import { PERMISSIONS } from '@renderer/utils/permissions';
 import TrashIcon from '@renderer/components/icons/TrashIcon';
@@ -31,8 +33,6 @@ const adminsFields = [
 
 function UsersPage() {
   const { hasPermission } = usePermissions();
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -40,96 +40,18 @@ function UsersPage() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
 
-  // Pagination states
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [roleFilter, setRoleFilter] = useState('all');
-  const [showDeleted, setShowDeleted] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [totalUsers, setTotalUsers] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
+  const list = usePagedList({
+    load: (query) => window.electronAPI.getUsers(query),
+    itemsKey: 'users',
+    initialFilters: { statusFilter: 'all', roleFilter: 'all', showDeleted: false },
+    errorMessage: 'فشل في تحميل بيانات المستخدمين.',
+  });
+  const { items: users, loading, reload: fetchUsers, filters, setFilter, showDeleted } = list;
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, statusFilter, roleFilter, showDeleted]);
-
-  const fetchUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const filters = {
-        searchTerm,
-        statusFilter,
-        roleFilter,
-        showDeleted,
-        page: currentPage,
-        limit: pageSize,
-      };
-      const result = await window.electronAPI.getUsers(filters);
-      if (result && result.users) {
-        setUsers(result.users);
-        setTotalUsers(result.total);
-        setTotalPages(result.totalPages);
-      } else {
-        setUsers(result);
-        setTotalUsers(result.length);
-        setTotalPages(1);
-      }
-    } catch (err) {
-      logError('Error fetching users:', err);
-      toast.error('فشل في تحميل بيانات المستخدمين.');
-    } finally {
-      setLoading(false);
-    }
-  }, [searchTerm, statusFilter, roleFilter, showDeleted, currentPage, pageSize]);
-
-  useEffect(() => {
+  useImportCompleted(['المستخدمون', 'المستخدمين'], () => {
     fetchUsers();
-  }, [fetchUsers]);
-
-  // Subscribe to import completion events (IPC via preload preferred, DOM fallback supported)
-  useEffect(() => {
-    const domHandler = (e) => {
-      try {
-        const sheets = e?.detail?.sheets || [];
-        if (sheets.includes('المستخدمون') || sheets.includes('المستخدمين')) {
-          fetchUsers();
-          toast.info('تم تحديث قائمة المستخدمين بعد الاستيراد.');
-        }
-      } catch (err) {
-        logError('Error handling DOM import-completed in UsersPage:', err);
-      }
-    };
-
-    let unsubscribe = null;
-    try {
-      if (window.electronAPI && typeof window.electronAPI.onImportCompleted === 'function') {
-        unsubscribe = window.electronAPI.onImportCompleted((payload) => {
-          try {
-            const sheets = payload?.sheets || [];
-            if (sheets.includes('المستخدمون') || sheets.includes('المستخدمين')) {
-              fetchUsers();
-              toast.info('تم تحديث قائمة المستخدمين بعد الاستيراد.');
-            }
-          } catch (err) {
-            logError('Error handling import-completed IPC payload in UsersPage:', err);
-          }
-        });
-      }
-    } catch (err) {
-      logError('Failed to register import completion IPC listener in UsersPage:', err);
-    }
-
-    window.addEventListener('app:import-completed', domHandler);
-    return () => {
-      window.removeEventListener('app:import-completed', domHandler);
-      try {
-        if (typeof unsubscribe === 'function') unsubscribe();
-      } catch (e) {
-        /* ignore */
-      }
-    };
-  }, [fetchUsers]);
+    toast.info('تم تحديث قائمة المستخدمين بعد الاستيراد.');
+  });
 
   const handleSaveSuccess = () => {
     setShowUserModal(false);
@@ -230,15 +152,15 @@ function UsersPage() {
           <Form.Control
             type="search"
             placeholder="البحث بالاسم أو الرقم التعريفي..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            value={filters.searchTerm}
+            onChange={(e) => setFilter('searchTerm', e.target.value)}
           />
         </InputGroup>
         <div className="filter-controls">
           <Form.Select
             aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            value={filters.statusFilter}
+            onChange={(e) => setFilter('statusFilter', e.target.value)}
             className="filter-select"
           >
             <option value="all">الحالة (الكل)</option>
@@ -247,8 +169,8 @@ function UsersPage() {
           </Form.Select>
           <Form.Select
             aria-label="Filter by role"
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            value={filters.roleFilter}
+            onChange={(e) => setFilter('roleFilter', e.target.value)}
             className="filter-select"
           >
             <option value="all">الدور (الكل)</option>
@@ -261,7 +183,7 @@ function UsersPage() {
             <ShowDeletedSwitch
               id="users-show-deleted"
               checked={showDeleted}
-              onChange={setShowDeleted}
+              onChange={(value) => setFilter('showDeleted', value)}
             />
           )}
         </div>
@@ -289,7 +211,7 @@ function UsersPage() {
               {users.length > 0 ? (
                 users.map((user, index) => (
                   <tr key={user.id}>
-                    <td>{(currentPage - 1) * pageSize + index + 1}</td>
+                    <td>{list.firstNumber + index}</td>
                     <td>{user.matricule}</td>
                     <td>{`${user.first_name || ''} ${user.last_name || ''}`}</td>
                     <td>{user.username}</td>
@@ -359,17 +281,7 @@ function UsersPage() {
             </tbody>
           </Table>
 
-          <TablePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalItems={totalUsers}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(newPageSize, newPage) => {
-              setPageSize(newPageSize);
-              setCurrentPage(newPage);
-            }}
-          />
+          <TablePagination {...list.pagination} />
         </div>
       )}
       <UserFormModal

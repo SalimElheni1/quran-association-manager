@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
+import ErrorBoundary from '@renderer/components/ErrorBoundary';
 import Sidebar from '@renderer/components/Sidebar';
 import MenuIcon from '@renderer/components/icons/MenuIcon';
 import '@renderer/styles/Layout.css';
@@ -7,6 +8,7 @@ import OnboardingGuide from '@renderer/components/OnboardingGuide';
 import TransferKeyRequiredPrompt from '@renderer/components/settings/TransferKeyRequiredPrompt';
 
 function MainLayout() {
+  const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem('sidebar-collapsed') === '1',
   );
@@ -49,7 +51,9 @@ function MainLayout() {
           <span className="topbar-title">منصة الرابطة — إدارة القرآن الكريم</span>
         </header>
         <main className="content-area">
-          <Outlet />
+          <ErrorBoundary key={pathname}>
+            <Outlet />
+          </ErrorBoundary>
           <OnboardingGuide />
           <TransferKeyRequiredPrompt />
         </main>

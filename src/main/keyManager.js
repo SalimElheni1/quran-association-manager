@@ -3,7 +3,12 @@ const fs = require('fs');
 const path = require('path');
 const Store = require('electron-store');
 const { log, error: logError } = require('./logger');
-const { writeFileDurably, readJsonStoreFile, quarantineFile } = require('./storeFileGuard');
+const {
+  writeFileDurably,
+  readJsonStoreFile,
+  quarantineFile,
+  quarantineIfCorrupt,
+} = require('./storeFileGuard');
 
 // SEC-03: legacy hardcoded protector. Kept ONLY to decrypt store files written
 // by previous versions during the one-time migration to safeStorage. The live
@@ -18,15 +23,43 @@ const DB_SALT_NAME = 'db-salt';
 
 const BLOB_PREFIX = 'enc:v1:';
 
-// Store for the salt used in password hashing and other crypto operations.
+// Store for the database salt. Nothing depends on its value any more: passwords are hashed by
+// bcrypt, which keeps its own salt in each hash, and the database key is random. It is still
+// written into every backup, because restoring one requires it (importManager.js).
 // Never encrypted (the salt is portable by design — it travels in backups).
-const saltStore = new Store({ name: SALT_STORE_NAME });
+// Opened on first use, not when this module loads: see getSaltStore.
+let saltStore = null;
 
 // Store for the database encryption key. The key value is always stored as a
 // safeStorage-encrypted blob (OS-level protection: DPAPI / Keychain / libsecret).
 // Created lazily: a legacy store file (encrypted with the old hardcoded key)
 // must be migrated to the new format before the plain store can be opened.
 let keyStore = null;
+
+/**
+ * Opens the salt store on first use. An unreadable file (empty or NUL bytes after a power cut)
+ * is moved aside first, since electron-store throws on it; getDbSalt() then makes a new salt,
+ * which is safe (see saltStore). It was opened when this module loaded, so a damaged file
+ * stopped every launch.
+ * @returns {Store}
+ */
+function getSaltStore() {
+  if (saltStore) return saltStore;
+  try {
+    const { app } = require('electron');
+    const movedTo = quarantineIfCorrupt(
+      path.join(app.getPath('userData'), `${SALT_STORE_NAME}.json`),
+    );
+    if (movedTo) {
+      logError(`The file ${SALT_STORE_NAME}.json was damaged and was moved to ${movedTo}.`);
+    }
+  } catch (error) {
+    // The store below opens the file itself, and reports it if it cannot be read.
+    logError(`Could not check the file ${SALT_STORE_NAME}.json:`, error);
+  }
+  saltStore = new Store({ name: SALT_STORE_NAME });
+  return saltStore;
+}
 
 function getSafeStorage() {
   try {
@@ -97,7 +130,7 @@ function replaceStoreFile(filePath, data) {
 
 /** Where the key store file lives (it cannot be asked of a store that fails to open). */
 function keyStoreFilePath() {
-  return path.join(path.dirname(saltStore.path), `${KEY_STORE_NAME}.json`);
+  return path.join(path.dirname(getSaltStore().path), `${KEY_STORE_NAME}.json`);
 }
 
 /** The backup copy kept next to a key store file: db-secure-config.backup.json. */
@@ -307,12 +340,12 @@ function getDbKey() {
  * @returns {string} The database salt as a hex string.
  */
 function getDbSalt() {
-  let salt = saltStore.get(DB_SALT_NAME);
+  let salt = getSaltStore().get(DB_SALT_NAME);
 
   if (!salt) {
     log('No database salt found. Generating a new one.');
     salt = crypto.randomBytes(16).toString('hex');
-    saltStore.set(DB_SALT_NAME, salt);
+    getSaltStore().set(DB_SALT_NAME, salt);
     log('New database salt generated and stored.');
   }
 
@@ -329,7 +362,7 @@ function setDbSalt(newSalt) {
     logError('setDbSalt received an invalid or missing salt.');
     return;
   }
-  saltStore.set(DB_SALT_NAME, newSalt);
+  getSaltStore().set(DB_SALT_NAME, newSalt);
   log('Database salt has been updated.');
 }
 
@@ -338,7 +371,7 @@ function setDbSalt(newSalt) {
  * @returns {string} The absolute path to the salt config file.
  */
 function getSaltConfigPath() {
-  return saltStore.path;
+  return getSaltStore().path;
 }
 
 const HEX_KEY_PATTERN = /^[0-9a-f]{64}$/i;

@@ -7,6 +7,7 @@ const { addStudent, addAgeGroup, addClass } = require('./fixtures');
 const { registerStudentHandlers } = require('../../../src/main/handlers/studentHandlers');
 const { registerClassHandlers } = require('../../../src/main/handlers/classHandlers');
 const { registerSettingsHandlers } = require('../../../src/main/handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('../../../src/main/handlers/ageGroupHandlers');
 const { registerStudentFeeHandlers } = require('../../../src/main/handlers/studentFeeHandlers');
 const { registerFinancialHandlers } = require('../../../src/main/handlers/financialHandlers');
 
@@ -18,6 +19,7 @@ function useFeeWorld() {
       // settings:update is not used (it starts the 24h schedulers); fee settings are written
       // with ctx.setSettings. The no-op is the settings-cache refresh it would call.
       () => registerSettingsHandlers(async () => {}),
+      registerAgeGroupHandlers,
       registerStudentFeeHandlers,
       registerFinancialHandlers,
     ],

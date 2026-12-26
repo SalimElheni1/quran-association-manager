@@ -123,10 +123,8 @@ const { requireRoles } = require('./authMiddleware');
 const sessionManager = require('./sessionManager');
 const { installIpcGuard, holdProtectedChannelsUntil } = require('./ipcSecurity');
 const { IMAGE_EXTENSIONS, isSafeRelativePath, findImageFile } = require('./imagePaths');
-const {
-  registerFinancialHandlers,
-  recomputeAccountBalances,
-} = require('./handlers/financialHandlers');
+const { registerFinancialHandlers } = require('./handlers/financialHandlers');
+const { recomputeAccountBalances } = require('./services/finance/accounts');
 const { registerStudentFeeHandlers } = require('./handlers/studentFeeHandlers');
 const { registerFinancialWordExportHandlers } = require('./services/financialWordExportService');
 const { registerFinancialExportHandlers } = require('./services/financialExportService');
@@ -140,6 +138,7 @@ const { registerUserHandlers } = require('./handlers/userHandlers');
 const { registerAttendanceHandlers } = require('./handlers/attendanceHandlers');
 const { registerAuthHandlers } = require('./handlers/authHandlers');
 const { registerSettingsHandlers } = require('./handlers/settingsHandlers');
+const { registerAgeGroupHandlers } = require('./handlers/ageGroupHandlers');
 const { registerDashboardHandlers } = require('./handlers/dashboardHandlers');
 const { registerSystemHandlers } = require('./handlers/systemHandlers');
 const { registerUpdateHandlers } = require('./handlers/updateHandlers');
@@ -497,6 +496,7 @@ const initializeApp = async () => {
     registerAttendanceHandlers();
     registerAuthHandlers();
     registerSettingsHandlers(refreshSettings);
+    registerAgeGroupHandlers();
     registerDashboardHandlers();
     registerSystemHandlers();
     registerUpdateHandlers();

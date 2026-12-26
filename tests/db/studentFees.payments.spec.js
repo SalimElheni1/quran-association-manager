@@ -3,6 +3,7 @@
 // gives back any credit it used and keeps it in history.
 
 const { useFeeWorld } = require('./helpers/feeWorld');
+const { fetchExportData } = require('../../src/main/exportManager');
 
 const ctx = useFeeWorld();
 
@@ -318,6 +319,18 @@ describe('refunding a payment', () => {
       created_by_user_id: ctx.user.id,
     });
     expect(ctx.accountBalance()).toBe(0);
+  });
+
+  test('a refunded payment is left out of the fees export, which adds up to the money kept', async () => {
+    const studentId = await octoberStudent();
+    await ctx.pay(studentId, 100, { receipt_number: '1' });
+    const mistake = await ctx.pay(studentId, 30, { receipt_number: '2' });
+    await ctx.invoke('student-fees:refundPayment', { paymentId: mistake.id });
+
+    const fields = ['amount', 'receipt_number'];
+    const rows = await fetchExportData({ type: 'student-fees', fields, options: {} });
+
+    expect(rows).toEqual([{ amount: 100, receipt_number: '1' }]);
   });
 
   test('a refunded payment cannot be refunded again or voided', async () => {

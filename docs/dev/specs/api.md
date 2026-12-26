@@ -32,7 +32,7 @@ Generated from the code by `npm run docs:api`; do not edit this section by hand.
 
 <!-- api-doc:start -->
 
-142 channels.
+148 channels.
 
 ### accounts
 
@@ -45,18 +45,21 @@ Generated from the code by `npm run docs:api`; do not edit this section by hand.
 
 | Channel | `window.electronAPI` | Allowed | File |
 |---|---|---|---|
-| `ageGroups:create` | `createAgeGroup` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
-| `ageGroups:delete` | `deleteAgeGroup` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
-| `ageGroups:get` | `getAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/settingsHandlers.js` |
-| `ageGroups:matchStudent` | `matchStudentToAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/settingsHandlers.js` |
-| `ageGroups:update` | `updateAgeGroup` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
-| `ageGroups:validateStudentForClass` | `validateStudentForClass` | Superadmin, Administrator | `handlers/settingsHandlers.js` |
+| `ageGroups:create` | `createAgeGroup` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
+| `ageGroups:delete` | `deleteAgeGroup` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
+| `ageGroups:get` | `getAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/ageGroupHandlers.js` |
+| `ageGroups:matchStudent` | `matchStudentToAgeGroups` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/ageGroupHandlers.js` |
+| `ageGroups:update` | `updateAgeGroup` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
+| `ageGroups:validateStudentForClass` | `validateStudentForClass` | Superadmin, Administrator | `handlers/ageGroupHandlers.js` |
 
 ### app
 
 | Channel | `window.electronAPI` | Allowed | File |
 |---|---|---|---|
+| `app:close-response` | `respondToClose` | Public (before login) | `closeGuard.js` |
 | `app:relaunch` | `relaunchApp` | Superadmin, Administrator | `handlers/systemHandlers.js` |
+| `app:whats-new` | `getWhatsNew` | Public (before login) | `whatsNew.js` |
+| `app:whats-new-seen` | `markWhatsNewSeen` | Public (before login) | `whatsNew.js` |
 
 ### attendance
 
@@ -313,6 +316,14 @@ Generated from the code by `npm run docs:api`; do not edit this section by hand.
 | `transactions:get` | `getTransactions` | Superadmin, Administrator, FinanceManager | `handlers/financialHandlers.js` |
 | `transactions:get-earliest-date` | `getEarliestTransactionDate` | Superadmin, Administrator, FinanceManager | `handlers/financialHandlers.js` |
 | `transactions:update` | `updateTransaction` | Superadmin, Administrator, FinanceManager | `handlers/financialHandlers.js` |
+
+### update
+
+| Channel | `window.electronAPI` | Allowed | File |
+|---|---|---|---|
+| `update:check` | `checkForUpdate` | Superadmin, Administrator, FinanceManager, SessionSupervisor | `handlers/updateHandlers.js` |
+| `update:download` | `downloadUpdate` | Superadmin, Administrator | `handlers/updateHandlers.js` |
+| `update:install` | `installUpdate` | Superadmin, Administrator | `handlers/updateHandlers.js` |
 
 ### users
 

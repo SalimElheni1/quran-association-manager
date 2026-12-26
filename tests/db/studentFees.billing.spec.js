@@ -1,8 +1,10 @@
 // Student fee billing rules decided by the product owner: payment system per age group,
 // a month billed only once it starts (except from the charge generation day), fees per age
-// group with a chosen fee group, discount on monthly fees only, exempt/sponsored students.
+// group with a chosen fee group, discount on every fee, exempt/sponsored students.
 
 const { useFeeWorld } = require('./helpers/feeWorld');
+const { onAppStartup } = require('../../src/main/feeChargeScheduler');
+const { internalGetSettingsHandler } = require('../../src/main/services/settingsStore');
 
 const ctx = useFeeWorld();
 
@@ -245,7 +247,23 @@ describe('fees per age group', () => {
 });
 
 describe('discount and fee categories', () => {
-  test('a discount lowers the monthly fees only, the annual fee is billed in full', async () => {
+  /** The student's charges as [fee type, billing month, amount, status], oldest first. */
+  const billed = (studentId) =>
+    ctx.charges(studentId).map((c) => [c.fee_type, c.billing_month, c.amount, c.status]);
+  const startUp = async () => onAppStartup((await internalGetSettingsHandler()).settings);
+  /** Saves the student form with another discount. */
+  const setDiscount = async (studentId, discount_percentage) => {
+    const student = await ctx.invoke('students:getById', studentId);
+    const fields = Object.fromEntries(
+      Object.entries(student).filter(
+        ([key, value]) => value !== null && !['classes', 'surahs', 'hizbs'].includes(key),
+      ),
+    );
+    const classIds = student.classes.map((c) => c.id);
+    return ctx.invoke('students:update', studentId, { ...fields, classIds, discount_percentage });
+  };
+
+  test('a discount lowers the annual and the monthly fees', async () => {
     ctx.today(2026, 10, 10);
     ctx.branchFees(100, 30);
     const { classId } = await ctx.groupWithClass();
@@ -254,11 +272,107 @@ describe('discount and fee categories', () => {
     ctx.today(2026, 10, 25);
     await ctx.invoke('fee-charges:runManualCheck');
 
-    expect(ctx.charges(studentId).map((c) => [c.fee_type, c.billing_month, c.amount])).toEqual([
-      ['ANNUAL', null, 100],
-      ['MONTHLY', '2026-2027-10', 27],
-      ['MONTHLY', '2026-2027-11', 27],
+    expect(billed(studentId)).toEqual([
+      ['ANNUAL', null, 90, 'UNPAID'],
+      ['MONTHLY', '2026-2027-10', 27, 'UNPAID'],
+      ['MONTHLY', '2026-2027-11', 27, 'UNPAID'],
     ]);
+  });
+
+  test.each([
+    ['the start-up', startUp],
+    ['«توليد الرسوم»', () => ctx.invoke('student-fees:generateAllCharges', '2026-2027')],
+    [
+      'the annual charges of a year',
+      () => ctx.invoke('student-fees:generateAnnualCharges', '2026-2027'),
+    ],
+    [
+      'the refresh of every student',
+      () => ctx.invoke('student-fees:refreshAllStudentCharges', { academicYear: '2026-2027' }),
+    ],
+    ['«إعادة ضبط الرسوم»', () => ctx.invoke('student-fees:resetCharges')],
+  ])('%s bills the annual fee less the discount', async (_what, generate) => {
+    ctx.today(2026, 10, 10);
+    ctx.branchFees(99.99, 0);
+    const { classId } = await ctx.groupWithClass();
+    const studentId = await ctx.addStudent({ classIds: [classId], discount_percentage: 15 });
+    ctx.run('DELETE FROM student_fee_charges');
+
+    await generate();
+
+    // 84.9915, to the cent.
+    expect(billed(studentId)).toEqual([['ANNUAL', null, 84.99, 'UNPAID']]);
+  });
+
+  test('a yearly payer’s discount lowers what they owe for the year', async () => {
+    ctx.today(2026, 10, 10);
+    ctx.branchFees(20, 30);
+    const { classId } = await ctx.groupWithClass({ payment_frequency: 'ANNUAL', annual_fee: 300 });
+
+    const studentId = await ctx.addStudent({ classIds: [classId], discount_percentage: 25 });
+
+    expect(billed(studentId)).toEqual([['ANNUAL', null, 225, 'UNPAID']]);
+  });
+
+  test('a new discount bills the annual charge again while nothing is paid on it', async () => {
+    ctx.today(2026, 10, 10);
+    ctx.branchFees(100, 30);
+    const { classId } = await ctx.groupWithClass();
+    const owing = await ctx.addStudent({ classIds: [classId] });
+    const partlyPaid = await ctx.addStudent({ classIds: [classId] });
+    await ctx.pay(partlyPaid, 40);
+
+    await setDiscount(owing, 50);
+    await setDiscount(partlyPaid, 50);
+
+    expect({ owing: billed(owing), partlyPaid: billed(partlyPaid) }).toEqual({
+      owing: [
+        ['ANNUAL', null, 50, 'UNPAID'],
+        ['MONTHLY', '2026-2027-10', 15, 'UNPAID'],
+      ],
+      partlyPaid: [
+        ['ANNUAL', null, 100, 'PARTIALLY_PAID'],
+        ['MONTHLY', '2026-2027-10', 15, 'UNPAID'],
+      ],
+    });
+  });
+
+  test('an annual charge billed in full before keeps its amount until «إعادة ضبط الرسوم»', async () => {
+    ctx.today(2026, 10, 10);
+    ctx.branchFees(100, 0);
+    const { classId } = await ctx.groupWithClass();
+    const owing = await ctx.addStudent({ classIds: [classId], discount_percentage: 10 });
+    const paidUp = await ctx.addStudent({ classIds: [classId], discount_percentage: 10 });
+    // As the versions before this rule billed it.
+    ctx.run("UPDATE student_fee_charges SET amount = 100 WHERE fee_type = 'ANNUAL'");
+    await ctx.pay(paidUp, 100);
+
+    await startUp();
+    await ctx.invoke('student-fees:refreshStudentCharges', { studentId: owing });
+    expect(billed(owing)).toEqual([['ANNUAL', null, 100, 'UNPAID']]);
+
+    await ctx.invoke('student-fees:resetCharges');
+
+    expect({ owing: billed(owing), paidUp: billed(paidUp) }).toEqual({
+      owing: [['ANNUAL', null, 90, 'UNPAID']],
+      paidUp: [['ANNUAL', null, 100, 'PAID']],
+    });
+  });
+
+  test('a student with a 100% discount is billed nothing, not even a charge of 0', async () => {
+    ctx.today(2026, 10, 10);
+    ctx.branchFees(100, 30);
+    const { classId } = await ctx.groupWithClass();
+    const free = await ctx.addStudent({ classIds: [classId], discount_percentage: 100 });
+    const freed = await ctx.addStudent({ classIds: [classId] });
+
+    await setDiscount(freed, 100);
+    ctx.today(2026, 10, 26);
+    await startUp();
+    await ctx.invoke('student-fees:refreshAllStudentCharges', { academicYear: '2026-2027' });
+    await ctx.invoke('student-fees:generateAllCharges', '2026-2027');
+
+    expect({ free: billed(free), freed: billed(freed) }).toEqual({ free: [], freed: [] });
   });
 
   test('an exempt student is never charged, whatever generates charges', async () => {

@@ -10,6 +10,7 @@ const {
   confirmDialog,
   changeTransferKey,
   SUPERADMIN,
+  tnd,
 } = require('./fixtures');
 
 function activePane(page) {
@@ -135,11 +136,13 @@ test.describe('الإعدادات المتقدمة - advanced settings', () => {
     await editForm.locator('input[name="min_age"]').fill('6');
     await editForm.locator('input[name="max_age"]').fill('10');
     await editForm.locator('select[name="payment_frequency"]').selectOption('ANNUAL');
+    await editForm.locator('input[name="class_year_fee"]').fill('250');
     await editForm.getByRole('button', { name: 'حفظ' }).click();
     await expectToast(page, 'success', 'تم تحديث الفئة العمرية بنجاح.');
     const editedRow = activePane(page).locator('tbody tr', { hasText: groupToEdit });
     await expect(editedRow).toContainText('6 - 10 سنة');
     await expect(editedRow).toContainText('سنوي');
+    await expect(editedRow).toContainText(`${tnd(250)} في السنة`);
 
     // Delete the second group.
     const rowToDelete = activePane(page).locator('tbody tr', { hasText: groupToDelete });

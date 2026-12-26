@@ -52,6 +52,19 @@ beforeEach(() => {
   });
 });
 
+it.each([
+  ['INCOME', ['التاريخ', 'الوصف', 'المبلغ', 'الفئة', 'نوع المدخول', 'طريقة الدفع']],
+  ['EXPENSE', ['التاريخ', 'الوصف', 'المبلغ', 'الفئة', 'طريقة الدفع']],
+])('the export of %s offers the columns it has', async (type, columns) => {
+  rows = [];
+  render(<TransactionsPage type={type} />);
+  await screen.findByText('لا توجد عمليات مالية');
+  fireEvent.click(screen.getByRole('button', { name: 'تصدير البيانات' }));
+
+  const boxes = within(await screen.findByRole('dialog')).getAllByRole('checkbox');
+  expect(boxes.map((box) => box.labels[0].textContent)).toEqual(columns);
+});
+
 describe('TransactionsPage paging', () => {
   it('a filter changed on page 2 shows the first page of the results', async () => {
     rows = make(30);

@@ -254,7 +254,7 @@ describe('fee charges of a backup', () => {
       { amount_paid: 0, status: 'UNPAID' },
     ]);
     // The index waits until the duplicates are gone.
-    expect(uniqueIndexes()).toEqual(['uq_fee_charges_annual']);
+    expect(uniqueIndexes()).toEqual(['uq_fee_charges_annual', 'uq_fee_charges_class_year']);
   });
 
   test('a backup without duplicates gets the unique indexes back', async () => {
@@ -263,7 +263,11 @@ describe('fee charges of a backup', () => {
 
     expect((await backUpAndRestore()).success).toBe(true);
     expect(charges()).toEqual([{ amount_paid: 30, status: 'PAID' }]);
-    expect(uniqueIndexes()).toEqual(['uq_fee_charges_annual', 'uq_fee_charges_monthly']);
+    expect(uniqueIndexes()).toEqual([
+      'uq_fee_charges_annual',
+      'uq_fee_charges_class_year',
+      'uq_fee_charges_monthly',
+    ]);
   });
 });
 

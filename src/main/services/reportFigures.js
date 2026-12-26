@@ -59,12 +59,13 @@ async function periodFigures(startDate, endDate) {
 }
 
 /**
- * The line an income or expense is reported under, as on the dashboard: the receipt type a
- * person chose, else «تبرع» for a cash donation without one, else its category.
+ * The line an income or expense is reported under, as on the dashboard: the type of a money income
+ * («تبرع» for a cash donation without one), else its category (goods have no type).
  * @param {{category?: string, receipt_type?: string|null}} transaction
  * @returns {string}
  */
 function reportLabel({ category, receipt_type: receiptType }) {
+  if (category === IN_KIND_CATEGORY) return category;
   if (receiptType && !FEE_RECEIPT_TYPES.includes(receiptType)) return receiptType;
   if (category === CASH_DONATION_CATEGORY) return 'تبرع';
   return category || '-';

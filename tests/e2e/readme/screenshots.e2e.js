@@ -7,7 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { test, expect, launchApp, login, dismissOnboarding, navigate } = require('../fixtures');
+const { test, expect, launchApp, login, dismissOnboarding, navigate, tnd } = require('../fixtures');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const DATA = path.join(ROOT, 'e2e-artifacts', 'realworld', '02-continue', 'app-data');
@@ -90,16 +90,27 @@ test('README screenshots from the real-world data', async () => {
 
     await navigate(page, 'الإعدادات');
     await openTab(page, 'فئات عمرية');
-    // Give the children's group its own fees (on this copy only) to show the fee columns.
-    const kids = activePane(page).locator('tbody tr', {
-      has: page.locator('td:first-child', { hasText: /^الأطفال$/ }),
-    });
+    // Give the children's group its own fees and the next one a yearly fee (on this copy only) to
+    // show the fee columns.
+    const group = (name) =>
+      activePane(page).locator('tbody tr', {
+        has: page.locator('td:first-child', { hasText: name }),
+      });
+    const dialog = page.locator('.modal.show');
+    const kids = group(/^الأطفال$/);
     await kids.getByRole('button', { name: 'تعديل' }).click();
-    await page.locator('.modal.show input[name="annual_fee"]').fill('100');
-    await page.locator('.modal.show input[name="monthly_fee"]').fill('10');
-    await page.locator('.modal.show').getByRole('button', { name: 'حفظ' }).click();
-    await expect(page.locator('.modal.show')).toHaveCount(0);
-    await expect(kids.locator('td').nth(4)).toHaveText('100.00');
+    await dialog.locator('input[name="annual_fee"]').fill('100');
+    await dialog.locator('input[name="monthly_fee"]').fill('10');
+    await dialog.getByRole('button', { name: 'حفظ' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(kids.locator('td').nth(4)).toHaveText(tnd(100));
+    const boys = group(/^الناشئون \(ذكور\)$/);
+    await boys.getByRole('button', { name: 'تعديل' }).click();
+    await dialog.locator('select[name="payment_frequency"]').selectOption('ANNUAL');
+    await dialog.locator('input[name="class_year_fee"]').fill('250');
+    await dialog.getByRole('button', { name: 'حفظ' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(boys.locator('td').nth(5)).toHaveText(`${tnd(250)} في السنة`);
     await shoot(page, 'age-groups');
   } finally {
     await app.close().catch(() => {});

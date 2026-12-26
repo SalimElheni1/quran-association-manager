@@ -70,7 +70,7 @@ describe('the unique indexes', () => {
 
     await restart();
 
-    expect(uniqueIndexes()).toEqual(['uq_fee_charges_annual']);
+    expect(uniqueIndexes()).toEqual(['uq_fee_charges_annual', 'uq_fee_charges_class_year']);
     expect(warningsLogged()).toContainEqual(
       expect.stringMatching(/uq_fee_charges_monthly not created.*UNIQUE constraint failed/),
     );
@@ -78,7 +78,11 @@ describe('the unique indexes', () => {
     ctx.run("DELETE FROM student_fee_charges WHERE status = 'UNPAID'");
     await restart();
 
-    expect(uniqueIndexes()).toEqual(['uq_fee_charges_annual', 'uq_fee_charges_monthly']);
+    expect(uniqueIndexes()).toEqual([
+      'uq_fee_charges_annual',
+      'uq_fee_charges_class_year',
+      'uq_fee_charges_monthly',
+    ]);
   });
 });
 

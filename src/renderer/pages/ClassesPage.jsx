@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Table, Button, Spinner, Form, InputGroup, Badge } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import ClassFormModal from '@renderer/components/ClassFormModal';
@@ -10,6 +10,8 @@ import ExportModal from '@renderer/components/modals/ExportModal';
 import ImportModal from '@renderer/components/modals/ImportModal';
 import '@renderer/styles/StudentsPage.css';
 import { error as logError } from '@renderer/utils/logger';
+import { useImportCompleted } from '@renderer/hooks/useImportCompleted';
+import { usePagedList } from '@renderer/hooks/usePagedList';
 import PlusIcon from '@renderer/components/icons/PlusIcon';
 import SearchIcon from '@renderer/components/icons/SearchIcon';
 import UserPlusIcon from '@renderer/components/icons/UserPlusIcon';
@@ -33,12 +35,8 @@ const classesFields = [
 
 function ClassesPage() {
   const { hasPermission } = usePermissions();
-  const [classes, setClasses] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingClass, setEditingClass] = useState(null);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [showDeleted, setShowDeleted] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [classToDelete, setClassToDelete] = useState(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
@@ -48,96 +46,18 @@ function ClassesPage() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
 
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [totalClasses, setTotalClasses] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
+  const list = usePagedList({
+    load: (query) => window.electronAPI.getClasses(query),
+    itemsKey: 'classes',
+    initialFilters: { showDeleted: false },
+    errorMessage: 'فشل تحميل بيانات الفصول الدراسية.',
+  });
+  const { items: classes, loading, reload: fetchClasses, filters, setFilter, showDeleted } = list;
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, showDeleted]);
-
-  const fetchClasses = useCallback(async () => {
-    setLoading(true);
-    try {
-      const filters = {
-        searchTerm,
-        showDeleted,
-        page: currentPage,
-        limit: pageSize,
-      };
-      const result = await window.electronAPI.getClasses(filters);
-      if (result && result.classes) {
-        setClasses(result.classes);
-        setTotalClasses(result.total);
-        setTotalPages(result.totalPages);
-      } else {
-        setClasses(result);
-        setTotalClasses(result.length);
-        setTotalPages(1);
-      }
-    } catch (err) {
-      logError('Error fetching classes:', err);
-      toast.error('فشل تحميل بيانات الفصول الدراسية.');
-    } finally {
-      setLoading(false);
-    }
-  }, [searchTerm, showDeleted, currentPage, pageSize]);
-
-  useEffect(() => {
+  useImportCompleted('الفصول', () => {
     fetchClasses();
-  }, [fetchClasses]);
-
-  // Subscribe to import completion events (IPC via preload preferred, DOM fallback supported)
-  useEffect(() => {
-    const lastHandledAtRef = { current: 0 };
-    const domHandler = (e) => {
-      try {
-        const now = Date.now();
-        if (now - lastHandledAtRef.current < 1200) return; // debounce duplicate events
-        const sheets = e?.detail?.sheets || [];
-        if (sheets.includes('الفصول')) {
-          lastHandledAtRef.current = now;
-          fetchClasses();
-          toast.info('تم تحديث قائمة الفصول بعد الاستيراد.');
-        }
-      } catch (err) {
-        logError('Error handling DOM import-completed in ClassesPage:', err);
-      }
-    };
-
-    let unsubscribe = null;
-    try {
-      if (window.electronAPI && typeof window.electronAPI.onImportCompleted === 'function') {
-        unsubscribe = window.electronAPI.onImportCompleted((payload) => {
-          try {
-            const now = Date.now();
-            if (now - lastHandledAtRef.current < 1200) return;
-            const sheets = payload?.sheets || [];
-            if (sheets.includes('الفصول')) {
-              lastHandledAtRef.current = now;
-              fetchClasses();
-              toast.info('تم تحديث قائمة الفصول بعد الاستيراد.');
-            }
-          } catch (err) {
-            logError('Error handling import-completed IPC payload in ClassesPage:', err);
-          }
-        });
-      }
-    } catch (err) {
-      logError('Failed to register import completion IPC listener in ClassesPage:', err);
-    }
-
-    window.addEventListener('app:import-completed', domHandler);
-    return () => {
-      window.removeEventListener('app:import-completed', domHandler);
-      try {
-        if (typeof unsubscribe === 'function') unsubscribe();
-      } catch (e) {
-        /* ignore */
-      }
-    };
-  }, [fetchClasses]);
+    toast.info('تم تحديث قائمة الفصول بعد الاستيراد.');
+  });
 
   const handleShowAddModal = () => {
     setEditingClass(null);
@@ -300,8 +220,8 @@ function ClassesPage() {
           <Form.Control
             type="search"
             placeholder="البحث باسم الفصل..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            value={filters.searchTerm}
+            onChange={(e) => setFilter('searchTerm', e.target.value)}
           />
         </InputGroup>
         {hasPermission(PERMISSIONS.CLASSES_DELETE) && (
@@ -309,7 +229,7 @@ function ClassesPage() {
             <ShowDeletedSwitch
               id="classes-show-deleted"
               checked={showDeleted}
-              onChange={setShowDeleted}
+              onChange={(value) => setFilter('showDeleted', value)}
             />
           </div>
         )}
@@ -336,7 +256,7 @@ function ClassesPage() {
               {classes.length > 0 ? (
                 classes.map((cls, index) => (
                   <tr key={cls.id}>
-                    <td>{(currentPage - 1) * pageSize + index + 1}</td>
+                    <td>{list.firstNumber + index}</td>
                     <td>{cls.name}</td>
                     <td>{cls.teacher_name || <span className="text-muted">غير محدد</span>}</td>
                     <td>{formatSchedule(cls.schedule)}</td>
@@ -409,7 +329,7 @@ function ClassesPage() {
                   <td colSpan="7" className="text-center">
                     {showDeleted
                       ? 'لا توجد فصول محذوفة.'
-                      : searchTerm
+                      : list.isFiltered
                         ? 'لا توجد نتائج تطابق معايير البحث.'
                         : 'لا توجد فصول دراسية مسجلة حالياً.'}
                   </td>
@@ -418,17 +338,7 @@ function ClassesPage() {
             </tbody>
           </Table>
 
-          <TablePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalItems={totalClasses}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(newPageSize, newPage) => {
-              setPageSize(newPageSize);
-              setCurrentPage(newPage);
-            }}
-          />
+          <TablePagination {...list.pagination} />
         </div>
       )}
       <ClassFormModal

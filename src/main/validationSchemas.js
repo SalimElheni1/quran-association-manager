@@ -152,10 +152,18 @@ const userValidationSchema = Joi.object({
     .messages({
       'string.pattern.base': 'الرقم التعريفي للمستخدم غير صالح.',
     }),
-  username: Joi.string().alphanum().min(3).max(30).required().messages({
-    'string.empty': 'اسم المستخدم مطلوب',
-    'any.required': 'اسم المستخدم مطلوب',
-  }),
+  // The names the first-run setup accepts (setupSuperadminValidationSchema).
+  username: Joi.string()
+    .pattern(/^[a-zA-Z0-9_]+$/)
+    .min(3)
+    .max(50)
+    .required()
+    .messages({
+      'string.pattern.base': 'اسم المستخدم يجب أن يكون بالإنجليزية: حروف وأرقام فقط',
+      'string.min': 'اسم المستخدم يجب أن يكون 3 أحرف على الأقل',
+      'string.empty': 'اسم المستخدم مطلوب',
+      'any.required': 'اسم المستخدم مطلوب',
+    }),
   password: Joi.string()
     .custom(passwordPolicyValidator)
     .required()
@@ -273,9 +281,10 @@ const transactionValidationSchema = Joi.object({
       'any.only': 'طريقة الدفع غير صالحة',
       'any.required': 'طريقة الدفع مطلوبة',
     }),
-  // In-kind donations don't need a voucher number (the form marks it optional).
+  // In-kind donations don't need a voucher number (the form marks it optional), and the refund of
+  // a fee payment has none.
   voucher_number: Joi.string().when('category', {
-    is: 'التبرعات العينية',
+    is: Joi.valid('التبرعات العينية', 'استرجاع رسوم'),
     then: Joi.string().allow('', null),
     otherwise: Joi.string().required().messages({
       'string.empty': 'رقم الوصل مطلوب',
@@ -295,7 +304,7 @@ const transactionValidationSchema = Joi.object({
   }),
   related_person_name: Joi.string().allow(null, ''),
   related_entity_type: Joi.string()
-    .valid('Student', 'Teacher', 'Donor', 'Supplier')
+    .valid('Student', 'Teacher', 'Donor', 'Supplier', 'InventoryItem')
     .allow(null, ''),
   related_entity_id: Joi.number().integer().positive().allow(null),
   receipt_type: Joi.string().allow(null, ''),

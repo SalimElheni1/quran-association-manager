@@ -40,8 +40,8 @@ describe('Student Handlers', () => {
 
       // The test should check the SQL query and the parameters
       expect(db.allQuery).toHaveBeenCalledWith(
-        expect.stringContaining('AND (s.name LIKE ? OR s.matricule LIKE ?) AND s.gender = ?'),
-        expect.arrayContaining(['%Ali%', '%Ali%', 'Male']),
+        expect.stringMatching(/search_key\(.*s\.name, s\.matricule.* AND s\.gender = \?/),
+        ['ali', 'Male'],
       );
     });
 

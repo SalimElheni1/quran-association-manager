@@ -125,8 +125,8 @@ describe('Class Handlers', () => {
       db.allQuery.mockResolvedValue([]);
       await ipcMain.invoke('classes:get', { searchTerm: 'Math', status: 'active' });
       expect(db.allQuery).toHaveBeenCalledWith(
-        expect.stringContaining('c.name LIKE ? AND c.status = ?'),
-        ['%Math%', 'active'],
+        expect.stringMatching(/search_key\(.*c\.name.* AND c\.status = \?/),
+        ['math', 'active'],
       );
     });
   });

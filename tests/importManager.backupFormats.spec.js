@@ -26,7 +26,7 @@ jest.mock('../src/main/services/matriculeService');
 jest.mock('../src/main/keyManager');
 
 const backupManager = require('../src/main/backupManager');
-const { extractZipFromBuffer } = require('../src/main/importManager');
+const { extractZipFromBuffer } = require('../src/main/backupRestore/backupPackage');
 const { getDbKey } = require('../src/main/keyManager');
 
 describe('Backup format auto-detection (legacy vs encrypted)', () => {
