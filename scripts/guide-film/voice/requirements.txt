@@ -1,0 +1,12 @@
+faster-whisper
+jiwer
+librosa
+numpy
+onnx-asr
+onnxruntime
+pyloudnorm
+rapidfuzz
+scipy
+soundfile
+speechmos
+supertonic

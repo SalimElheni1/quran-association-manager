@@ -1,6 +1,8 @@
 # Node
 node_modules/
 node_modules-old/
+# Python (scripts/guide-film/voice)
+__pycache__/
 # Build output
 dist/
 release/
