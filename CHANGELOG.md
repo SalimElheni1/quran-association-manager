@@ -5,7 +5,185 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-25
+
+The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`). The whole app was
+then reviewed (`docs/dev/review-2026-12-release-1.5.0.md`): 32 of its 34 findings are fixed here, and
+the association decided the rules under "Changed".
+
+Two database migrations (067 and 068): a backup made with this version cannot be restored with 1.4.2,
+1.4.3 or 1.4.4, which ask to update the program first. Update every computer of a branch.
+
+### Added
+
+- **A new income type, «ترسيم شهري»**, in the income form and the Excel import. The dashboard and
+  the reports count it on its own line. It does not settle a student's charges: fees billed in the
+  app are still paid from the student fees tab.
+
+### Changed
+
+Decided by the association:
+
+- **The registration fee and the fee of a class paid yearly are two fees.** Its students owe both: with
+  a registration fee of 20 and a class at 300 for the year, 320. They were asked for one amount, and a
+  student who had paid the registration fee before joining the class was never asked for the year. An
+  age group paid yearly has a new field, «رسوم الفصل السنوية», and each fee has its own line in the
+  student's details.
+  - **This school year too:** the students of these classes are asked for the registration fee at the
+    first start of this version, also when they have paid their year. What they paid stays the price of
+    the year.
+  - **Check these age groups after the update** in «فئات عمرية»: the annual fee typed for one is now the
+    price of its year, and its registration fee is the branch's. If it was empty or not above the
+    branch's, it stays the registration fee: type the price of the year. If the price of the year
+    includes the registration, type 0 as the registration fee, then use «إعادة ضبط الرسوم».
+- **The discount reduces the registration fee and the yearly fee too.** One already billed in full keeps
+  its amount until «إعادة ضبط الرسوم»; one with a payment on it never changes. A discount of 100% bills
+  nothing: it added a charge of 0 dinars every month.
+- **A student who pays yearly owes nothing more for the school year once their class ends or is
+  deleted.** The monthly fee was added from the next time the program was opened, for that month too.
+  It now starts when the student joins a class paid monthly, or with the next school year. The same
+  goes for a student who leaves the class after a payment for its year.
+- **Cancelling an in-kind donation takes its items out of the stock**, the donated quantity only. The
+  confirmation names the item, and a message says what left. When the item can't be found, as for a
+  donation imported from Excel, the message asks to check the stock.
+- **The students export offers the guardian, emergency contact, health and school columns again.** A
+  Word export of more than four columns is in landscape.
+- **An income is money («نقدي») or goods («عيني»), and money has a type («نوع المدخول»).** The list gave
+  a membership or an activity the category «التبرعات النقدية». Money is also a cheque, a transfer and
+  the students' fees. Only the names changed, not the saved data.
+  - **The income list has two filters, «الفئة» and «نوع المدخول»**, which can be used together. Student
+    fees could not be filtered before, and memberships and activities came with the donations.
+  - The types are those of the income form and «رسوم الطلاب», then the older ones a branch's data holds.
+    The form offered «معلوم سنوي», «معلوم الترسيم» and «معلوم شهري» from 1.1.0 to 1.1.3, and the Excel
+    import «هبة», «صدقة» and «زكاة» until 1.4.2. An income with such a type keeps it when it is edited,
+    unless another is chosen. One imported as «مداخيل أخرى» can now be given a type too.
+  - **The type has one name.** The dashboard and the Excel template called it «نوع الوصل», and the
+    receipt «الفئة». In the template, an income is now «نقدي» or «عيني»; files made with an older one are
+    still read.
+  - The exported list has a column for the type.
+  - Goods imported from Excel with a type («تبرع») are on the dashboard's line «التبرعات العينية», no
+    longer on the line of that type. The total is the same.
+
+Also:
+
+- **The filters of the income and expense lists say what they are**, «الفئة (الكل)», and are wide
+  enough for their names: they were cut.
+- The fee rules, transactions, Excel import, export and restore each have their own modules, with no
+  import loop left between them; `tests/architecture.spec.js` keeps it so.
+
+### Fixed
+
+**Backups**
+
+- **The backups of the oldest databases can be restored.** A database that ever ran a version from
+  1.0.1-beta to 1.1.0 made backups that the restore refused, as if a newer version had made them.
+  The backups already made open too.
+- **A protection key made of digits only works.** Its manual backups opened only on the computer
+  that made them, its scheduled backups failed, and the window asking for a key came back at every
+  login. Make a new backup with this version: the old manual ones still open only on that computer.
+- **A failed backup no longer counts as a backup:** it is tried again within the hour, and the
+  reminder counts from the last one that succeeded.
+- **A USB stick or network drive can be connected after the app is opened.** The scheduled backup
+  never started when its folder was missing at start.
+- **A backup that fails half-way leaves the file it was replacing as it was.**
+- **A restore that stops half-way no longer leaves an app that cannot start.** The previous data is
+  back.
+
+**Student fees**
+
+- **A change made after next month was billed (from the 25th) corrects that month too:** the
+  student's classes, discount, fee category, status or fee group, while nothing is paid on it.
+- **A change to a class bills its students again.** Opening or restoring it, or giving it another age
+  group, applies at once; a new class fee applies from the next month. A class that ends or is
+  deleted leaves what its students were billed until then.
+- **A student who leaves no longer owes the month billed in advance.** One who becomes exempt no
+  longer owes the unpaid current month, registration fee and yearly fee either.
+- **A class that is restored gets all its students back.** The ones whose file was saved while it was
+  deleted were no longer in it.
+- **Fees in the settings and in a class can be entered to the millime**, and the warning about
+  changing the fees now matches what happens: months billed in advance and not paid get the new fee.
+
+**Attendance**
+
+- **Correcting an old day keeps the marks of the students the page no longer lists:** those who
+  left, changed class or were deleted since.
+
+**Excel import**
+
+- **Dates typed in Excel are accepted in every sheet**, and `05/10/2026` too. Phone and identity
+  numbers keep their digits (22123456 was stored as `22123456.0`), and an inventory quantity typed as
+  text is added to the stock (10 and 5 made 105).
+- **Known words are accepted however they are spelled**, and any other word is refused in Arabic with
+  the words accepted. It was stored as typed, or refused in English.
+- **A class schedule is read with its hours or prayer time**, and refused when it cannot be read.
+- **A row of the inventory or the transactions that holds its number corrects that record.** It was
+  added a second time.
+- **Imported students are billed at once**, not at the next start-up.
+- **«إنشاء قالب Excel» works on the attendance page.**
+- **After an Excel import, the teachers and users lists reload once** and show the message once, not
+  twice.
+
+**Receipts, reports and exports**
+
+- **A receipt is printed whole**, from the top of the page.
+- **The fees export leaves refunded payments out**, so it adds up to the money kept.
+- **«التقرير المالي» and «سجل الجرد» keep their layout.** The line that lists the incomes was cut.
+- **An income printed again from the list is a receipt («وصل استلام»)**, no longer a payment order
+  («إذن بالدفع»), and a receipt names a membership, monthly registration or activity instead of
+  «التبرعات النقدية». So does the Word report where it lists where the income came from.
+- **The exported income list writes a donated item in words**, as on its receipt: «مصحف (كتب): 4 ×
+  20,000 د.ت، الحالة: جديد». Its description was the raw stored data.
+- **The Word export shows the national logo in the installed app.** It looked for the app's own
+  logo in a folder that exists only in development, so the document had one only if a logo had been
+  uploaded in the settings. The file did not declare the type of that logo either, and Word can call
+  such a file damaged.
+
+**Screens**
+
+- **Enter on «إلغاء» in the password window cancels.** It started the restore.
+- **An account cannot be saved without a role.** It became Administrator.
+- **Saving an age group no longer saves the other settings**, and an emptied fee is saved as 0.
+- **A class with a schedule the app cannot read opens for editing**, and a page that fails to draw
+  shows a message. The whole window went blank.
+- **When the session ends, the login page opens** instead of pages with empty lists.
+- **Students ticked for a class and cancelled are not ticked for the next one.**
+- **The description of a fee refund can be corrected.**
+- **A user name with «\_», which the first-run setup accepts, no longer blocks the profile.**
+- **Every search finds names written differently:** «احمد» finds «أحمد», «فاطمه» finds «فاطمة». Vowel
+  marks and spaces around the name are ignored, and the transactions search also looks at the number
+  shown in the list.
+- **Income list:** amounts are green, not red; student fees and in-kind donations show their type in
+  Arabic instead of `fee_payment` or «-».
+- **Expenses list:** fee refunds («استرجاع رسوم») can be filtered, and the «نوع المدخول» column is gone.
+- **Both lists** number their rows on from one page to the next.
+- **A transaction can be saved again after a refused cash amount.** Typing more than 500 TND in cash
+  and then choosing an in-kind donation left «حفظ» disabled with no message.
+- **The students list says that nothing matches** when only a surah or hizb filter is set, instead
+  of saying there are no students.
+- **In the surah and hizb dialogs, a click on the name ticks its box**, not only a click on the box.
+- **Settings:** if the last backup's status cannot be read, the page still opens, with a message.
+- **The About page shows the release date of the installed version.** It said 1 September 2025 for
+  every version.
+
+### Performance
+
+- **Teachers, users and classes:** a search is sent once typing pauses, as for the students, and a
+  changed filter asks the database once instead of twice.
+
+## [1.4.4] - 2026-12-21
+
+No database migration in this version.
+
+### Fixed
+
+- **A damaged salt file no longer stops the app from starting.** After a power cut,
+  `db-salt-config.json` could be left empty or unreadable, and the app then failed on every launch.
+  The damaged file is now moved aside (`db-salt-config.corrupt-<date>.json`) and a new salt is
+  made. No password, key or data depends on the old value.
+- **Student fees are shown to the millime** (3 decimals), like the other finance screens: the
+  student fees tab with its details, payments and earlier years, and the fees of the age groups in
+  the settings. Amounts were rounded to 2 decimals on these two screens only.
+- **A fee payment can be typed to the millime** (for example 45.125).
 
 ## [1.4.3] - 2026-12-12
 

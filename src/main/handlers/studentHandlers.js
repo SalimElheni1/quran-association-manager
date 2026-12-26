@@ -21,9 +21,11 @@ const { toSqliteValues, invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { translateStudent } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const sessionManager = require('../sessionManager');
 const { CHANNEL_ROLES } = require('../ipcSecurity');
+const chargeSync = require('../services/fees/chargeSync');
 
 const { getUserIdForEvent } = sessionManager;
 
@@ -161,8 +163,9 @@ function registerStudentHandlers() {
           const params = [];
 
           if (filters?.searchTerm) {
-            conditions.push('(s.name LIKE ? OR s.matricule LIKE ?)');
-            params.push(`%${filters.searchTerm}%`, `%${filters.searchTerm}%`);
+            const search = searchCondition(['s.name', 's.matricule'], filters.searchTerm);
+            conditions.push(search.sql);
+            params.push(...search.params);
           }
           if (filters?.genderFilter && filters.genderFilter !== 'all') {
             conditions.push('s.gender = ?');
@@ -384,8 +387,7 @@ function registerStudentHandlers() {
           // This student's annual charge and current month only; later months are
           // billed when they start (see feeChargeScheduler).
           try {
-            const { refreshStudentCharges } = require('./studentFeeHandlers');
-            await refreshStudentCharges(studentId);
+            await chargeSync.refreshStudentCharges(studentId);
           } catch (err) {
             logError('Failed to auto-generate charges for new student:', err);
           }
@@ -412,9 +414,14 @@ function registerStudentHandlers() {
             'SELECT fee_category, status, discount_percentage FROM students WHERE id = ?',
             [id],
           );
+          // The form shows the student's classes that are not deleted, and only those change: the
+          // student stays enrolled in a deleted class, for when it is restored.
           const oldClassIds = (
-            (await db.allQuery('SELECT class_id FROM class_students WHERE student_id = ?', [id])) ||
-            []
+            (await db.allQuery(
+              `SELECT cs.class_id FROM class_students cs JOIN classes c ON c.id = cs.class_id
+               WHERE cs.student_id = ? AND ${notDeleted('c')}`,
+              [id],
+            )) || []
           ).map((row) => row.class_id);
           const oldFeeCategory = currentStudent?.fee_category;
           const oldStatus = currentStudent?.status;
@@ -460,10 +467,14 @@ function registerStudentHandlers() {
           }
 
           // Update student classes
-          await db.runQuery('DELETE FROM class_students WHERE student_id = ?', [id]);
+          await db.runQuery(
+            `DELETE FROM class_students WHERE student_id = ?
+             AND class_id IN (SELECT id FROM classes WHERE ${notDeleted()})`,
+            [id],
+          );
           if (classIds && classIds.length > 0) {
             const insertClassSql =
-              'INSERT INTO class_students (class_id, student_id) VALUES (?, ?)';
+              'INSERT OR IGNORE INTO class_students (class_id, student_id) VALUES (?, ?)';
             for (const classId of classIds) {
               await db.runQuery(insertClassSql, [classId, id]);
             }
@@ -523,8 +534,7 @@ function registerStudentHandlers() {
           oldStatus !== validatedData.status;
         if (feesMayChange) {
           // Never throws: a billing failure is logged and the update is kept.
-          const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
-          await triggerChargeRegenerationForStudent(id);
+          await chargeSync.triggerChargeRegenerationForStudent(id, { rebillLaterMonths: true });
         }
 
         return result;
@@ -588,8 +598,7 @@ function registerStudentHandlers() {
       // Back among the students: billed what started while deleted (the annual charge, the
       // current month). Never throws: a billing failure is logged and the restore is kept.
       if (restored.changes > 0) {
-        const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
-        await triggerChargeRegenerationForStudent(id);
+        await chargeSync.triggerChargeRegenerationForStudent(id, { rebillLaterMonths: true });
       }
       return restored;
     }),

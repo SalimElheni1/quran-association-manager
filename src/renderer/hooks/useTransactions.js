@@ -7,11 +7,12 @@ import { error as logError } from '@renderer/utils/logger';
  * @param {number} filters.page - Page number (optional, enables pagination)
  * @param {number} filters.limit - Items per page (optional, enables pagination)
  * @returns {Object} - transactions, loading, error (true when the list could not be loaded),
- *   refresh function, pagination data
+ *   refresh function, pagination data, kinds (what the list can be filtered by)
  */
 export function useTransactions(filters = {}) {
   const [transactions, setTransactions] = useState([]);
   const [pagination, setPagination] = useState(null);
+  const [kinds, setKinds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -30,6 +31,7 @@ export function useTransactions(filters = {}) {
           limit: data.limit,
           totalPages: data.totalPages,
         });
+        setKinds(data.kinds || []);
       } else {
         // Fallback for simple array response (backwards compatibility)
         setTransactions(Array.isArray(data) ? data : []);
@@ -46,6 +48,7 @@ export function useTransactions(filters = {}) {
   }, [
     filters.type,
     filters.category,
+    filters.incomeType,
     filters.startDate,
     filters.endDate,
     filters.accountId,
@@ -62,6 +65,7 @@ export function useTransactions(filters = {}) {
   return {
     transactions,
     pagination,
+    kinds,
     loading,
     error,
     refresh: fetchTransactions,

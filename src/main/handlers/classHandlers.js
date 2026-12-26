@@ -5,8 +5,10 @@ const { log, error: logError } = require('../logger');
 const { toSqliteValues, invalidDataError } = require('../utils/handlerData');
 const { mapCategory } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
+const chargeSync = require('../services/fees/chargeSync');
 
 const classFields = [
   'name',
@@ -22,6 +24,46 @@ const classFields = [
   'fee_type',
   'monthly_fee',
 ];
+
+/** What a class makes its students pay (a standard class has no fee of its own). */
+const classFees = (id) =>
+  db.getQuery(
+    `SELECT c.fee_type, c.age_group_id,
+            CASE WHEN c.fee_type = 'special' THEN c.monthly_fee END AS own_fee,
+            c.status = 'active' AND c.deleted_at IS NULL AS counts,
+            COALESCE(c.fee_type = 'standard' AND ag.payment_frequency = 'ANNUAL', 0) AS paid_yearly
+     FROM classes c LEFT JOIN age_groups ag ON ag.id = c.age_group_id
+     WHERE c.id = ?`,
+    [id],
+  );
+
+/**
+ * Bills a class's students again after a change to the class. The months billed in advance always
+ * follow. For the rest:
+ * - a class that is opened or restored, moves to another age group or starts being paid
+ *   differently (monthly or yearly) bills the yearly charges and the current month again, as moving
+ *   its students does;
+ * - a new class fee applies to what is billed next, as an age group's does (ageGroups:update);
+ * - a class that ends or is deleted leaves what its students were billed until then, as the delete
+ *   dialog says.
+ * @param {number} id
+ * @param {object} [before] What classFees gave before the change.
+ */
+async function billClassStudentsAgain(id, before) {
+  const after = await classFees(id);
+  if (!after?.counts) {
+    if (before?.counts) await chargeSync.rebillLaterMonthsForClass(id);
+    return;
+  }
+  const changed = (...fields) => fields.some((field) => before[field] !== after[field]);
+  const paidDifferently = !before.counts || changed('age_group_id', 'paid_yearly');
+  if (paidDifferently || changed('fee_type', 'own_fee')) {
+    await chargeSync.triggerChargeRegenerationForClass(id, {
+      repriceBilledCharges: paidDifferently,
+      rebillLaterMonths: true,
+    });
+  }
+}
 
 function registerClassHandlers() {
   ipcMain.handle('classes:add', async (_event, classData) => {
@@ -58,8 +100,10 @@ function registerClassHandlers() {
       const fieldsToUpdate = classFields.filter((field) => validatedData[field] !== undefined);
       const setClauses = fieldsToUpdate.map((field) => `${field} = ?`).join(', ');
       const params = [...fieldsToUpdate.map((field) => validatedData[field] ?? null), id];
-      const sql = `UPDATE classes SET ${setClauses} WHERE id = ?`;
-      return db.runQuery(sql, params);
+      const before = await classFees(id);
+      const result = await db.runQuery(`UPDATE classes SET ${setClauses} WHERE id = ?`, params);
+      await billClassStudentsAgain(id, before);
+      return result;
     } catch (error) {
       if (error.isJoi) throw invalidDataError(error);
       logError('Error in classes:update handler:', error);
@@ -70,13 +114,18 @@ function registerClassHandlers() {
   // Soft delete: the class's enrollments, attendance and the fee charges billed for it stay.
   ipcMain.handle('classes:delete', async (event, id) => {
     if (!id || typeof id !== 'number') throw new Error('معرف الفصل صالح مطلوب للحذف.');
+    const before = await classFees(id);
     const { changes } = await softDeleteRow('classes', id, getUserIdForEvent(event));
+    await billClassStudentsAgain(id, before);
     return { changes };
   });
 
   ipcMain.handle('classes:restore', async (_event, id) => {
     if (!id || typeof id !== 'number') throw new Error('معرف الفصل صالح مطلوب للاستعادة.');
-    return restoreRow('classes', id);
+    const before = await classFees(id);
+    const restored = await restoreRow('classes', id);
+    await billClassStudentsAgain(id, before);
+    return restored;
   });
 
   ipcMain.handle('classes:get', async (_event, filters) => {
@@ -91,8 +140,9 @@ function registerClassHandlers() {
     `;
     const params = [];
     if (filters?.searchTerm) {
-      sql += ' AND c.name LIKE ?';
-      params.push(`%${filters.searchTerm}%`);
+      const search = searchCondition(['c.name'], filters.searchTerm);
+      sql += ` AND ${search.sql}`;
+      params.push(...search.params);
     }
     if (filters?.status) {
       sql += ' AND c.status = ?';
@@ -271,11 +321,13 @@ function registerClassHandlers() {
       log(`[Enrollment] ✓ Database updated successfully`);
 
       // 🆕 NEW: Trigger charge regeneration for affected students
-      const { triggerChargeRegenerationForStudent } = require('./studentFeeHandlers');
       for (const studentId of affectedStudents) {
         try {
           log(`[Enrollment] ▶️ Triggering charge regeneration for student ${studentId}...`);
-          await triggerChargeRegenerationForStudent(studentId, { userId });
+          await chargeSync.triggerChargeRegenerationForStudent(studentId, {
+            userId,
+            rebillLaterMonths: true,
+          });
           log(`[Enrollment] ✅ Student ${studentId} charges regenerated`);
         } catch (error) {
           logError(`[Enrollment] ❌ Failed to regenerate charges for student ${studentId}:`, error);

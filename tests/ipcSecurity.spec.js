@@ -164,6 +164,25 @@ describe('ipcSecurity', () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it('sends the window back to the login page once its session has ended', async () => {
+      const ipcMain = makeGuard();
+      ipcMain.handle('students:get', jest.fn().mockResolvedValue([]));
+      const sentBy = async () => {
+        const event = makeEvent(1);
+        event.sender.send = jest.fn();
+        await ipcMain.handlers
+          .get('students:get')(event)
+          .catch(() => {});
+        return event.sender.send.mock.calls;
+      };
+      const user = { id: 10, username: 'admin', roles: ['Superadmin'] };
+
+      sessionManager.createSession({ id: 1 }, user, null);
+      expect(await sentBy()).toEqual([]);
+      sessionManager.createSession({ id: 1 }, user, Date.now() - 1000);
+      expect(await sentBy()).toEqual([['force-logout']]);
+    });
+
     it('rejects protected channels from foreign sender URLs', async () => {
       const ipcMain = makeGuard();
       const handler = jest.fn();

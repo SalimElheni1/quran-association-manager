@@ -59,6 +59,12 @@ State is local to pages and hooks (`useStudents`, `useTransactions`, …); the o
 `AuthContext` (the logged-in user and their roles). The UI uses Bootstrap 5 / react-bootstrap
 with RTL styles and the Cairo font.
 
+## Module Dependencies
+
+`index.js` → `handlers/` (IPC only) → `services/` (rules and their SQL) → `db/`. Only `index.js`
+and other handlers import a handler, and no import goes round in a loop:
+`tests/architecture.spec.js` checks both.
+
 ## Request Flow
 
 ```
@@ -132,5 +138,5 @@ toast.
 ## Packaging
 
 `npm run build` bundles the renderer with Vite into `dist/renderer`; electron-builder packages it
-with `src/main`, `src/db` and production `node_modules` into a Windows NSIS installer. There is
-no auto-updater. See [building.md](../setup/building.md).
+with `src/main`, `src/db` and production `node_modules` into a Windows NSIS installer. The About page
+updates the app from the GitHub releases when asked. See [building.md](../setup/building.md).

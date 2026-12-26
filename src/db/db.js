@@ -4,6 +4,7 @@ const fs = require('fs');
 const { AsyncLocalStorage } = require('async_hooks');
 const { app } = require('electron'); // <-- Import `app` from Electron
 const schema = require('./schema');
+const { seedSurahs, seedHizbs } = require('./quranReference');
 const {
   getDbKey,
   getDbSalt,
@@ -15,6 +16,7 @@ const {
   clearPendingDbKey,
 } = require('../main/keyManager');
 const { log, error: logError, warn: logWarn } = require('../main/logger');
+const { searchKey } = require('../main/utils/searchKey');
 
 // --- Refactor: `db` is now a better-sqlite3 instance ---
 let db; // This will hold our database connection object
@@ -315,14 +317,16 @@ function reportForeignKeyProblems() {
   logWarn('[DB_LOG] Rows with a broken foreign key after the migrations:', byTable);
 }
 
-// One monthly charge per student and billing month, one annual charge per student and academic
-// year. Cancelled charges count too: the charge generators treat them as there, and restoring
-// the student brings them back.
+// One monthly charge per student and billing month; one registration fee (ANNUAL) and one class
+// year (CLASS_YEAR) per student and academic year. Cancelled charges count too: the charge
+// generators treat them as there, and restoring the student brings them back.
 const FEE_CHARGE_UNIQUE_INDEXES = {
   uq_fee_charges_monthly:
     "ON student_fee_charges(student_id, billing_month) WHERE fee_type = 'MONTHLY'",
   uq_fee_charges_annual:
     "ON student_fee_charges(student_id, academic_year) WHERE fee_type = 'ANNUAL'",
+  uq_fee_charges_class_year:
+    "ON student_fee_charges(student_id, academic_year) WHERE fee_type = 'CLASS_YEAR'",
 };
 
 /**
@@ -493,6 +497,9 @@ async function initializeDatabase({ migrations } = {}) {
       clearPendingDbKey();
     }
 
+    // search_key(text): how the search boxes compare names.
+    db.function('search_key', { deterministic: true }, searchKey);
+
     // PRAGMAs
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
@@ -519,15 +526,21 @@ async function initializeDatabase({ migrations } = {}) {
     // functions are idempotent (they skip when the tables are non-empty),
     // so this never overwrites or duplicates existing reference data.
     try {
-      const { seedSurahs, seedHizbs } = require('./seederFunctions');
-      await seedSurahs();
-      await seedHizbs();
+      await seedSurahs({ getQuery, runQuery });
+      await seedHizbs({ getQuery, runQuery });
     } catch (seedError) {
       logWarn('[DB_LOG] Could not ensure surahs/hizbs reference data:', seedError.message);
     }
 
     log(`[DB_LOG] Database initialized successfully at ${dbPath}`);
   } catch (error) {
+    // Closed, not only forgotten: an open connection keeps the files in use (Windows then refuses
+    // to replace them) and its -wal file would be applied to whatever takes their place.
+    try {
+      if (db && db.open) db.close();
+    } catch (closeError) {
+      logWarn('[DB_LOG] Could not close the database after the error:', closeError.message);
+    }
     db = null;
     // A missing or broken native module fails to load before the database is even touched;
     // don't report that as a bad password.

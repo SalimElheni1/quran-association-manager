@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, Button } from 'react-bootstrap';
 import PrintIcon from '@renderer/components/icons/PrintIcon';
 import { formatTND } from '@renderer/utils/money';
+import { incomeTypeOf } from '@renderer/utils/incomeTypes';
 import {
   IN_KIND_CATEGORY,
   parseInKindDetails,
@@ -36,6 +37,9 @@ function VoucherPrintModal({ show, transaction, onHide }) {
     TRANSFER: 'تحويل بنكي',
   };
   const isInKind = transaction.category === IN_KIND_CATEGORY;
+  // Money received has a type; goods and expenses have a category only.
+  const hasIncomeType = isReceipt && !isInKind;
+  const category = isInKind ? 'عيني' : transaction.category;
   // An in-kind donation is goods: it has no payment method.
   const paymentMethodLabel = isInKind
     ? 'تبرع عيني'
@@ -67,8 +71,8 @@ function VoucherPrintModal({ show, transaction, onHide }) {
                 <td>{formatDate(transaction.transaction_date || transaction.payment_date)}</td>
               </tr>
               <tr>
-                <th>الفئة:</th>
-                <td>{transaction.category || transaction.category_name || 'رسوم الطلاب'}</td>
+                <th>{hasIncomeType ? 'نوع المدخول:' : 'الفئة:'}</th>
+                <td>{hasIncomeType ? incomeTypeOf(transaction) : category}</td>
               </tr>
               <tr>
                 <th>المبلغ:</th>

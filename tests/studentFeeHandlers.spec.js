@@ -14,24 +14,30 @@ jest.mock('../src/main/validationSchemas', () => ({
 }));
 
 const { ipcMain } = require('electron');
+const { registerStudentFeeHandlers } = require('../src/main/handlers/studentFeeHandlers');
 const {
-  registerStudentFeeHandlers,
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
+  checkAndGenerateChargesForAllStudents,
+  calculateStudentMonthlyCharges,
+} = require('../src/main/services/fees/chargeGeneration');
+const {
   refreshStudentCharges,
   refreshAllStudentCharges,
+  setStudentFeeGroup,
+  triggerChargeRegenerationForStudent,
+} = require('../src/main/services/fees/chargeSync');
+const {
   getStudentFeeStatus,
   getStudentBalanceSummary,
   getStudentPreviousYearsArrears,
-  resolveStudentFeeGroup,
-  setStudentFeeGroup,
-  recordStudentPayment,
-  checkAndGenerateChargesForAllStudents,
+} = require('../src/main/services/fees/feeBalances');
+const { resolveStudentFeeGroup } = require('../src/main/services/fees/feeGroups');
+const { recordStudentPayment } = require('../src/main/services/fees/feePayments');
+const {
   getCurrentAcademicYear,
   normalizeAcademicYear,
-  calculateStudentMonthlyCharges,
-  triggerChargeRegenerationForStudent,
-} = require('../src/main/handlers/studentFeeHandlers');
+} = require('../src/main/services/fees/feeRules');
 const db = require('../src/db/db');
 const { log } = require('../src/main/logger');
 
@@ -88,8 +94,9 @@ describe('Student Fee Handlers', () => {
       db.getQuery.mockReset();
       db.allQuery.mockReset();
       db.getQuery.mockResolvedValueOnce({ value: '100' }); // Annual fee setting
-      db.getQuery.mockResolvedValue(null); // No existing annual charge
+      db.getQuery.mockResolvedValue(null);
       db.allQuery.mockResolvedValueOnce([{ id: 1 }, { id: 2 }]); // Students
+      db.allQuery.mockResolvedValue([]); // No charge of the year yet, no class
       db.runQuery.mockResolvedValue({ changes: 1 });
 
       const result = await generateAnnualFeeCharges(academicYear);
@@ -486,8 +493,8 @@ describe('Student Fee Handlers', () => {
       expect(result.success).toBe(true);
       expect(result.chargesGenerated).toBe(2);
       expect(db.runQuery).toHaveBeenCalledWith(
-        expect.stringContaining("VALUES (?, ?, 'ANNUAL'"),
-        expect.arrayContaining([1, 120]),
+        expect.stringContaining('INSERT INTO student_fee_charges'),
+        expect.arrayContaining([1, 'ANNUAL', 120]),
       );
     });
   });
@@ -1180,11 +1187,11 @@ describe('Student Fee Handlers', () => {
     it('saves the choice and re-bills the unpaid annual charge', async () => {
       mockGroups([kids, men]);
       // This year's annual charge exists: it is billed again at the chosen group's fee.
-      const studentAndGroupQueries = db.getQuery.getMockImplementation();
-      db.getQuery.mockImplementation((sql, params) =>
-        sql.includes("fee_type = 'ANNUAL' AND academic_year = ?")
-          ? Promise.resolve({ id: 70 })
-          : studentAndGroupQueries(sql, params),
+      const groupQueries = db.allQuery.getMockImplementation();
+      db.allQuery.mockImplementation((sql, params) =>
+        sql.includes("fee_type IN ('ANNUAL', 'CLASS_YEAR')")
+          ? Promise.resolve([{ fee_type: 'ANNUAL' }])
+          : groupQueries(sql, params),
       );
       db.runQuery.mockResolvedValue({ changes: 1 });
       await setStudentFeeGroup(7, 1);
@@ -1193,8 +1200,8 @@ describe('Student Fee Handlers', () => {
         [1, 7],
       );
       expect(db.runQuery).toHaveBeenCalledWith(
-        expect.stringContaining("fee_type = 'ANNUAL'"),
-        expect.arrayContaining([7]),
+        expect.stringContaining('UPDATE student_fee_charges SET amount = ?'),
+        expect.arrayContaining([7, 'ANNUAL']),
       );
     });
   });
@@ -1324,10 +1331,10 @@ describe('Student Fee Handlers', () => {
       const result = await checkAndGenerateChargesForAllStudents(settings);
 
       expect(result).toEqual({ success: true, studentsProcessed: 2 });
-      const annual = db.runQuery.mock.calls.filter(([sql]) => sql.includes("'ANNUAL'"));
-      expect(annual.map(([, params]) => [params[0], params[3], params[4]])).toEqual([
-        [1, 100, getCurrentAcademicYear(9)],
-        [2, 100, getCurrentAcademicYear(9)],
+      const billed = db.runQuery.mock.calls.filter(([sql]) => sql.includes('INSERT INTO'));
+      expect(billed.map(([, [id, , type, , ...rest]]) => [id, type, ...rest.slice(0, 2)])).toEqual([
+        [1, 'ANNUAL', 100, getCurrentAcademicYear(9)],
+        [2, 'ANNUAL', 100, getCurrentAcademicYear(9)],
       ]);
       // No monthly fee configured: no monthly charges.
       expect(db.runQuery).not.toHaveBeenCalledWith(

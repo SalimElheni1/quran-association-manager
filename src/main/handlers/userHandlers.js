@@ -8,36 +8,10 @@ const { error: logError } = require('../logger');
 const { toSqliteValues, invalidDataError, getUserRoleNames } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { translateUser } = require('../utils/translations');
+const { searchCondition } = require('../utils/searchKey');
 const sessionManager = require('../sessionManager');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
-
-const LAST_SUPERADMIN_MESSAGE =
-  'لا يمكن حذف آخر مدير نظام نشط أو تعطيله أو سحب صلاحيته. أضف مدير نظام آخر أولاً.';
-
-/**
- * True when `userId` is a Superadmin and no other active Superadmin exists. Losing the last
- * one would leave nobody to manage users, and the login screen would offer first-run setup
- * (create a Superadmin) to whoever is at the computer.
- * @param {number} userId
- * @returns {Promise<boolean>}
- */
-async function isLastActiveSuperadmin(userId) {
-  const target = await db.getQuery(
-    `SELECT 1 AS yes FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-     WHERE ur.user_id = ? AND r.name = 'Superadmin'`,
-    [userId],
-  );
-  if (!target) return false;
-  const others = await db.getQuery(
-    `SELECT COUNT(*) AS count FROM users u
-     JOIN user_roles ur ON ur.user_id = u.id
-     JOIN roles r ON r.id = ur.role_id
-     WHERE r.name = 'Superadmin' AND u.id != ? AND (u.status IS NULL OR u.status = 'active')
-       AND u.deleted_at IS NULL`,
-    [userId],
-  );
-  return !others || others.count === 0;
-}
+const { LAST_SUPERADMIN_MESSAGE, isLastActiveSuperadmin } = require('../services/superadminRule');
 
 const userFields = [
   'matricule',
@@ -76,10 +50,12 @@ function registerUserHandlers() {
       const params = [];
 
       if (filters?.searchTerm) {
-        sql +=
-          ' AND (u.username LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ? OR u.matricule LIKE ?)';
-        const searchTerm = `%${filters.searchTerm}%`;
-        params.push(searchTerm, searchTerm, searchTerm, searchTerm);
+        const search = searchCondition(
+          ['u.username', 'u.first_name', 'u.last_name', 'u.matricule'],
+          filters.searchTerm,
+        );
+        sql += ` AND ${search.sql}`;
+        params.push(...search.params);
       }
       if (filters?.statusFilter && filters.statusFilter !== 'all') {
         sql += ' AND u.status = ?';
@@ -351,4 +327,6 @@ function registerUserHandlers() {
   });
 }
 
-module.exports = { registerUserHandlers, isLastActiveSuperadmin, LAST_SUPERADMIN_MESSAGE };
+module.exports = {
+  registerUserHandlers,
+};

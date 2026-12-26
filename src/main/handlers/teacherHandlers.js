@@ -5,6 +5,7 @@ const { generateMatricule } = require('../services/matriculeService');
 const { error: logError } = require('../logger');
 const { toSqliteValues, invalidDataError } = require('../utils/handlerData');
 const { mapGender } = require('../utils/translations');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
 
@@ -100,16 +101,18 @@ function registerTeacherHandlers() {
       let sql = `SELECT id, matricule, name, contact_info, specialization, gender, deleted_at FROM teachers WHERE ${deletedFilter(filters)}`;
       const params = [];
       if (filters?.searchTerm) {
-        sql += ' AND (name LIKE ? OR matricule LIKE ?)';
-        params.push(`%${filters.searchTerm}%`, `%${filters.searchTerm}%`);
+        const search = searchCondition(['name', 'matricule'], filters.searchTerm);
+        sql += ` AND ${search.sql}`;
+        params.push(...search.params);
       }
       if (filters?.genderFilter && filters.genderFilter !== 'all') {
         sql += ' AND gender = ? AND gender IS NOT NULL';
         params.push(filters.genderFilter);
       }
       if (filters?.specializationFilter) {
-        sql += ' AND specialization LIKE ?';
-        params.push(`%${filters.specializationFilter}%`);
+        const search = searchCondition(['specialization'], filters.specializationFilter);
+        sql += ` AND ${search.sql}`;
+        params.push(...search.params);
       }
 
       // First, get the total count without pagination

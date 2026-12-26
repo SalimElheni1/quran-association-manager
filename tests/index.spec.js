@@ -24,8 +24,11 @@ jest.mock('../src/main/handlers/settingsHandlers', () => ({
   registerSettingsHandlers: jest.fn(),
   internalGetSettingsHandler: jest.fn(),
 }));
+jest.mock('../src/main/handlers/ageGroupHandlers', () => ({ registerAgeGroupHandlers: jest.fn() }));
 jest.mock('../src/main/handlers/financialHandlers', () => ({
   registerFinancialHandlers: jest.fn(),
+}));
+jest.mock('../src/main/services/finance/accounts', () => ({
   recomputeAccountBalances: jest.fn(),
 }));
 jest.mock('../src/main/backupManager', () => ({
@@ -121,7 +124,7 @@ const Store = require('electron-store');
 const db = require('../src/db/db');
 const logger = require('../src/main/logger');
 const { installIpcGuard, holdProtectedChannelsUntil } = require('../src/main/ipcSecurity');
-const { recomputeAccountBalances } = require('../src/main/handlers/financialHandlers');
+const { recomputeAccountBalances } = require('../src/main/services/finance/accounts');
 const { internalGetSettingsHandler } = require('../src/main/handlers/settingsHandlers');
 const backupManager = require('../src/main/backupManager');
 const feeChargeScheduler = require('../src/main/feeChargeScheduler');

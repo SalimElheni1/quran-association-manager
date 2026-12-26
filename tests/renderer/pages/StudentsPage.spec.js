@@ -29,6 +29,7 @@ const searches = () =>
 
 beforeEach(() => {
   window.electronAPI.getStudents = jest.fn().mockResolvedValue(page([]));
+  window.electronAPI.onImportCompleted = jest.fn(() => () => {});
   window.electronAPI.getSurahs = jest.fn().mockResolvedValue([]);
   window.electronAPI.getHizbs = jest.fn().mockResolvedValue([]);
 });
@@ -67,4 +68,19 @@ it('shows the answer to the latest search, even when an earlier one comes back l
   await act(async () => answerFirstSearch(page(['أسامة'])));
   expect(screen.queryByText('أسامة')).not.toBeInTheDocument();
   expect(screen.getByText('أحمد')).toBeInTheDocument();
+});
+
+it('says nothing matches, not that there are no students, when only a surah filter is set', async () => {
+  window.electronAPI.getSurahs.mockResolvedValue([{ id: 1, name_ar: 'الفاتحة' }]);
+  render(<StudentsPage />);
+  expect(await screen.findByText('لا يوجد طلاب مسجلون حالياً.')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'اختر السور...' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: /الفاتحة/ }));
+  fireEvent.click(screen.getByRole('button', { name: /حفظ/ }));
+
+  expect(await screen.findByText('لا توجد نتائج تطابق معايير البحث.')).toBeInTheDocument();
+  expect(window.electronAPI.getStudents).toHaveBeenLastCalledWith(
+    expect.objectContaining({ surahIds: [1], page: 1 }),
+  );
 });

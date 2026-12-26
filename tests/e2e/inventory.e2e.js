@@ -209,11 +209,28 @@ test.describe('inventory', () => {
 
     // Each donation is recorded as income and the Income tab shows it without a manual refresh.
     await openIncomeTab(page);
-    const incomeRows = activePane(page).locator('tbody tr', { hasText: 'التبرعات العينية' });
+    const incomeRows = activePane(page).locator('tbody tr', { hasText: 'عيني' });
     await expect(incomeRows).toHaveCount(2);
     for (const donation of [books, chairs]) {
       const amount = await formatCurrencyTN(page, donation.quantity * donation.unitValue);
       await expect(incomeRows.filter({ hasText: amount })).toHaveCount(1);
     }
+
+    // Cancelling one takes its item, and only that one, out of the inventory left open behind.
+    const chairsAmount = await formatCurrencyTN(page, chairs.quantity * chairs.unitValue);
+    await incomeRows
+      .filter({ hasText: chairsAmount })
+      .getByRole('button', { name: 'إلغاء العملية' })
+      .click();
+    await expect(modal(page)).toContainText(`${chairs.itemName} (الكمية: 10)`);
+    await confirmDialog(page, 'نعم، إلغاء');
+    await expectToast(page, 'success', `خرج الصنف «${chairs.itemName}» من الجرد (الكمية: 10).`);
+    await expect(incomeRows).toHaveCount(1);
+
+    await openInventoryTab(page);
+    await expect(inventoryRow(page, chairs.itemName)).toHaveCount(0);
+    await expect(inventoryRow(page, books.itemName)).toBeVisible();
+    await activePane(page).getByLabel('عرض المحذوفات').check();
+    await expect(inventoryRow(page, chairs.itemName)).toContainText('محذوف');
   });
 });

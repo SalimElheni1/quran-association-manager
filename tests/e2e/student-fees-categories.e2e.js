@@ -1,4 +1,4 @@
-const { test, expect, navigate, modal, expectNoModal, expectToast } = require('./fixtures');
+const { test, expect, navigate, modal, expectNoModal, expectToast, tnd } = require('./fixtures');
 
 const ANNUAL_FEE = 40;
 const MONTHLY_FEE = 20;
@@ -13,7 +13,7 @@ function yearsAgo(years) {
 }
 
 function money(amount) {
-  return `${amount.toFixed(2)} د.ت`;
+  return `${tnd(amount)} د.ت`;
 }
 
 async function setFees(page, { annual, monthly }) {
@@ -117,9 +117,7 @@ test.describe('student fee categories', () => {
     await expect(feeRow(page, exempt).locator('button.btn-success')).toBeDisabled();
   });
 
-  test('a discount lowers the monthly fee only, not the annual fee', async ({
-    authedPage: page,
-  }) => {
+  test('a discount lowers the annual fee and the monthly fee', async ({ authedPage: page }) => {
     const discounted = 'سيرين بنت نبيل القروي';
     const regular = 'إلياس بن حاتم البجاوي';
     await addStudent(page, discounted, { discount: 50 });
@@ -127,7 +125,7 @@ test.describe('student fee categories', () => {
 
     await generateCharges(page);
 
-    const discountedDue = ANNUAL_FEE + MONTHLY_FEE / 2;
+    const discountedDue = (ANNUAL_FEE + MONTHLY_FEE) / 2;
     await expectFeeRow(page, discounted, {
       due: discountedDue,
       paid: 0,

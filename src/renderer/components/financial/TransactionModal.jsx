@@ -2,8 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { Modal, Button, Form, Row, Col } from 'react-bootstrap';
 import { toast } from 'react-toastify';
 import { useCategories } from '@renderer/hooks/useCategories';
-import { toDateInputValue, toLocalISODate } from '@renderer/utils/dates';
+import { CASH_INCOME_TYPES, hasTypeToChoose, incomeTypeOf } from '@renderer/utils/incomeTypes';
 import { IN_KIND_CATEGORY, parseInKindDetails } from '@renderer/utils/inKindDonation';
+import InKindFields from '@renderer/components/financial/transactionForm/InKindFields';
+import MoneyFields from '@renderer/components/financial/transactionForm/MoneyFields';
+import {
+  breaksCashLimit,
+  CASH_LIMIT_MESSAGE,
+  formTitle,
+  initialFormData,
+  toSavedTransaction,
+} from '@renderer/components/financial/transactionForm/transactionForm';
 import InKindDetailsReadOnly from '@renderer/components/financial/InKindDetailsReadOnly';
 
 function TransactionModal({
@@ -16,7 +25,6 @@ function TransactionModal({
   customTitle,
 }) {
   const [formData, setFormData] = useState({});
-  const [amountWarning, setAmountWarning] = useState('');
   const [inKindCategories, setInKindCategories] = useState([]);
   const [isSaving, setIsSaving] = useState(false);
   const isEditMode = !!transaction;
@@ -35,152 +43,49 @@ function TransactionModal({
   }, [show, type]);
 
   useEffect(() => {
-    const initialData = {
-      transaction_date: toLocalISODate(new Date()),
-      category: defaultCategory || '',
-      amount: '',
-      description: '',
-      payment_method: 'CASH',
-      check_number: '',
-      voucher_number: '',
-      account_id: 1,
-      related_person_name: '',
-      donor_cin: '',
-      receipt_type: '',
-      // In-kind donation fields
-      item_name: '',
-      item_category: '',
-      quantity: 1,
-      unit_value: 0,
-      condition_status: 'New',
-    };
-
-    if (isEditMode && transaction) {
-      const merged = {
-        ...initialData,
-        ...transaction,
-        transaction_date: transaction.transaction_date
-          ? toDateInputValue(transaction.transaction_date)
-          : initialData.transaction_date,
-      };
-      // An in-kind donation's item is shown as it was recorded (read-only).
-      const details =
-        transaction.category === IN_KIND_CATEGORY
-          ? parseInKindDetails(transaction.description)
-          : null;
-      if (details) {
-        Object.assign(merged, {
-          item_name: details.item_name ?? '',
-          item_category: details.category ?? '',
-          quantity: details.quantity ?? '',
-          unit_value: details.unit_value ?? '',
-          condition_status: details.condition ?? '',
-        });
-      }
-      setFormData(merged);
-    } else {
-      setFormData(initialData);
-    }
-    // A stored amount and method are not refused (see breaksCashLimit).
-    setAmountWarning('');
-  }, [transaction, show, isEditMode, defaultCategory]);
-
-  const sameAmount = (a, b) =>
-    Math.round(parseFloat(a) * 1000) === Math.round(parseFloat(b) * 1000);
-  // The cash limit applies to the amount and method being set: an edit that keeps the ones a
-  // transaction was recorded with (before the limit, or by the student fees tab) is not refused.
-  const breaksCashLimit = (amount, method) =>
-    parseFloat(amount) > 500 &&
-    method === 'CASH' &&
-    !(
-      isEditMode &&
-      sameAmount(amount, transaction.amount) &&
-      method === transaction.payment_method
-    );
+    setFormData(initialFormData(transaction, defaultCategory));
+  }, [transaction, show, defaultCategory]);
 
   const isInKindDonation = formData.category === IN_KIND_CATEGORY;
-  const isCashDonation = formData.category === 'التبرعات النقدية';
+  const hasIncomeType = type === 'INCOME' && hasTypeToChoose(formData);
   // What an in-kind donation shares with its inventory item is not edited here.
   const isInKindEdit = isEditMode && isInKindDonation;
   const storedDetails = isInKindEdit ? parseInKindDetails(transaction.description) : null;
 
-  const getTitle = () => {
-    if (customTitle) return customTitle;
-    if (isEditMode) {
-      if (isInKindDonation) return 'تعديل تبرع عيني';
-      return type === 'INCOME' ? 'تعديل مدخول' : 'تعديل مصروف';
-    } else {
-      if (type === 'INCOME') {
-        if (isInKindDonation) return 'إضافة تبرع عيني';
-        return 'إضافة مدخول';
-      }
-      return 'إضافة مصروف';
-    }
-  };
+  // An income of an older version keeps its type, also one no longer offered («زكاة»).
+  const storedType = transaction && incomeTypeOf(transaction);
+  const incomeTypes =
+    storedType && !CASH_INCOME_TYPES.includes(storedType)
+      ? [...CASH_INCOME_TYPES, storedType]
+      : CASH_INCOME_TYPES;
+
+  const amountWarning = breaksCashLimit(formData, transaction) ? CASH_LIMIT_MESSAGE : '';
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-
-    // Check 500 TND rule (only for monetary transactions)
-    if ((name === 'amount' || name === 'payment_method') && !isInKindDonation) {
-      const amount = name === 'amount' ? value : formData.amount;
-      const method = name === 'payment_method' ? value : formData.payment_method;
-
-      if (breaksCashLimit(amount, method)) {
-        setAmountWarning('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي');
-      } else {
-        setAmountWarning('');
-      }
-    }
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (isSaving) return;
 
-    // Validate receipt_type for cash donations
-    if (isCashDonation && !formData.receipt_type) {
-      toast.error('الرجاء تحديد نوع الإيصال');
+    if (hasIncomeType && !formData.receipt_type) {
+      toast.error('الرجاء تحديد نوع المدخول');
       return;
     }
-
-    // Removed old student fee validation logic since those options no longer exist
-
-    // Validate 500 TND rule (only for monetary transactions)
-    if (!isInKindDonation && breaksCashLimit(formData.amount, formData.payment_method)) {
-      toast.error('المبالغ التي تتجاوز 500 دينار يجب أن تكون عبر شيك أو تحويل بنكي');
+    if (amountWarning) {
+      toast.error(amountWarning);
       return;
-    }
-
-    let dataToSave = { ...formData };
-
-    if (isInKindDonation) {
-      // Goods, not money paid: no payment method (the select is hidden for them).
-      dataToSave.payment_method = null;
-      dataToSave.check_number = null;
-    }
-
-    // An edited in-kind donation keeps its stored details and amount (they match its item).
-    if (isInKindDonation && !isEditMode) {
-      // Build structured description for in-kind donation
-      const inKindDetails = {
-        item_name: formData.item_name,
-        category: formData.item_category,
-        quantity: formData.quantity,
-        unit_value: formData.unit_value,
-        condition: formData.condition_status,
-        total_value: formData.quantity * formData.unit_value,
-      };
-      dataToSave.description = JSON.stringify(inKindDetails);
-      dataToSave.amount = inKindDetails.total_value;
-      dataToSave.account_id = 1; // الخزينة
     }
 
     setIsSaving(true);
-    Promise.resolve(onSave({ ...dataToSave, type }, transaction ? transaction.id : null)).finally(
-      () => setIsSaving(false),
-    );
+    void Promise.resolve(
+      onSave(
+        toSavedTransaction(formData, { type, isEditMode }),
+        transaction ? transaction.id : null,
+      ),
+    ).finally(() => setIsSaving(false));
   };
 
   // Shown when the transaction is not an in-kind donation, or is one being edited whose
@@ -204,7 +109,9 @@ function TransactionModal({
     <Modal show={show} onHide={onHide} centered size="lg" backdrop="static">
       <Form onSubmit={handleSubmit}>
         <Modal.Header closeButton>
-          <Modal.Title>{getTitle()}</Modal.Title>
+          <Modal.Title>
+            {customTitle || formTitle({ type, isEditMode, isInKindDonation })}
+          </Modal.Title>
         </Modal.Header>
 
         <Modal.Body>
@@ -258,7 +165,7 @@ function TransactionModal({
             </Form.Group>
           </Row>
 
-          {type === 'INCOME' && isCashDonation && (
+          {hasIncomeType && (
             <Row>
               <Form.Group as={Col} className="mb-3">
                 <Form.Label>
@@ -271,64 +178,22 @@ function TransactionModal({
                   required
                 >
                   <option value="">اختر نوع المدخول</option>
-                  <option value="تبرع">تبرع</option>
-                  <option value="انخراط">انخراط</option>
-                  <option value="نشاط">نشاط</option>
+                  {incomeTypes.map((incomeType) => (
+                    <option key={incomeType} value={incomeType}>
+                      {incomeType}
+                    </option>
+                  ))}
                 </Form.Select>
               </Form.Group>
             </Row>
           )}
 
           {!isInKindDonation && (
-            <Row>
-              <Form.Group as={Col} md="6" className="mb-3">
-                <Form.Label>
-                  المبلغ (دينار) <span className="text-danger">*</span>
-                </Form.Label>
-                <Form.Control
-                  type="number"
-                  step="0.001"
-                  name="amount"
-                  value={formData.amount || ''}
-                  onChange={handleChange}
-                  required
-                />
-                {amountWarning && <Form.Text className="text-warning">{amountWarning}</Form.Text>}
-              </Form.Group>
-
-              <Form.Group as={Col} md="6" className="mb-3">
-                <Form.Label>
-                  طريقة الدفع <span className="text-danger">*</span>
-                </Form.Label>
-                <Form.Select
-                  name="payment_method"
-                  value={formData.payment_method || 'CASH'}
-                  onChange={handleChange}
-                  required
-                >
-                  <option value="CASH">نقدا</option>
-                  <option value="CHECK">شيك</option>
-                  <option value="TRANSFER">تحويل بنكي</option>
-                </Form.Select>
-              </Form.Group>
-            </Row>
-          )}
-
-          {!isInKindDonation && formData.payment_method === 'CHECK' && (
-            <Row>
-              <Form.Group as={Col} className="mb-3">
-                <Form.Label>
-                  رقم الشيك <span className="text-danger">*</span>
-                </Form.Label>
-                <Form.Control
-                  type="text"
-                  name="check_number"
-                  value={formData.check_number || ''}
-                  onChange={handleChange}
-                  required
-                />
-              </Form.Group>
-            </Row>
+            <MoneyFields
+              formData={formData}
+              handleChange={handleChange}
+              amountWarning={amountWarning}
+            />
           )}
 
           {/* An in-kind donation's item details take the place of the description. */}
@@ -338,79 +203,11 @@ function TransactionModal({
             </InKindDetailsReadOnly>
           )}
           {isInKindDonation && !isInKindEdit && (
-            <>
-              <Row>
-                <Form.Group as={Col} md="6" className="mb-3">
-                  <Form.Label>
-                    اسم الصنف <span className="text-danger">*</span>
-                  </Form.Label>
-                  <Form.Control
-                    type="text"
-                    name="item_name"
-                    value={formData.item_name || ''}
-                    onChange={handleChange}
-                    placeholder="مثال: كتب، أثاث، أجهزة..."
-                    required
-                  />
-                </Form.Group>
-                <Form.Group as={Col} md="6" className="mb-3">
-                  <Form.Label>
-                    فئة الصنف <span className="text-danger">*</span>
-                  </Form.Label>
-                  <Form.Select
-                    name="item_category"
-                    value={formData.item_category || ''}
-                    onChange={handleChange}
-                    required
-                  >
-                    <option value="">اختر الفئة</option>
-                    {inKindCategories.map((cat) => (
-                      <option key={cat.id} value={cat.name}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </Form.Select>
-                </Form.Group>
-              </Row>
-              <Row>
-                <Form.Group as={Col} md="4" className="mb-3">
-                  <Form.Label>
-                    الكمية <span className="text-danger">*</span>
-                  </Form.Label>
-                  <Form.Control
-                    type="number"
-                    name="quantity"
-                    value={formData.quantity || 1}
-                    onChange={handleChange}
-                    min="1"
-                    required
-                  />
-                </Form.Group>
-                <Form.Group as={Col} md="4" className="mb-3">
-                  <Form.Label>قيمة الوحدة (تقديري)</Form.Label>
-                  <Form.Control
-                    type="number"
-                    step="0.001"
-                    name="unit_value"
-                    value={formData.unit_value || 0}
-                    onChange={handleChange}
-                  />
-                </Form.Group>
-                <Form.Group as={Col} md="4" className="mb-3">
-                  <Form.Label>الحالة</Form.Label>
-                  <Form.Select
-                    name="condition_status"
-                    value={formData.condition_status || 'New'}
-                    onChange={handleChange}
-                  >
-                    <option value="New">جديد</option>
-                    <option value="Good">جيد</option>
-                    <option value="Fair">مقبول</option>
-                    <option value="Poor">رديء</option>
-                  </Form.Select>
-                </Form.Group>
-              </Row>
-            </>
+            <InKindFields
+              formData={formData}
+              handleChange={handleChange}
+              categories={inKindCategories}
+            />
           )}
           {!isInKindDonation && descriptionRow}
 

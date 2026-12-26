@@ -47,19 +47,6 @@ function mapPaymentMethod(method) {
 }
 
 /**
- * Maps English transaction type values to Arabic
- * @param {string} type - English transaction type from database (INCOME/EXPENSE)
- * @returns {string} Arabic transaction type for frontend display
- */
-function mapTransactionType(type) {
-  const typeMap = {
-    INCOME: 'مدخول',
-    EXPENSE: 'مصروف',
-  };
-  return typeMap[type] || type;
-}
-
-/**
  * Maps English category/group category values to Arabic
  * @param {string} category - English category from database
  * @returns {string} Arabic category for frontend display
@@ -74,22 +61,6 @@ function mapCategory(category) {
     kids: 'أطفال',
   };
   return categoryMap[category] || category;
-}
-
-/**
- * Maps English receipt type values to Arabic
- * @param {string} receiptType - English receipt type from database
- * @returns {string} Arabic receipt type for frontend display
- */
-function mapReceiptType(receiptType) {
-  const receiptTypeMap = {
-    'رسوم الطلاب': 'رسوم الطلاب',
-    تبرع: 'تبرع',
-    انخراط: 'انخراط',
-    نشاط: 'نشاط',
-    'Student Fees': 'رسوم الطلاب',
-  };
-  return receiptTypeMap[receiptType] || receiptType;
 }
 
 /**
@@ -146,11 +117,9 @@ function translateTransaction(transaction) {
 
   return {
     ...transaction,
-    type: mapTransactionType(transaction.type),
-    // payment_method stays a code (CASH/CHECK/TRANSFER): the renderer labels it and
-    // sends it back unchanged when a transaction is edited.
+    // type (INCOME/EXPENSE) and payment_method (CASH/CHECK/TRANSFER) stay codes: the renderer
+    // tells rows apart by them, and sends the method back unchanged when a transaction is edited.
     payment_method_display: mapPaymentMethod(transaction.payment_method),
-    receipt_type_display: mapReceiptType(transaction.receipt_type),
   };
 }
 
@@ -169,10 +138,8 @@ module.exports = {
   mapGender,
   mapStatus,
   mapPaymentMethod,
-  mapTransactionType,
   mapCategory,
   mapFeeCategory,
-  mapReceiptType,
   translateStudent,
   translateUser,
   translateTransaction,

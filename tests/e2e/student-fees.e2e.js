@@ -1,4 +1,4 @@
-const { test, expect, navigate, modal, expectNoModal, expectToast } = require('./fixtures');
+const { test, expect, navigate, modal, expectNoModal, expectToast, tnd } = require('./fixtures');
 
 const ANNUAL_FEE = 120;
 const STUDENT = 'مريم بنت سالم';
@@ -48,9 +48,9 @@ function feeRow(page, name) {
 /** Columns: name | total due | total paid | remaining | status | actions */
 async function expectFeeRow(page, name, { due, paid, remaining, status }) {
   const cells = feeRow(page, name).locator('td');
-  await expect(cells.nth(1)).toHaveText(`${due.toFixed(2)} د.ت`);
-  await expect(cells.nth(2)).toHaveText(`${paid.toFixed(2)} د.ت`);
-  await expect(cells.nth(3)).toHaveText(`${remaining.toFixed(2)} د.ت`);
+  await expect(cells.nth(1)).toHaveText(`${tnd(due)} د.ت`);
+  await expect(cells.nth(2)).toHaveText(`${tnd(paid)} د.ت`);
+  await expect(cells.nth(3)).toHaveText(`${tnd(remaining)} د.ت`);
   await expect(cells.nth(4)).toHaveText(status);
 }
 
@@ -184,6 +184,12 @@ test.describe('student fees', () => {
 
     await page.getByRole('tab', { name: 'المداخيل' }).click();
     const row = page.locator('.tab-pane.active tbody tr', { hasText: 'FEE-INCOME' });
+    await page
+      .locator('.tab-pane.active')
+      .getByRole('combobox', { name: 'نوع المدخول' })
+      .selectOption('رسوم الطلاب');
+    await expect(row).toBeVisible();
+    await expect(row).not.toContainText('fee_payment');
 
     // Changing its amount here would leave the student's charges out of step: refused
     await row.getByRole('button', { name: 'تعديل العملية' }).click();

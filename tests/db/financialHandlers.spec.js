@@ -1,10 +1,8 @@
 const fs = require('fs');
 const { useRealDb } = require('./helpers/realDb');
 const { addStudent } = require('./helpers/fixtures');
-const {
-  registerFinancialHandlers,
-  recomputeAccountBalances,
-} = require('../../src/main/handlers/financialHandlers');
+const { registerFinancialHandlers } = require('../../src/main/handlers/financialHandlers');
+const { recomputeAccountBalances } = require('../../src/main/services/finance/accounts');
 const { registerStudentHandlers } = require('../../src/main/handlers/studentHandlers');
 const { registerStudentFeeHandlers } = require('../../src/main/handlers/studentFeeHandlers');
 
@@ -617,6 +615,27 @@ describe('fee payments in the ledger', () => {
     ctx.run('UPDATE transactions SET receipt_type = NULL WHERE id = ?', [refund.id]);
     await expect(ctx.invoke('transactions:delete', refund.id)).rejects.toThrow(FEE_LINKED);
     expect(stored(refund.id).voided_at).toBeNull();
+    expect(balance()).toBe(0);
+  });
+
+  test('the description of a fee refund, which has no receipt number, can be corrected', async () => {
+    ctx.quietLogs();
+    const { payment } = await studentWithPayment(60);
+    await ctx.invoke('student-fees:refundPayment', { paymentId: payment.id });
+    const refund = ctx.get("SELECT * FROM transactions WHERE category = 'استرجاع رسوم'");
+    expect(refund.voucher_number).toBeNull();
+
+    await ctx.invoke(
+      'transactions:update',
+      refund.id,
+      ledgerEdit(refund, { description: 'استرجاع بطلب من الولي' }),
+    );
+
+    expect(stored(refund.id)).toMatchObject({
+      description: 'استرجاع بطلب من الولي',
+      amount: 60,
+      voucher_number: null,
+    });
     expect(balance()).toBe(0);
   });
 

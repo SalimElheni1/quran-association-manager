@@ -10,6 +10,9 @@ const pizzip = () => (PizZip ??= require('pizzip'));
 const { allQuery } = require('../db/db');
 const { log, error: logError, warn: logWarn } = require('./logger');
 const { getDbSalt, getDbKey } = require('./keyManager');
+const { lastSuccessfulBackup } = require('./services/backupStatus');
+const { renameWithRetry } = require('./backupRestore/databaseFiles');
+const { RENUMBERED_MIGRATIONS } = require('./backupRestore/renumberedMigrations');
 const schema = require('../db/schema');
 
 const store = new Store();
@@ -160,8 +163,10 @@ const MIGRATIONS_LINE_PREFIX = '-- qdb-migrations: ';
  */
 async function generateSqlReplaceStatements() {
   const sqlParts = [];
-  const migrations = await allQuery('SELECT name FROM migrations ORDER BY name');
-  sqlParts.push(`${MIGRATIONS_LINE_PREFIX}${JSON.stringify(migrations.map((row) => row.name))}`);
+  const migrations = (await allQuery('SELECT name FROM migrations ORDER BY name'))
+    .map((row) => row.name)
+    .filter((name) => !RENUMBERED_MIGRATIONS.has(name));
+  sqlParts.push(`${MIGRATIONS_LINE_PREFIX}${JSON.stringify(migrations)}`);
 
   // Add schema first
   sqlParts.push('-- Database Schema');
@@ -264,7 +269,17 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
 
     const encryptedContent = await encryptBackup(zipContent, encryptionKey);
 
-    await fs.writeFile(backupFilePath, encryptedContent);
+    // Written beside the target, then renamed over it: a backup that fails half-way (full disk,
+    // unplugged stick) leaves the file it was replacing as it was.
+    const partialPath = `${backupFilePath}.partial`;
+    try {
+      // Flushed before the rename: a power cut right after it cannot leave an empty backup.
+      await fs.writeFile(partialPath, encryptedContent, { flush: true });
+      await renameWithRetry(partialPath, backupFilePath);
+    } catch (writeError) {
+      await fs.rm(partialPath, { force: true }).catch(() => {});
+      throw writeError;
+    }
 
     const stats = await fs.stat(backupFilePath);
     const fileSize = stats.size;
@@ -292,6 +307,7 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
       success: false,
       message: `فشل النسخة الاحتياطية: ${error.message}`,
       timestamp: new Date().toISOString(),
+      lastSuccess: lastSuccessfulBackup(),
     });
     return { success: false, message: `فشل النسخة الاحتياطية: ${error.message}` };
   }
@@ -310,14 +326,14 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000;
  * @returns {boolean} - True if a backup is due, false otherwise.
  */
 const isBackupDue = (settings) => {
-  const lastBackup = store.get('last_backup_status');
+  const lastBackup = lastSuccessfulBackup();
   const now = new Date();
 
-  if (!lastBackup?.timestamp) {
-    return true; // No backup has ever run
+  if (!lastBackup) {
+    return true; // No backup has ever succeeded
   }
 
-  const lastBackupDate = new Date(lastBackup.timestamp);
+  const lastBackupDate = new Date(lastBackup);
   const diffHours = (now.getTime() - lastBackupDate.getTime()) / (1000 * 60 * 60);
 
   if (settings.backup_time) {
@@ -388,12 +404,11 @@ const startScheduler = (settings) => {
     return;
   }
 
-  if (settings.backup_path) {
-    const validation = validateBackupPath(settings.backup_path);
-    if (!validation.valid) {
-      logError(`Backup scheduler not started: ${validation.message}`);
-      return;
-    }
+  // A relative path can never be used. A folder that is not there now (USB stick, network drive)
+  // may be there later: each run checks it.
+  if (settings.backup_path && !path.isAbsolute(settings.backup_path)) {
+    logError(`Backup scheduler not started: ${validateBackupPath(settings.backup_path).message}`);
+    return;
   }
 
   log(`Backup scheduler started. Frequency: ${settings.backup_frequency}.`);

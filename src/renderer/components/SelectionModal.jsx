@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, Button, Form, ListGroup } from 'react-bootstrap';
+import { searchKey } from '@renderer/utils/searchKey';
 
 function SelectionModal({
   show,
@@ -15,8 +16,9 @@ function SelectionModal({
   // Ensure selectedItems is always an array
   const safeSelectedItems = Array.isArray(selectedItems) ? selectedItems : [];
 
+  const search = searchKey(searchTerm);
   const filteredItems = items.filter(
-    (item) => item.label && item.label.toLowerCase().includes(searchTerm.toLowerCase()),
+    (item) => item.label && searchKey(item.label).includes(search),
   );
 
   const handleCheckboxChange = (itemId) => {
@@ -44,6 +46,7 @@ function SelectionModal({
             <ListGroup.Item key={item.value}>
               <Form.Check
                 type="checkbox"
+                id={`selection-${item.value}`}
                 label={item.label}
                 checked={safeSelectedItems.includes(item.value)}
                 onChange={() => handleCheckboxChange(item.value)}

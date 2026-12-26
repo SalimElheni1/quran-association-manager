@@ -1,10 +1,8 @@
 const { ipcMain } = require('electron');
-const {
-  registerStudentFeeHandlers,
-  triggerChargeRegenerationForStudent,
-  calculateStudentMonthlyCharges,
-  getCurrentAcademicYear,
-} = require('../src/main/handlers/studentFeeHandlers');
+const { registerStudentFeeHandlers } = require('../src/main/handlers/studentFeeHandlers');
+const { triggerChargeRegenerationForStudent } = require('../src/main/services/fees/chargeSync');
+const { calculateStudentMonthlyCharges } = require('../src/main/services/fees/chargeGeneration');
+const { getCurrentAcademicYear } = require('../src/main/services/fees/feeRules');
 const db = require('../src/db/db');
 const { error: logError } = require('../src/main/logger');
 
@@ -69,13 +67,15 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
         sql.includes('INSERT INTO student_fee_charges'),
       );
       expect(inserts).toHaveLength(2);
-      expect(inserts[0][0]).toContain("'ANNUAL'");
       expect(inserts[0][1]).toEqual([
         1,
         expect.any(String),
-        `رسوم سنوية - ${academicYear}`,
+        'ANNUAL',
+        `معلوم الترسيم - ${academicYear}`,
         100,
         academicYear,
+        'MONTHLY',
+        null,
       ]);
       expect(inserts[1][0]).toContain("'MONTHLY'");
       expect(inserts[1][1][3]).toBe(50);
@@ -423,7 +423,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     let deleteStudentPayment;
 
     beforeEach(() => {
-      ({ deleteStudentPayment } = require('../src/main/handlers/studentFeeHandlers'));
+      ({ deleteStudentPayment } = require('../src/main/services/fees/feePayments'));
     });
 
     const payment = {
@@ -543,7 +543,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
     let refundStudentPayment;
 
     beforeEach(() => {
-      ({ refundStudentPayment } = require('../src/main/handlers/studentFeeHandlers'));
+      ({ refundStudentPayment } = require('../src/main/services/fees/feePayments'));
     });
 
     const payment = {

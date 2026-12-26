@@ -2,6 +2,7 @@ const { ipcMain } = require('electron');
 const { runQuery, getQuery, allQuery, withTransaction } = require('../../db/db');
 const { mapCategory } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
+const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
 const { getUserIdForEvent } = require('../sessionManager');
 
@@ -20,8 +21,9 @@ function registerGroupHandlers() {
       const conditions = [deletedFilter(filters, 'g')];
 
       if (filters.name) {
-        conditions.push('g.name LIKE ?');
-        params.push(`%${filters.name}%`);
+        const search = searchCondition(['g.name'], filters.name);
+        conditions.push(search.sql);
+        params.push(...search.params);
       }
 
       if (filters.category) {
