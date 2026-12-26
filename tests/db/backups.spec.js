@@ -88,6 +88,58 @@ describe('a database that ran a release with the old migration numbers', () => {
   });
 });
 
+describe('a database that ran release 1.2.8', () => {
+  // 1.2.8 shipped these five migrations; no later release has them.
+  const ONLY_IN_1_2_8 = [
+    '031-add-fee-month-to-charges.sql',
+    '050-add-custom-fee-to-students.sql',
+    '051-populate-quran-data.sql',
+    '052-add-missing-transaction-fields.sql',
+    '053-add-fees-to-age-groups.sql',
+  ];
+
+  /** A backup as 1.4.3 writes it: with every name of the migrations table on its first line. */
+  async function backupListing(name, migrations) {
+    const PizZip = require('pizzip');
+    const file = await backupTo(name);
+    const zip = new PizZip(await backupManager.decryptBackup(fs.readFileSync(file), KEY));
+    const sql = zip.file('backup.sql').asText();
+    const line = `${backupManager.MIGRATIONS_LINE_PREFIX}${JSON.stringify(migrations)}`;
+    const edited = line + sql.slice(sql.indexOf('\n'));
+    zip.file('backup.sql', edited);
+    zip.file('signature.txt', backupManager.generateSignature(edited, KEY));
+    const bytes = zip.generate({ type: 'nodebuffer' });
+    fs.writeFileSync(file, await backupManager.encryptBackup(bytes, KEY));
+    return file;
+  }
+
+  const appliedNames = () => ctx.all('SELECT name FROM migrations').map((row) => row.name);
+
+  test('its backups can be restored, with the columns only 1.2.8 had', async () => {
+    ctx.run('ALTER TABLE students ADD COLUMN custom_fee_amount DECIMAL(10, 2) DEFAULT NULL');
+    ctx.run('ALTER TABLE student_fee_charges ADD COLUMN fee_month INTEGER');
+    ctx.run('ALTER TABLE transactions ADD COLUMN bank_transfer_number TEXT');
+    await addStudent(ctx, { name: 'في النسخة' });
+    const file = await backupListing('v1.2.8.qdb', [...appliedNames(), ...ONLY_IN_1_2_8]);
+    await addStudent(ctx, { name: 'بعد النسخة' });
+
+    const check = await validateDatabaseFile(file, undefined, KEY);
+    expect(check).toEqual(expect.objectContaining({ isValid: true }));
+    const restored = await replaceDatabase(file, 'pw', undefined, {
+      association_transfer_key: KEY,
+    });
+    expect(restored.success).toBe(true);
+    expect(ctx.all('SELECT name FROM students')).toEqual([{ name: 'في النسخة' }]);
+  });
+
+  test('a backup that really comes from a newer version is still refused', async () => {
+    const file = await backupListing('newer.qdb', [...appliedNames(), '999-newer.sql']);
+    const check = await validateDatabaseFile(file, undefined, KEY);
+    expect(check.isValid).toBe(false);
+    expect(check.message).toContain('إصدار أحدث');
+  });
+});
+
 describe('a backup protection key made of digits only', () => {
   const DIGITS = '22123456';
 
