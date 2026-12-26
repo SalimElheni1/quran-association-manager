@@ -4,7 +4,7 @@
 
 const fs = require('fs').promises;
 const Store = require('electron-store');
-const { error: logError } = require('../logger');
+const { error: logError, warn: logWarn } = require('../logger');
 const backupManager = require('../backupManager');
 const { listMigrationFiles } = require('../../db/db');
 const { BackupFileError } = require('./backupFileError');
@@ -168,7 +168,11 @@ function readBackupMigrations(sqlScript) {
   }
   const known = new Set(listMigrationFiles());
   const present = names.filter((name) => !RENUMBERED_MIGRATIONS.has(name));
-  if (present.some((name) => !known.has(name))) throw new BackupFileError(NEWER_BACKUP_MESSAGE);
+  const unknown = present.filter((name) => !known.has(name));
+  if (unknown.length > 0) {
+    logWarn(`Backup refused, migrations unknown to this version: ${unknown.join(', ')}`);
+    throw new BackupFileError(NEWER_BACKUP_MESSAGE);
+  }
   return present;
 }
 
