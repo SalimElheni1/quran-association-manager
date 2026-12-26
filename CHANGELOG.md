@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.5.0] - 2026-12-25
+## [1.5.0] - 2026-12-26
 
 The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`). The whole app was
 then reviewed (`docs/dev/review-2026-12-release-1.5.0.md`): 32 of its 34 findings are fixed here, and
@@ -78,6 +78,8 @@ Also:
 - **The backups of the oldest databases can be restored.** A database that ever ran a version from
   1.0.1-beta to 1.1.0 made backups that the restore refused, as if a newer version had made them.
   The backups already made open too.
+- **The same for a database that ever ran 1.2.8.** Five migrations existed only in that version, so
+  its backups were refused too. When a backup is refused, the log now names the unknown migrations.
 - **A protection key made of digits only works.** Its manual backups opened only on the computer
   that made them, its scheduled backups failed, and the window asking for a key came back at every
   login. Make a new backup with this version: the old manual ones still open only on that computer.
