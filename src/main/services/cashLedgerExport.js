@@ -7,6 +7,7 @@ const { error: logError } = require('../logger');
 
 const { cashBefore, reportLabel, IN_KIND_CATEGORY } = require('./reportFigures');
 const { roundCurrency } = require('../utils');
+const { arabicReason } = require('../utils/arabicMessages');
 
 // Amounts in dinars with their millimes.
 const MONEY_FORMAT = '#,##0.000';
@@ -330,7 +331,7 @@ async function generateCashLedgerReport(event, { period }) {
     return { success: true, filePath };
   } catch (error) {
     logError('Error generating cash ledger:', error);
-    throw new Error('فشل في إنشاء سجل المحاسبة');
+    throw new Error(`فشل في إنشاء سجل المحاسبة: ${arabicReason(error)}`);
   }
 }
 

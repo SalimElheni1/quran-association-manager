@@ -31,8 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The cheque number is passed to the printed fee receipt.
 - The title row of Excel exports was empty.
 - Cancelling an export, a backup, an import or the choice of a logo is no longer shown as an error.
-- The Word financial report says in Arabic why its file could not be written, for example when it is
-  open in another program.
+- The financial report (Word and Excel), the cash ledger and the two inventory files say in Arabic why
+  their file could not be written, for example when it is open in another program.
 
 ## [1.5.0] - 2026-12-26
 

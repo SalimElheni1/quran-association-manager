@@ -256,13 +256,17 @@ test('the Word report: the same totals and lines', async () => {
   ]);
 });
 
-test('the Word report: a file that cannot be written gives the reason in Arabic', async () => {
+test.each([
+  ['cash-ledger.xlsx', 'فشل في إنشاء سجل المحاسبة'],
+  ['inventory-ledger.xlsx', 'فشل في إنشاء سجل الجرد'],
+  ['inventory-register.xlsx', 'فشل في إنشاء سجل الجرد'],
+  ['summary.xlsx', 'فشل في إنشاء التقرير المالي'],
+  ['report.docx', 'فشل في إنشاء التقرير المالي'],
+])('%s: a file that cannot be written gives the reason in Arabic', async (name, failure) => {
   ctx.expectErrorLogs();
-  answerSaveDialog(path.join(ctx.dir, 'no-such-folder', 'report.docx'));
+  answerSaveDialog(path.join(ctx.dir, 'no-such-folder', name));
 
-  await expect(REPORTS['report.docx'](OCTOBER)).rejects.toThrow(
-    'فشل في إنشاء التقرير المالي: الملف أو المجلد غير موجود.',
-  );
+  await expect(REPORTS[name](OCTOBER)).rejects.toThrow(`${failure}: الملف أو المجلد غير موجود.`);
 });
 
 test('the inventory files: the items, and the goods donated in the period', async () => {

@@ -356,7 +356,7 @@ Not reproduced, or not looked at in the running app.
   not in the pattern that hides sensitive fields (`logger.js:8`).
 - `recordStudentPayment` still writes to `process.stderr`.
 - Exporting over a file open in Excel gives «Export failed: EBUSY» or, for the ledgers, a message
-  without the reason.
+  without the reason. _Corrected._
 - An uploaded logo is announced as saved but is kept only after «حفظ جميع التغييرات», and there is no
   way to remove a logo.
 - The student's details show no emergency contact, health, classes or fee category, and an empty

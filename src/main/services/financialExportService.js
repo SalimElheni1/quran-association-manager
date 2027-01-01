@@ -11,6 +11,7 @@ const db = require('../../db/db');
 const { error: logError } = require('../logger');
 const { requireRoles } = require('../authMiddleware');
 const { toLocalISODate } = require('../utils/dates');
+const { arabicReason } = require('../utils/arabicMessages');
 
 // ============================================
 // HELPER FUNCTIONS
@@ -318,7 +319,7 @@ async function generateInventoryRegister(event, { period }) {
     return { success: true, filePath };
   } catch (error) {
     logError('Error generating inventory register:', error);
-    throw new Error('فشل في إنشاء سجل الجرد');
+    throw new Error(`فشل في إنشاء سجل الجرد: ${arabicReason(error)}`);
   }
 }
 
@@ -469,7 +470,7 @@ async function generateFinancialSummary(event, { period }) {
     return { success: true, filePath };
   } catch (error) {
     logError('Error generating financial summary:', error);
-    throw new Error('فشل في إنشاء التقرير المالي');
+    throw new Error(`فشل في إنشاء التقرير المالي: ${arabicReason(error)}`);
   }
 }
 

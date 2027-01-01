@@ -5,6 +5,7 @@ const excel = () => (ExcelJS ??= require('exceljs'));
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
 const { toLocalISODate } = require('../utils/dates');
+const { arabicReason } = require('../utils/arabicMessages');
 
 function formatDateDDMMYYYY(dateStr) {
   if (!dateStr) return '-';
@@ -158,7 +159,7 @@ async function generateInventoryLedger() {
     return { success: true, filePath };
   } catch (error) {
     logError('Error generating inventory ledger:', error);
-    throw new Error('فشل في إنشاء سجل الجرد');
+    throw new Error(`فشل في إنشاء سجل الجرد: ${arabicReason(error)}`);
   }
 }
 
