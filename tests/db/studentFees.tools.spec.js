@@ -1,14 +1,18 @@
 // The fee tools of the fees screen: «إعادة ضبط الرسوم» brings this academic year's unpaid charges
-// in line with the fee settings without deleting what it cannot bill again, and every charge
-// generator takes the academic year as "YYYY-YYYY" (two consecutive years) or empty for the
-// current one, refusing anything else. From the window, only the current year can be billed.
+// in line with the fee settings without deleting what it cannot bill again, «توليد الرسوم» bills
+// everything or nothing and only then says it succeeded, saving new fees (or a restore) bills what
+// it can and says when that is not everything, and every charge generator takes the academic year as
+// "YYYY-YYYY" (two consecutive years) or empty for the current one, refusing anything else. From the
+// window, only the current year can be billed.
 
 const { useFeeWorld } = require('./helpers/feeWorld');
 const {
+  checkAndGenerateChargesForAllStudents,
   generateAnnualFeeCharges,
   generateMonthlyFeeCharges,
 } = require('../../src/main/services/fees/chargeGeneration');
 const { wrapHandle, getPolicy } = require('../../src/main/ipcSecurity');
+const { DATABASE_MESSAGE } = require('../../src/main/utils/arabicMessages');
 const sessionManager = require('../../src/main/sessionManager');
 
 const ctx = useFeeWorld();
@@ -204,6 +208,115 @@ describe('«إعادة ضبط الرسوم» (student-fees:resetCharges)', () =>
     const result = await invokeThroughGuard('student-fees:resetCharges');
     expect(result).toMatchObject({ success: true, academicYear: '2026-2027' });
     expect(chargeRows(studentId)).toEqual(before);
+  });
+});
+
+const billedKinds = (students) => students.map((id) => ctx.charges(id).map((c) => c.fee_type));
+
+// They joined before any fee was set, so nothing is billed yet.
+async function threeStudentsNotBilled() {
+  ctx.today(2026, 10, 5);
+  const students = [await ctx.addStudent(), await ctx.addStudent(), await ctx.addStudent()];
+  expect(billedKinds(students)).toEqual([[], [], []]);
+  return students;
+}
+
+// The database refuses one kind of charge to one student, after another was billed.
+const refuseCharge = (studentId, feeType) =>
+  ctx.run(`CREATE TRIGGER refuse_charge BEFORE INSERT ON student_fee_charges
+           WHEN NEW.student_id = ${Number(studentId)} AND NEW.fee_type = '${feeType}'
+           BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`);
+const acceptChargesAgain = () => ctx.run('DROP TRIGGER refuse_charge');
+
+describe('«توليد الرسوم» (student-fees:generateAllCharges)', () => {
+  const ALL_CREATED = { success: true, message: 'تم إنشاء جميع الرسوم بنجاح' };
+  const generateAll = () =>
+    invokeThroughGuard('student-fees:generateAllCharges', '2026-2027', false);
+
+  test('a month that fails undoes the whole run and is reported, not called a success', async () => {
+    ctx.expectErrorLogs();
+    const students = await threeStudentsNotBilled();
+    ctx.branchFees(100, 30);
+    refuseCharge(students[1], 'MONTHLY');
+
+    expect(await ctx.rejectionMessage(generateAll())).toBe(DATABASE_MESSAGE);
+    expect(billedKinds(students)).toEqual([[], [], []]);
+
+    // Once the cause is gone, the same button bills everyone.
+    acceptChargesAgain();
+    expect(await generateAll()).toEqual(ALL_CREATED);
+    const both = ['ANNUAL', 'MONTHLY'];
+    expect(billedKinds(students)).toEqual([both, both, both]);
+  });
+
+  test('with no fee set it says so: nothing was created', async () => {
+    const students = await threeStudentsNotBilled();
+
+    expect(await generateAll()).toEqual({
+      success: false,
+      message: 'لم يتم تحديد الرسوم في الإعدادات.',
+    });
+    expect(billedKinds(students)).toEqual([[], [], []]);
+  });
+
+  test.each([
+    ['registration fee', 100, 0, ['ANNUAL']],
+    ['monthly fee', 0, 30, ['MONTHLY']],
+  ])('with only a %s set, billing it is a success', async (_label, annual, monthly, billed) => {
+    const students = await threeStudentsNotBilled();
+    ctx.branchFees(annual, monthly);
+
+    expect(await generateAll()).toEqual(ALL_CREATED);
+    expect(billedKinds(students)).toEqual([billed, billed, billed]);
+  });
+
+  test.each([
+    [
+      'student-fees:generateMonthlyCharges',
+      { academicYear: '2026-2027', month: 10 },
+      'فشل في إنشاء الرسوم الشهرية',
+    ],
+    [
+      'student-fees:refreshAllStudentCharges',
+      { academicYear: '2026-2027' },
+      'فشل في تحديث رسوم جميع الطلاب',
+    ],
+  ])('%s reports a failed month too, and keeps nothing of it', async (channel, data, message) => {
+    ctx.expectErrorLogs();
+    const students = await threeStudentsNotBilled();
+    ctx.branchFees(100, 30);
+    refuseCharge(students[1], 'MONTHLY');
+
+    expect(await ctx.rejectionMessage(invokeThroughGuard(channel, data))).toBe(message);
+    expect(billedKinds(students)).toEqual([[], [], []]);
+  });
+});
+
+describe('billing everyone after new fees are saved, or after a restore', () => {
+  const both = ['ANNUAL', 'MONTHLY'];
+
+  test.each([
+    ['ANNUAL', [both, ['MONTHLY'], ['MONTHLY']]],
+    ['MONTHLY', [both, ['ANNUAL'], ['ANNUAL']]],
+  ])('a refused %s charge is reported, and the rest stays billed', async (feeType, billed) => {
+    ctx.expectErrorLogs();
+    const students = await threeStudentsNotBilled();
+    ctx.branchFees(100, 30);
+    refuseCharge(students[1], feeType);
+
+    expect(await checkAndGenerateChargesForAllStudents()).toEqual({
+      success: false,
+      message: DATABASE_MESSAGE,
+    });
+    expect(billedKinds(students)).toEqual(billed);
+
+    // Once the cause is gone, the next run bills only what is missing.
+    acceptChargesAgain();
+    expect(await checkAndGenerateChargesForAllStudents()).toEqual({
+      success: true,
+      studentsProcessed: 3,
+    });
+    expect(billedKinds(students).map((kinds) => kinds.sort())).toEqual([both, both, both]);
   });
 });
 

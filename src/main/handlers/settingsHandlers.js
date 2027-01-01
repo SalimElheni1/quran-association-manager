@@ -215,6 +215,9 @@ function registerSettingsHandlers(refreshSettings) {
 
               if (chargeResult.success && !chargeResult.skipped) {
                 result.message += ' تم توليد الرسوم لجميع الطلاب بنجاح.';
+              } else if (!chargeResult.success) {
+                // The settings are saved all the same: the page confirms that, then warns.
+                result.warning = `تعذر توليد بعض الرسوم: ${chargeResult.message}`;
               }
             } else {
               log(

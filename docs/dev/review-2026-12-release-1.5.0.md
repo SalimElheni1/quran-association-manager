@@ -347,15 +347,16 @@ Reproduced, but rare or with little effect.
 
 Not reproduced, or not looked at in the running app.
 
-- `generateAllFeeCharges` ignores a failure of its monthly part and reports success. After a read
-  error, `calculateStudentMonthlyCharges` returns 0 and the unpaid month is then deleted.
+- `generateAllFeeCharges` ignores a failure of its monthly part and reports success. _Corrected._ After
+  a read error, `calculateStudentMonthlyCharges` returns 0 and the unpaid month is then deleted.
 - `db.js:547` answers «Incorrect password or corrupt database.» to every failure at start, a full
   disk or a failed migration included. The keychain message (`keyManager.js:300`) is in English too.
+  _Both are corrected._
 - `app-logs.txt` has no size limit. The identity numbers of donors (`sponsor_cin`, `donor_cin`) are
   not in the pattern that hides sensitive fields (`logger.js:8`).
 - `recordStudentPayment` still writes to `process.stderr`.
 - Exporting over a file open in Excel gives «Export failed: EBUSY» or, for the ledgers, a message
-  without the reason.
+  without the reason. _Corrected._
 - An uploaded logo is announced as saved but is kept only after «حفظ جميع التغييرات», and there is no
   way to remove a logo.
 - The student's details show no emergency contact, health, classes or fee category, and an empty

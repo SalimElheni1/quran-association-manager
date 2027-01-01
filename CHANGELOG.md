@@ -21,11 +21,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   messages, import errors, save windows, file names and several exported values are in Arabic. An error
   that is not in Arabic goes to the log, and the window shows an Arabic reason.
 - **Balances are exact to the millime**, as payments already were: 195.125 was shown as 195.13.
+- **«توليد الرسوم» said that all fees were created when they were not.** When the month of one student
+  could not be written, only the students before them were billed for it, and the button showed a
+  success. It now bills everyone or no one, and shows the error. With no fee set, it says so.
+- **Saving new fees in the settings** had the same false success. The page now confirms the settings,
+  then warns that some fees could not be created, with the reason.
+- **A start-up that fails names its real cause.** Nearly every failure was blamed on a damaged database
+  or a wrong key, which invites restoring an old backup over good data. Only a file that cannot be read
+  is called that now. A failed database update and missing program files (removed by an antivirus, for
+  example) have their own message, and the window gives the place of the log.
 - The cheque number is passed to the printed fee receipt.
 - The title row of Excel exports was empty.
 - Cancelling an export, a backup, an import or the choice of a logo is no longer shown as an error.
-- The Word financial report says in Arabic why its file could not be written, for example when it is
-  open in another program.
+- The financial report (Word and Excel), the cash ledger and the two inventory files say in Arabic why
+  their file could not be written, for example when it is open in another program.
 
 ## [1.5.0] - 2026-12-26
 

@@ -368,6 +368,26 @@ describe('settingsHandlers', () => {
       expect(checkAndGenerateChargesForAllStudents).not.toHaveBeenCalled();
     });
 
+    it('confirms the saved settings and warns that some charges could not be generated', async () => {
+      mockSettingsBeforeAndAfter(
+        { annual_fee: 0, standard_monthly_fee: 0 },
+        { annual_fee: 100, standard_monthly_fee: 0 },
+      );
+      checkAndGenerateChargesForAllStudents.mockResolvedValue({
+        success: false,
+        message: 'تعذر إتمام العملية.',
+      });
+
+      const result = await handlers['settings:update'](null, { annual_fee: 100 });
+
+      expect(result).toEqual({
+        success: true,
+        message: 'تم تحديث الإعدادات بنجاح.',
+        warning: 'تعذر توليد بعض الرسوم: تعذر إتمام العملية.',
+      });
+      expect(mockRefreshSettings).toHaveBeenCalledTimes(1);
+    });
+
     it('reports a charge generation failure to the user', async () => {
       mockSettingsBeforeAndAfter(
         { annual_fee: 0, standard_monthly_fee: 0 },

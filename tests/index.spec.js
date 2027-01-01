@@ -299,6 +299,32 @@ describe('Main Process (index.js)', () => {
       expect(mockBrowserWindow).not.toHaveBeenCalled();
     });
 
+    it('says where the log is: no window opens to show it', async () => {
+      db.initializeDatabase.mockRejectedValue(new Error('DB Init Failed'));
+      logger.getLogFilePath.mockReturnValueOnce('/data/app-logs.txt');
+
+      await initializeApp();
+
+      expect(dialog.showErrorBox).toHaveBeenCalledWith(
+        'تعذّر تشغيل التطبيق',
+        'حدث خطأ أثناء بدء التشغيل:\n\n' +
+          'حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.\n\n' +
+          'سجل البرنامج:\n/data/app-logs.txt',
+      );
+    });
+
+    it('shows the reason alone when there is no log file', async () => {
+      db.initializeDatabase.mockRejectedValue(new Error('DB Init Failed'));
+      logger.getLogFilePath.mockReturnValueOnce(null);
+
+      await initializeApp();
+
+      expect(dialog.showErrorBox).toHaveBeenCalledWith(
+        'تعذّر تشغيل التطبيق',
+        'حدث خطأ أثناء بدء التشغيل:\n\nحدث خطأ غير متوقع. التفاصيل في سجل البرنامج.',
+      );
+    });
+
     it('still starts when the balance reconciliation fails', async () => {
       recomputeAccountBalances.mockRejectedValue(new Error('reconcile failed'));
 
