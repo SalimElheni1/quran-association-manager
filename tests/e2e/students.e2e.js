@@ -136,7 +136,7 @@ test.describe('students page', () => {
     await addStudent(page, { name: maleName, dob: yearsAgoISODate(8), gender: 'Male' });
     await addStudent(page, { name: femaleName, dob: yearsAgoISODate(9), gender: 'Female' });
 
-    const genderSelect = page.getByRole('combobox', { name: 'Filter by gender' });
+    const genderSelect = page.getByRole('combobox', { name: 'تصفية حسب الجنس' });
 
     // Filter Male
     await genderSelect.selectOption('Male');

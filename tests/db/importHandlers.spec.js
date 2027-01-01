@@ -152,7 +152,7 @@ describe('import:excel: the users sheet (Superadmin)', () => {
 
     const result = await ctx.invoke('import:excel', file, ['المستخدمون']);
 
-    expect(result.data.errors).toEqual(['[المستخدمون] Row 3: الدور "Owner" غير معروف.']);
+    expect(result.data.errors).toEqual(['[المستخدمون] السطر 3: الدور "Owner" غير معروف.']);
     expect(rolesOf(sami.id)).toEqual(['SessionSupervisor']);
     expect(matricule).toBeTruthy();
   });
@@ -313,14 +313,14 @@ describe('import:excel: the transactions sheet', () => {
     expect(result.success).toBe(true);
     expect(result.data.successCount).toBe(7);
     expect(result.data.errors).toEqual([
-      expect.stringMatching(/^\[العمليات المالية\] Row 10: .*المبلغ يجب أن يكون موجباً/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 11: .*المبالغ التي تتجاوز 500 دينار/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 12: نوع المدخول غير صالح.*انخراط/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 13: الفئة "التبرعات النقدية" غير موجودة/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 14: التاريخ «2026-13-40» غير صالح/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 15: .*رقم الشيك مطلوب/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 16: نوع المدخول مطلوب/),
-      expect.stringMatching(/^\[العمليات المالية\] Row 17: الفئة "هبات" .*: نقدي, عيني$/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 10: .*المبلغ يجب أن يكون موجباً/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 11: .*المبالغ التي تتجاوز 500 دينار/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 12: نوع المدخول غير صالح.*انخراط/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 13: الفئة "التبرعات النقدية" غير موجودة/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 14: التاريخ «2026-13-40» غير صالح/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 15: .*رقم الشيك مطلوب/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 16: نوع المدخول مطلوب/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 17: الفئة "هبات" .*: نقدي, عيني$/),
     ]);
 
     const by = (field, value) => ({ [field]: value, created_by_user_id: userId });
@@ -385,7 +385,7 @@ describe('import:excel: the transactions sheet', () => {
     const result = await ctx.invoke('import:excel', file, ['العمليات المالية']);
 
     expect(result.data.errors).toEqual([
-      expect.stringMatching(/^\[العمليات المالية\] Row 6: نوع المدخول مطلوب/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 6: نوع المدخول مطلوب/),
     ]);
     expect(imported()).toEqual([
       expect.objectContaining({ category: 'التبرعات النقدية', receipt_type: 'انخراط' }),
@@ -419,7 +419,7 @@ describe('import:excel: the transactions sheet', () => {
     const result = await ctx.invoke('import:excel', file, ['العمليات المالية']);
 
     expect(result.data.errors).toEqual([
-      expect.stringMatching(/^\[العمليات المالية\] Row 4: .*رقم الشيك مطلوب/),
+      expect.stringMatching(/^\[العمليات المالية\] السطر 4: .*رقم الشيك مطلوب/),
     ]);
     expect(imported()).toEqual([
       expect.objectContaining({ voucher_number: 'R-2026-0001', amount: 70, receipt_type: null }),

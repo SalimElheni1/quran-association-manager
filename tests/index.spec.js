@@ -267,21 +267,19 @@ describe('Main Process (index.js)', () => {
     });
 
     it('refuses to start when the database cannot be opened', async () => {
-      db.initializeDatabase.mockRejectedValue(
-        new Error('Invalid database encryption key: expected 64 hexadecimal characters.'),
-      );
+      db.initializeDatabase.mockRejectedValue(new Error('مفتاح قاعدة البيانات غير صالح.'));
 
       await initializeApp();
 
       expect(logger.error).toHaveBeenCalledWith(
         'Fatal error during application startup:',
         expect.objectContaining({
-          message: expect.stringContaining('Invalid database encryption key'),
+          message: expect.stringContaining('مفتاح قاعدة البيانات غير صالح'),
         }),
       );
       expect(dialog.showErrorBox).toHaveBeenCalledWith(
         'تعذّر تشغيل التطبيق',
-        expect.stringContaining('Invalid database encryption key'),
+        expect.stringContaining('مفتاح قاعدة البيانات غير صالح'),
       );
       expect(mockApp.quit).toHaveBeenCalled();
     });
@@ -295,7 +293,7 @@ describe('Main Process (index.js)', () => {
       expect(logger.error).toHaveBeenCalledWith('Fatal error during application startup:', dbError);
       expect(dialog.showErrorBox).toHaveBeenCalledWith(
         'تعذّر تشغيل التطبيق',
-        expect.stringContaining('DB Init Failed'),
+        expect.stringContaining('حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.'),
       );
       expect(mockApp.quit).toHaveBeenCalled();
       expect(mockBrowserWindow).not.toHaveBeenCalled();

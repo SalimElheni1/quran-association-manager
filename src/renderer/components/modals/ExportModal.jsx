@@ -91,6 +91,8 @@ const ExportModal = ({ show, handleClose, exportType, fields, isAttendance = fal
       if (result.success) {
         setMessage({ type: 'success', text: `تم تصدير الملف بنجاح!` });
         toast.success('تم تصدير الملف بنجاح!');
+      } else if (result.cancelled) {
+        setMessage({ type: 'info', text: result.message });
       } else {
         if (result.message.includes('TEMPLATE_NOT_FOUND')) {
           const errorMsg =

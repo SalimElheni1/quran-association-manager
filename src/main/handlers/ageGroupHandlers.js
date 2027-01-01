@@ -4,6 +4,9 @@ const Joi = require('joi');
 const db = require('../../db/db');
 const { log, error: logError } = require('../logger');
 const chargeSync = require('../services/fees/chargeSync');
+const { invalidDataError } = require('../utils/handlerData');
+const { arabicReason } = require('../utils/arabicMessages');
+const { mapGender } = require('../utils/translations');
 
 const ageGroupSchema = Joi.object({
   name: Joi.string().required().min(1).max(100),
@@ -14,7 +17,9 @@ const ageGroupSchema = Joi.object({
     .allow(null)
     .when('min_age', {
       is: Joi.number().required(),
-      then: Joi.number().integer().min(Joi.ref('min_age')).max(100),
+      then: Joi.number().integer().min(Joi.ref('min_age')).max(100).messages({
+        'number.min': 'العمر الأقصى يجب ألا يقل عن العمر الأدنى.',
+      }),
     }),
   gender: Joi.string().valid('male_only', 'female_only', 'any').required(),
   // How the classes of this age group are paid: by the month, or once for the school year.
@@ -42,6 +47,9 @@ const AGE_GROUP_GENDERS = {
   أنثى: 'female_only',
 };
 
+/** Why an age group could not be read or saved, in Arabic. */
+const failureMessage = (error) => arabicReason(error.isJoi ? invalidDataError(error) : error);
+
 function registerAgeGroupHandlers() {
   ipcMain.handle('ageGroups:get', async () => {
     try {
@@ -51,7 +59,7 @@ function registerAgeGroupHandlers() {
       return { success: true, ageGroups: results };
     } catch (error) {
       logError('Error in ageGroups:get IPC handler:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: failureMessage(error) };
     }
   });
 
@@ -100,12 +108,12 @@ function registerAgeGroupHandlers() {
         log('[DEBUG] ageGroups:create - Success! ID:', result.id);
         return { success: true, message: 'تم إنشاء الفئة العمرية بنجاح.', ageGroupId: result.id };
       } else {
-        throw new Error('Failed to create age group - no ID returned');
+        throw new Error('تعذر إنشاء الفئة العمرية.');
       }
     } catch (error) {
       logError('Error in ageGroups:create IPC handler:', error);
       log('[DEBUG] ageGroups:create - Error details:', error.message, error.stack);
-      return { success: false, message: error.message || 'Failed to create age group' };
+      return { success: false, message: failureMessage(error) };
     }
   });
 
@@ -160,7 +168,7 @@ function registerAgeGroupHandlers() {
       return { success: true, message: 'تم تحديث الفئة العمرية بنجاح.' };
     } catch (error) {
       logError('Error in ageGroups:update IPC handler:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: failureMessage(error) };
     }
   });
 
@@ -182,7 +190,7 @@ function registerAgeGroupHandlers() {
       return { success: true, message: 'تم إلغاء تفعيل الفئة العمرية بنجاح.' };
     } catch (error) {
       logError('Error in ageGroups:delete IPC handler:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: failureMessage(error) };
     }
   });
 
@@ -208,7 +216,7 @@ function registerAgeGroupHandlers() {
       return { success: true, ageGroups: results || [] };
     } catch (error) {
       logError('Error in ageGroups:matchStudent IPC handler:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: failureMessage(error) };
     }
   });
 
@@ -255,14 +263,14 @@ function registerAgeGroupHandlers() {
           return {
             success: true,
             isValid: false,
-            message: `جنس الطالب (${studentGender}) غير متوافق مع فئة الفصل`,
+            message: `جنس الطالب (${mapGender(studentGender)}) غير متوافق مع فئة الفصل`,
           };
         }
 
         return { success: true, isValid: true, ageGroup };
       } catch (error) {
         logError('Error in ageGroups:validateStudentForClass IPC handler:', error);
-        return { success: false, message: error.message };
+        return { success: false, message: failureMessage(error) };
       }
     },
   );

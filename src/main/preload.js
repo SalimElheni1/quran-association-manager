@@ -7,7 +7,21 @@
  * @version 1.0.2-beta
  */
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer: electronIpc } = require('electron');
+
+// What Electron puts, in English, before the message of a handler that failed. The window shows
+// these messages, so only the handler's own (Arabic) text is passed on.
+const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:\w*Error: )?/;
+
+const ipcRenderer = {
+  invoke: (channel, ...args) =>
+    electronIpc.invoke(channel, ...args).catch((error) => {
+      throw new Error(String(error?.message ?? error).replace(IPC_ERROR_PREFIX, ''));
+    }),
+  send: (channel, ...args) => electronIpc.send(channel, ...args),
+  on: (channel, listener) => electronIpc.on(channel, listener),
+  removeListener: (channel, listener) => electronIpc.removeListener(channel, listener),
+};
 
 /**
  * Exposes a secure API to the renderer process through contextBridge.

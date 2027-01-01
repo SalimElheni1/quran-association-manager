@@ -11,6 +11,7 @@ const { allQuery } = require('../db/db');
 const { log, error: logError, warn: logWarn } = require('./logger');
 const { getDbSalt, getDbKey } = require('./keyManager');
 const { lastSuccessfulBackup } = require('./services/backupStatus');
+const { arabicReason } = require('./utils/arabicMessages');
 const { renameWithRetry } = require('./backupRestore/databaseFiles');
 const { RENUMBERED_MIGRATIONS } = require('./backupRestore/renumberedMigrations');
 const schema = require('../db/schema');
@@ -103,7 +104,7 @@ async function decryptWith(body, passwordOrKey, iterations) {
  */
 async function decryptBackup(encryptedBuffer, passwordOrKey) {
   if (!Buffer.isBuffer(encryptedBuffer) || encryptedBuffer.length < SALT_IV_TAG_LENGTH) {
-    throw new Error('Invalid encrypted backup file structure: Buffer too short.');
+    throw new Error('ملف النسخة الاحتياطية غير مكتمل أو تالف.');
   }
   const hasHeader =
     encryptedBuffer.length >= HEADER_LENGTH + SALT_IV_TAG_LENGTH &&
@@ -305,11 +306,11 @@ const runBackup = async (settings, backupFilePath, userPassword) => {
     logError('Detailed backup error:', error);
     store.set('last_backup_status', {
       success: false,
-      message: `فشل النسخة الاحتياطية: ${error.message}`,
+      message: `فشل النسخة الاحتياطية: ${arabicReason(error)}`,
       timestamp: new Date().toISOString(),
       lastSuccess: lastSuccessfulBackup(),
     });
-    return { success: false, message: `فشل النسخة الاحتياطية: ${error.message}` };
+    return { success: false, message: `فشل النسخة الاحتياطية: ${arabicReason(error)}` };
   }
 };
 

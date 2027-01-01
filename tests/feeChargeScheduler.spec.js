@@ -111,12 +111,12 @@ describe('feeChargeScheduler - when months are billed', () => {
   });
 
   describe('daily check', () => {
-    it('does not bill next month before the charge generation day', async () => {
+    it('bills the month that has started, not next month, before the charge generation day', async () => {
       jest.setSystemTime(new Date(2026, 9, 24, 12));
 
       await checkAndGenerateCharges(settings);
 
-      expect(generateMonthlyFeeCharges).not.toHaveBeenCalled();
+      expect(billedMonths()).toEqual([['2026-2027', 10]]);
     });
 
     it('bills next month from the charge generation day', async () => {
@@ -124,7 +124,10 @@ describe('feeChargeScheduler - when months are billed', () => {
 
       await checkAndGenerateCharges(settings);
 
-      expect(billedMonths()).toEqual([['2026-2027', 11]]);
+      expect(billedMonths()).toEqual([
+        ['2026-2027', 10],
+        ['2026-2027', 11],
+      ]);
     });
 
     it('follows the configured charge generation day', async () => {
@@ -132,17 +135,24 @@ describe('feeChargeScheduler - when months are billed', () => {
 
       await checkAndGenerateCharges({ ...settings, charge_generation_day: 20 });
 
-      expect(billedMonths()).toEqual([['2026-2027', 11]]);
+      expect(billedMonths()).toEqual([
+        ['2026-2027', 10],
+        ['2026-2027', 11],
+      ]);
     });
 
     it('defaults the charge generation day to the 25th', async () => {
       jest.setSystemTime(new Date(2026, 9, 24, 8));
       await checkAndGenerateCharges({ academic_year_start_month: 9 });
-      expect(generateMonthlyFeeCharges).not.toHaveBeenCalled();
+      expect(billedMonths()).toEqual([['2026-2027', 10]]);
+      generateMonthlyFeeCharges.mockClear();
 
       jest.setSystemTime(new Date(2026, 9, 25, 8));
       await checkAndGenerateCharges({ academic_year_start_month: 9 });
-      expect(billedMonths()).toEqual([['2026-2027', 11]]);
+      expect(billedMonths()).toEqual([
+        ['2026-2027', 10],
+        ['2026-2027', 11],
+      ]);
     });
 
     it('bills September of the new academic year from 25 August', async () => {
@@ -150,7 +160,10 @@ describe('feeChargeScheduler - when months are billed', () => {
 
       await checkAndGenerateCharges(settings);
 
-      expect(billedMonths()).toEqual([['2026-2027', 9]]);
+      expect(billedMonths()).toEqual([
+        ['2025-2026', 8],
+        ['2026-2027', 9],
+      ]);
     });
 
     it('bills the annual fee of the current academic year to students not billed yet', async () => {
@@ -159,7 +172,15 @@ describe('feeChargeScheduler - when months are billed', () => {
       await checkAndGenerateCharges(settings);
 
       expect(generateAnnualFeeCharges).toHaveBeenCalledWith('2026-2027');
-      expect(generateMonthlyFeeCharges).not.toHaveBeenCalled();
+      expect(billedMonths()).toEqual([['2026-2027', 9]]);
+    });
+
+    it('bills the month that has started when the computer slept over the generation days', async () => {
+      jest.setSystemTime(new Date(2026, 10, 2, 8));
+
+      await checkAndGenerateCharges(settings);
+
+      expect(billedMonths()).toEqual([['2026-2027', 11]]);
     });
   });
 
@@ -234,7 +255,10 @@ describe('feeChargeScheduler - when months are billed', () => {
 
       await jest.advanceTimersByTimeAsync(oneDay); // 25 October
 
-      expect(billedMonths()).toEqual([['2026-2027', 11]]);
+      expect(billedMonths()).toEqual([
+        ['2026-2027', 10],
+        ['2026-2027', 11],
+      ]);
     });
 
     it('keeps a single timer when restarted and none after stopping', () => {

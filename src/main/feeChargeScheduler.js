@@ -151,7 +151,12 @@ const checkAndGenerateCharges = async (settings) => {
 
     // The annual charge of the current academic year, for every student not billed yet (e.g. on
     // the first days of a new academic year while the app stays open).
-    await generatePendingAnnualCharges(getCurrentAcademicYear(startMonth, currentDate));
+    const academicYear = getCurrentAcademicYear(startMonth, currentDate);
+    await generatePendingAnnualCharges(academicYear);
+
+    // The month that has started, as at startup: a computer asleep from the generation day to the
+    // end of the month, with the app left open, has not billed it yet.
+    await generateMonthlyChargesIfNeeded(academicYear, currentMonth);
 
     // Only generate next month on/after generation day
     if (currentDay >= genDay) {

@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **The daily fee check also bills the month that has started**, as a start of the app does. A computer
+  asleep from the generation day to the end of the month, with the app left open, missed that month
+  until the next start.
+
+### Fixed
+
+- **English text shown to users.** The payment method in a student's payment history («CASH»), error
+  messages, import errors, save windows, file names and several exported values are in Arabic. An error
+  that is not in Arabic goes to the log, and the window shows an Arabic reason.
+- **Balances are exact to the millime**, as payments already were: 195.125 was shown as 195.13.
+- The cheque number is passed to the printed fee receipt.
+- The title row of Excel exports was empty.
+- Cancelling an export, a backup, an import or the choice of a logo is no longer shown as an error.
+
 ## [1.5.0] - 2026-12-26
 
 The code is reorganised into smaller parts (`docs/dev/review-2026-12-structure.md`). The whole app was

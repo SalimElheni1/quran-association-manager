@@ -109,7 +109,7 @@ describe('receipt books: numbering', () => {
     await ctx.invoke('receipt-books:get-next-number', 'donation');
 
     await expect(ctx.invoke('receipt-books:get-next-number', 'donation')).rejects.toThrow(
-      /exhausted/,
+      /انتهت أرقام دفتر الوصولات/,
     );
   });
 

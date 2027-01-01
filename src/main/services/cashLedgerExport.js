@@ -112,7 +112,7 @@ async function generateCashLedgerReport(event, { period }) {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ سجل المحاسبة',
       defaultPath: `سجل-المحاسبة-${monthYear}.xlsx`,
-      filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+      filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
     });
 
     if (!filePath) return { cancelled: true };

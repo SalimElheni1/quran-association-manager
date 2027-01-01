@@ -4,6 +4,7 @@
 
 const db = require('../../../db/db');
 const { error: logError } = require('../../logger');
+const { roundCurrency } = require('../../utils');
 const { getBranchFees, toFeeGroups, feesDiffer } = require('./feeGroups');
 const { normalizeAcademicYear, summarizeCharges } = require('./feeRules');
 
@@ -41,13 +42,13 @@ async function getStudentFeeStatus(studentId, academicYear = null) {
       }
     }
 
-    // Round to cents so a fully-paid student never shows a floating-point residue
-    totalDue = Math.round(totalDue * 100) / 100;
-    totalPaid = Math.round(totalPaid * 100) / 100;
-    totalCredit = Math.round(totalCredit * 100) / 100;
+    // Round to the millime so a fully-paid student never shows a floating-point residue
+    totalDue = roundCurrency(totalDue);
+    totalPaid = roundCurrency(totalPaid);
+    totalCredit = roundCurrency(totalCredit);
 
     // Balance = amount due - amount paid - credit
-    const balance = Math.round((totalDue - totalPaid - totalCredit) * 100) / 100;
+    const balance = roundCurrency(totalDue - totalPaid - totalCredit);
 
     return {
       charges,
@@ -58,7 +59,7 @@ async function getStudentFeeStatus(studentId, academicYear = null) {
     };
   } catch (error) {
     logError('Error in getStudentFeeStatus:', error);
-    throw new Error('Failed to get student fee status.');
+    throw new Error('فشل في تحميل رسوم الطالب.');
   }
 }
 
@@ -106,8 +107,9 @@ async function getStudentBalanceSummary(studentId, academicYear = null) {
     const previousYears = academicYear
       ? await getStudentPreviousYearsArrears(studentId, academicYear)
       : [];
-    const previousYearsBalance =
-      Math.round(previousYears.reduce((sum, year) => sum + year.balance, 0) * 100) / 100;
+    const previousYearsBalance = roundCurrency(
+      previousYears.reduce((sum, year) => sum + year.balance, 0),
+    );
 
     // Base balance calculation remains the same for compatibility
     // But we provide better display properties
@@ -138,7 +140,7 @@ async function getStudentBalanceSummary(studentId, academicYear = null) {
     }
   } catch (error) {
     logError('Error in getStudentBalanceSummary:', error);
-    throw new Error('Failed to get student balance summary.');
+    throw new Error('فشل في تحميل رصيد الطالب.');
   }
 }
 
@@ -169,11 +171,11 @@ async function listStudentsWithFees(academicYear) {
       [normalizedYear],
     );
     for (const row of rows) {
-      const balance = Math.round((row.balance || 0) * 100) / 100;
+      const balance = roundCurrency(row.balance || 0);
       if (balance > 0) {
         previousBalances.set(
           row.student_id,
-          Math.round(((previousBalances.get(row.student_id) || 0) + balance) * 100) / 100,
+          roundCurrency((previousBalances.get(row.student_id) || 0) + balance),
         );
       }
     }
@@ -232,9 +234,9 @@ async function listStudentsWithFees(academicYear) {
         totalPaid += charge.amount_paid;
       }
     }
-    totalDue = Math.round(totalDue * 100) / 100;
-    totalPaid = Math.round(totalPaid * 100) / 100;
-    totalCredit = Math.round(totalCredit * 100) / 100;
+    totalDue = roundCurrency(totalDue);
+    totalPaid = roundCurrency(totalPaid);
+    totalCredit = roundCurrency(totalCredit);
 
     // resolveStudentFeeGroup's needsChoice: age groups that ask for different fees, none chosen.
     const rows = groupsByStudent.get(student.id) || [];
@@ -250,7 +252,7 @@ async function listStudentsWithFees(academicYear) {
       sponsor_phone: student.sponsor_phone,
       totalDue,
       totalPaid,
-      balance: Math.round((totalDue - totalPaid - totalCredit) * 100) / 100,
+      balance: roundCurrency(totalDue - totalPaid - totalCredit),
       previousYearsBalance: previousBalances.get(student.id) || 0,
       needsFeeGroupChoice: feesDiffer(groups) && !groups.some(isChosen),
     };

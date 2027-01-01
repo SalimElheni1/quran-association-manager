@@ -11,7 +11,7 @@ function createHandler(handler) {
       return await handler(event, ...args);
     } catch (err) {
       logError(`Error in handler ${handler.name}:`, err.message);
-      throw new Error(err.message || 'An unexpected error occurred.');
+      throw new Error(err.message || 'حدث خطأ غير متوقع.');
     }
   };
 }

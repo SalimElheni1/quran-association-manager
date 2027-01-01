@@ -161,7 +161,7 @@ describe('restore of an unsigned backup (before 1.3.0)', () => {
     const result = await replaceDatabase(file, 'pw', undefined, {});
 
     expect(result.success).toBe(false);
-    expect(result.message).toContain('NOT NULL');
+    expect(result.message).toContain('خطأ في قاعدة البيانات');
     expect(result.message).toContain('بقيت البيانات السابقة كما هي');
     expect(db.isDbOpen()).toBe(true);
     expect(studentNames()).toEqual(['يبقى']);

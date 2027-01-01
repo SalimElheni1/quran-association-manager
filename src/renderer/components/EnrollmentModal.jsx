@@ -52,7 +52,7 @@ function EnrollmentModal({ show, handleClose, classData }) {
         if (groupsResult.success) {
           setEligibleGroups(groupsResult.data);
         } else {
-          toast.error('Failed to load eligible groups.');
+          toast.error('فشل في تحميل المجموعات المؤهلة.');
         }
       } catch (err) {
         logError('Error fetching enrollment data:', err);

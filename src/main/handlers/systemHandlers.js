@@ -15,6 +15,8 @@ const { getUserIdForEvent } = require('../sessionManager');
 const { requireRoles } = require('../authMiddleware');
 const { refreshSettings } = require('../settingsManager');
 const { checkTransferKey } = require('../transferKeyPolicy');
+const { arabicReason } = require('../utils/arabicMessages');
+const { toLocalISODate } = require('../utils/dates');
 
 const WRONG_PASSWORD_MESSAGE = 'كلمة المرور الحالية التي أدخلتها غير صحيحة.';
 
@@ -60,9 +62,22 @@ async function handleGetBackupReminderStatus() {
     return { showReminder: false };
   } catch (error) {
     logError('Error checking backup reminder status:', error);
-    return { showReminder: false, error: 'Could not check backup status.' };
+    return { showReminder: false, error: 'تعذر التحقق من حالة النسخ الاحتياطي.' };
   }
 }
+
+// The title of each export: in its save dialog, its file name and the document itself.
+const REPORT_TITLES = {
+  students: 'تقرير الطلاب',
+  teachers: 'تقرير المعلمين',
+  admins: 'تقرير المستخدمين',
+  classes: 'تقرير الفصول',
+  attendance: 'تقرير الحضور',
+  'student-fees': 'تقرير رسوم الطلاب',
+  expenses: 'تقرير المصاريف',
+  income: 'تقرير المداخيل',
+  inventory: 'تقرير المخزون',
+};
 
 function registerSystemHandlers() {
   ipcMain.handle('get-app-version', () => {
@@ -71,20 +86,21 @@ function registerSystemHandlers() {
 
   ipcMain.handle('export:generate', async (_event, { exportType, format, columns, options }) => {
     try {
+      const reportTitle = REPORT_TITLES[exportType] || 'تقرير';
       const { filePath } = await dialog.showSaveDialog({
-        title: `Save ${exportType} Export`,
-        defaultPath: `${exportType}-export-${Date.now()}.${format}`,
+        title: `حفظ ${reportTitle}`,
+        defaultPath: `${reportTitle}-${toLocalISODate()}.${format}`,
         filters: [
           format === 'pdf'
-            ? { name: 'PDF Documents', extensions: ['pdf'] }
+            ? { name: 'ملفات PDF', extensions: ['pdf'] }
             : format === 'xlsx'
-              ? { name: 'Excel Spreadsheets', extensions: ['xlsx'] }
-              : { name: 'Word Documents', extensions: ['docx'] },
+              ? { name: 'ملفات Excel', extensions: ['xlsx'] }
+              : { name: 'ملفات Word', extensions: ['docx'] },
         ],
       });
 
       if (!filePath) {
-        return { success: false, message: 'Export canceled by user.' };
+        return { success: false, cancelled: true, message: 'تم إلغاء التصدير.' };
       }
 
       // Fetch header data for all export types
@@ -94,10 +110,9 @@ function registerSystemHandlers() {
       const data = await exportManager.fetchExportData({ type: exportType, fields, options });
 
       if (data.length === 0) {
-        return { success: false, message: 'No data available for the selected criteria.' };
+        return { success: false, message: 'لا توجد بيانات مطابقة للتصدير.' };
       }
 
-      const reportTitle = `${exportType.charAt(0).toUpperCase() + exportType.slice(1)} Report`;
       const sheetNameMap = {
         students: 'الطلاب',
         teachers: 'المعلمون',
@@ -110,22 +125,22 @@ function registerSystemHandlers() {
         income: 'المداخيل',
         inventory: 'المخزون',
       };
-      const sheetName = sheetNameMap[exportType] || 'Exported Data';
+      const sheetName = sheetNameMap[exportType] || 'البيانات';
       if (format === 'pdf') {
         await exportManager.generatePdf(reportTitle, columns, data, filePath, headerData);
       } else if (format === 'xlsx') {
-        await exportManager.generateXlsx(columns, data, filePath, sheetName);
+        await exportManager.generateXlsx(columns, data, filePath, sheetName, reportTitle);
       } else if (format === 'docx') {
         await exportManager.generateDocx(reportTitle, columns, data, filePath, headerData);
       } else {
-        throw new Error(`Unsupported export format: ${format}`);
+        throw new Error('صيغة التصدير غير معروفة.');
       }
 
-      return { success: true, message: `Export saved to ${filePath}` };
+      return { success: true, message: `تم حفظ الملف في: ${filePath}` };
     } catch (error) {
       logError(`Error during export (${exportType}, ${format}):`, error);
       // The export screen shows this message.
-      return { success: false, message: `Export failed: ${error.message}` };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -151,7 +166,7 @@ function registerSystemHandlers() {
       }
 
       if (!settingsOrOptions) {
-        return { success: false, message: 'Backup path is required.' };
+        return { success: false, message: 'مسار النسخ الاحتياطي مطلوب.' };
       }
 
       let backupFilePath = null;
@@ -166,16 +181,16 @@ function registerSystemHandlers() {
       } else {
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
         const { canceled, filePath } = await dialog.showSaveDialog({
-          title: 'Save Database Backup',
+          title: 'حفظ نسخة احتياطية',
           defaultPath: `backup-${timestamp}.qdb`,
           filters: [
-            { name: 'Quran DB Backups (*.qdb)', extensions: ['qdb', 'QDB'] },
-            { name: 'All Files (*.*)', extensions: ['*'] },
+            { name: 'نسخ احتياطية (*.qdb)', extensions: ['qdb', 'QDB'] },
+            { name: 'كل الملفات (*.*)', extensions: ['*'] },
           ],
         });
 
         if (canceled || !filePath) {
-          return { success: false, message: 'Backup canceled by user.' };
+          return { success: false, cancelled: true, message: 'تم إلغاء النسخ الاحتياطي.' };
         }
         backupFilePath = filePath;
       }
@@ -186,7 +201,7 @@ function registerSystemHandlers() {
       return await backupManager.runBackup(backupSettings, backupFilePath, pass);
     } catch (error) {
       logError('Error in backup:run IPC wrapper:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -197,7 +212,7 @@ function registerSystemHandlers() {
       return { success: true, status: lastBackupStatus };
     } catch (error) {
       logError('Error in backup:getStatus IPC wrapper:', error);
-      return { success: false, message: 'Could not retrieve backup status.' };
+      return { success: false, message: 'تعذر تحميل حالة النسخ الاحتياطي.' };
     }
   });
 
@@ -224,11 +239,11 @@ function registerSystemHandlers() {
         let importedDbPath = filePath;
         if (!importedDbPath) {
           const { canceled, filePaths } = await dialog.showOpenDialog({
-            title: 'Select Database to Import',
+            title: 'اختيار نسخة احتياطية للاسترجاع',
             properties: ['openFile'],
             filters: [
-              { name: 'All Files / كل الملفات (*.*)', extensions: ['*'] },
-              { name: 'Quran DB Backups / نسخ احتياطية (*.qdb)', extensions: ['qdb', 'QDB'] },
+              { name: 'كل الملفات (*.*)', extensions: ['*'] },
+              { name: 'نسخ احتياطية (*.qdb)', extensions: ['qdb', 'QDB'] },
             ],
           });
           if (canceled || !filePaths || !filePaths[0]) {
@@ -270,7 +285,7 @@ function registerSystemHandlers() {
         logError('Error during database import process:', error);
         return {
           success: false,
-          message: `حدث خطأ فادح أثناء الاستيراد: ${error.message}`,
+          message: `حدث خطأ فادح أثناء الاستيراد: ${arabicReason(error)}`,
         };
       }
     },
@@ -331,7 +346,7 @@ function registerSystemHandlers() {
     try {
       const logFilePath = getLogFilePath();
       if (!logFilePath || !fs.existsSync(logFilePath)) {
-        return { success: true, logs: [], message: 'Log file not found' };
+        return { success: true, logs: [], message: 'ملف السجل غير موجود.' };
       }
 
       const content = fs.readFileSync(logFilePath, 'utf-8');
@@ -341,7 +356,7 @@ function registerSystemHandlers() {
       return { success: true, logs: recentLines };
     } catch (error) {
       logError('Error reading logs:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -349,7 +364,7 @@ function registerSystemHandlers() {
     try {
       const logFilePath = getLogFilePath();
       if (!logFilePath || !fs.existsSync(logFilePath)) {
-        return { success: true, logs: [], message: 'Log file not found' };
+        return { success: true, logs: [], message: 'ملف السجل غير موجود.' };
       }
 
       const content = fs.readFileSync(logFilePath, 'utf-8');
@@ -359,17 +374,17 @@ function registerSystemHandlers() {
       return { success: true, logs: filtered };
     } catch (error) {
       logError('Error filtering logs:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
   ipcMain.handle('logs:clear', async () => {
     try {
       clearLogFile();
-      return { success: true, message: 'Logs cleared' };
+      return { success: true, message: 'تم مسح السجل.' };
     } catch (error) {
       logError('Error clearing logs:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -379,7 +394,7 @@ function registerSystemHandlers() {
       return { success: true, path: logFilePath };
     } catch (error) {
       logError('Error getting log file path:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 

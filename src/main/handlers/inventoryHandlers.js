@@ -17,7 +17,7 @@ function createHandler(handler) {
     } catch (err) {
       logError(`Error in handler ${handler.name}:`, err.message);
       // Re-throw the error to be caught by the renderer process
-      throw new Error(err.message || 'An unexpected error occurred in the main process.');
+      throw new Error(err.message || 'حدث خطأ غير متوقع.');
     }
   };
 }

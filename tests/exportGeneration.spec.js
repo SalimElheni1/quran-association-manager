@@ -91,6 +91,7 @@ describe('Export Generation Handler', () => {
       expect.any(Array),
       'test.xlsx',
       'المعلمون',
+      'تقرير المعلمين',
     );
   });
 

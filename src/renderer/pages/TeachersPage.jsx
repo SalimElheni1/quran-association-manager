@@ -181,7 +181,7 @@ function TeachersPage() {
         </InputGroup>
         <div className="filter-controls">
           <Form.Select
-            aria-label="Filter by gender"
+            aria-label="تصفية حسب الجنس"
             value={filters.genderFilter}
             onChange={(e) => setFilter('genderFilter', e.target.value)}
             className="filter-select"

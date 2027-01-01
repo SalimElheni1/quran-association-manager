@@ -229,7 +229,7 @@ function TransactionModal({
                 name="donor_cin"
                 value={formData.donor_cin || ''}
                 onChange={handleChange}
-                placeholder="CIN (اختياري)"
+                placeholder="رقم بطاقة التعريف (اختياري)"
                 maxLength="8"
               />
             </Form.Group>

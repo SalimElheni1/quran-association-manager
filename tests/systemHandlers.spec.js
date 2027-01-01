@@ -95,9 +95,9 @@ describe('systemHandlers', () => {
       const result = await handlers['export:generate'](null, exportParams);
 
       expect(dialog.showSaveDialog).toHaveBeenCalledWith({
-        title: 'Save students Export',
-        defaultPath: expect.stringContaining('students-export-'),
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        title: 'حفظ تقرير الطلاب',
+        defaultPath: expect.stringContaining('تقرير الطلاب-'),
+        filters: [{ name: 'ملفات PDF', extensions: ['pdf'] }],
       });
       expect(exportManager.fetchExportData).toHaveBeenCalledWith({
         type: 'students',
@@ -105,7 +105,7 @@ describe('systemHandlers', () => {
         options: {},
       });
       expect(exportManager.generatePdf).toHaveBeenCalledWith(
-        'Students Report',
+        'تقرير الطلاب',
         exportParams.columns,
         mockData,
         '/path/to/export.pdf',
@@ -113,7 +113,7 @@ describe('systemHandlers', () => {
       );
       expect(result).toEqual({
         success: true,
-        message: 'Export saved to /path/to/export.pdf',
+        message: 'تم حفظ الملف في: /path/to/export.pdf',
       });
     });
 
@@ -134,9 +134,9 @@ describe('systemHandlers', () => {
       const result = await handlers['export:generate'](null, exportParams);
 
       expect(dialog.showSaveDialog).toHaveBeenCalledWith({
-        title: 'Save teachers Export',
-        defaultPath: expect.stringContaining('teachers-export-'),
-        filters: [{ name: 'Excel Spreadsheets', extensions: ['xlsx'] }],
+        title: 'حفظ تقرير المعلمين',
+        defaultPath: expect.stringContaining('تقرير المعلمين-'),
+        filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
       });
       expect(exportManager.generateXlsx).toHaveBeenCalled();
       expect(result.success).toBe(true);
@@ -159,9 +159,9 @@ describe('systemHandlers', () => {
       const result = await handlers['export:generate'](null, exportParams);
 
       expect(dialog.showSaveDialog).toHaveBeenCalledWith({
-        title: 'Save admins Export',
-        defaultPath: expect.stringContaining('admins-export-'),
-        filters: [{ name: 'Word Documents', extensions: ['docx'] }],
+        title: 'حفظ تقرير المستخدمين',
+        defaultPath: expect.stringContaining('تقرير المستخدمين-'),
+        filters: [{ name: 'ملفات Word', extensions: ['docx'] }],
       });
       expect(exportManager.generateDocx).toHaveBeenCalled();
       expect(result.success).toBe(true);
@@ -201,7 +201,8 @@ describe('systemHandlers', () => {
 
       expect(result).toEqual({
         success: false,
-        message: 'Export canceled by user.',
+        cancelled: true,
+        message: 'تم إلغاء التصدير.',
       });
     });
 
@@ -221,7 +222,7 @@ describe('systemHandlers', () => {
 
       expect(result).toEqual({
         success: false,
-        message: 'No data available for the selected criteria.',
+        message: 'لا توجد بيانات مطابقة للتصدير.',
       });
     });
 
@@ -241,7 +242,7 @@ describe('systemHandlers', () => {
       const result = await handlers['export:generate'](null, exportParams);
 
       expect(result.success).toBe(false);
-      expect(result.message).toContain('Unsupported export format: unsupported');
+      expect(result.message).toContain('صيغة التصدير غير معروفة.');
     });
 
     it('should handle export errors', async () => {
@@ -261,7 +262,7 @@ describe('systemHandlers', () => {
       expect(logError).toHaveBeenCalledWith('Error during export (students, pdf):', error);
       expect(result).toEqual({
         success: false,
-        message: 'Export failed: Export failed',
+        message: 'حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.',
       });
     });
   });
@@ -307,11 +308,11 @@ describe('systemHandlers', () => {
       const result = await handlers['backup:run'](null, settings);
 
       expect(dialog.showSaveDialog).toHaveBeenCalledWith({
-        title: 'Save Database Backup',
+        title: 'حفظ نسخة احتياطية',
         defaultPath: expect.stringContaining('backup-'),
         filters: [
-          { name: 'Quran DB Backups (*.qdb)', extensions: ['qdb', 'QDB'] },
-          { name: 'All Files (*.*)', extensions: ['*'] },
+          { name: 'نسخ احتياطية (*.qdb)', extensions: ['qdb', 'QDB'] },
+          { name: 'كل الملفات (*.*)', extensions: ['*'] },
         ],
       });
       expect(backupManager.runBackup).toHaveBeenCalledWith(
@@ -343,7 +344,8 @@ describe('systemHandlers', () => {
 
       expect(result).toEqual({
         success: false,
-        message: 'Backup canceled by user.',
+        cancelled: true,
+        message: 'تم إلغاء النسخ الاحتياطي.',
       });
     });
 
@@ -351,7 +353,7 @@ describe('systemHandlers', () => {
       const result = await handlers['backup:run'](null, null);
 
       expect(result.success).toBe(false);
-      expect(result.message).toContain('Backup path is required.');
+      expect(result.message).toContain('مسار النسخ الاحتياطي مطلوب.');
     });
 
     it('should handle backup errors', async () => {
@@ -369,7 +371,7 @@ describe('systemHandlers', () => {
       expect(logError).toHaveBeenCalledWith('Error in backup:run IPC wrapper:', error);
       expect(result).toEqual({
         success: false,
-        message: 'Backup failed',
+        message: 'حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.',
       });
     });
 
@@ -421,7 +423,7 @@ describe('systemHandlers', () => {
       expect(logError).toHaveBeenCalledWith('Error in backup:getStatus IPC wrapper:', error);
       expect(result).toEqual({
         success: false,
-        message: 'Could not retrieve backup status.',
+        message: 'تعذر تحميل حالة النسخ الاحتياطي.',
       });
     });
   });
@@ -827,7 +829,7 @@ describe('systemHandlers', () => {
       expect(logError).toHaveBeenCalledWith('Error checking backup reminder status:', error);
       expect(result).toEqual({
         showReminder: false,
-        error: 'Could not check backup status.',
+        error: 'تعذر التحقق من حالة النسخ الاحتياطي.',
       });
     });
   });

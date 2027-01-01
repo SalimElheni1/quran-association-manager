@@ -182,7 +182,7 @@ describe('backupManager', () => {
 
     it('throws for a buffer too short to be an encrypted backup', async () => {
       await expect(backupManager.decryptBackup(Buffer.from('tiny'), 'key')).rejects.toThrow(
-        'Invalid encrypted backup file structure',
+        'ملف النسخة الاحتياطية غير مكتمل أو تالف.',
       );
     });
   });

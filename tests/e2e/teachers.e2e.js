@@ -116,7 +116,7 @@ test.describe('Teachers page (شؤون المعلمين)', () => {
     await addTeacher(page, maleTeacher);
     await addTeacher(page, femaleTeacher);
 
-    const genderSelect = page.getByRole('combobox', { name: 'Filter by gender' });
+    const genderSelect = page.getByRole('combobox', { name: 'تصفية حسب الجنس' });
 
     // Filter Male
     await genderSelect.selectOption('Male');

@@ -1,6 +1,7 @@
 // Small helpers the record handlers share: values SQLite can store, the Arabic message of a Joi
 // validation error, and the role names of a user.
 const db = require('../../db/db');
+const { joiReasons } = require('./arabicMessages');
 
 /**
  * Turns the values better-sqlite3 cannot bind into ones it can, in place: booleans become 0/1,
@@ -26,7 +27,7 @@ function toSqliteValues(data, { dates = 'day' } = {}) {
 
 /** The error a handler throws for a failed Joi validation: «بيانات غير صالحة: ...». */
 function invalidDataError(joiError) {
-  return new Error(`بيانات غير صالحة: ${joiError.details.map((d) => d.message).join('; ')}`);
+  return new Error(`بيانات غير صالحة: ${joiReasons(joiError)}`);
 }
 
 /** The names of the roles a user holds. */

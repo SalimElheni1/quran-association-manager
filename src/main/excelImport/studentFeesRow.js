@@ -3,6 +3,7 @@
  */
 
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const { getQuery } = require('../../db/db');
 const { getCellValueByHeader } = require('./cells');
 
@@ -172,7 +173,7 @@ async function processStudentFeesRow(row, headerRow, { userId = null } = {}) {
     return { success: true };
   } catch (error) {
     logError('Error processing student fees row:', error);
-    return { success: false, message: `حدث خطأ غير متوقع: ${error.message}` };
+    return { success: false, message: arabicReason(error) };
   }
 }
 

@@ -7,6 +7,7 @@ const db = require('../../../db/db');
 const { log, error: logError } = require('../../logger');
 const { toLocalISODate } = require('../../utils/dates');
 const { toMillimes } = require('../../utils');
+const { arabicReason } = require('../../utils/arabicMessages');
 const { notifyFinancialDataChanged } = require('../financialEvents');
 const {
   getSetting,
@@ -437,7 +438,7 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
     log(
       `[ChargeRegen] ⚠️ Charge regeneration already in progress for student ${studentId} - rejecting duplicate request`,
     );
-    return { success: false, message: 'Charge regeneration already in progress for this student' };
+    return { success: false, message: 'تحديث رسوم هذا الطالب جارٍ بالفعل.' };
   }
 
   try {
@@ -449,7 +450,7 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
     // A deleted student is never billed again (a restore brings their charges back).
     if (!student || student.deleted_at) {
       log(`[ChargeRegen] ❌ Student ${studentId} not found`);
-      return { success: false, message: 'Student not found' };
+      return { success: false, message: 'الطالب غير موجود.' };
     }
 
     if (student.status !== 'active' || student.fee_category === 'EXEMPT') {
@@ -457,7 +458,7 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
       if (options.rebillLaterMonths) {
         await db.withTransaction(() => removeChargesNoLongerOwed(student));
       }
-      return { success: true, message: 'Student not eligible for charges' };
+      return { success: true, message: 'لا تُحتسب رسوم لهذا الطالب.' };
     }
 
     const academicYear = await getConfiguredAcademicYear();
@@ -472,7 +473,7 @@ async function triggerChargeRegenerationForStudent(studentId, options = {}) {
     log(
       `[ChargeRegen] ✅ Student ${studentId} (${academicYear}${options.userId ? `, user ${options.userId}` : ''}): ${createdCount} billed, ${updatedCount} billed again, ${removedCount} removed`,
     );
-    return { success: true, message: 'Charges regenerated successfully' };
+    return { success: true, message: 'تم تحديث رسوم الطالب بنجاح.' };
   } catch (error) {
     logError(`[ChargeRegen] ❌ ERROR regenerating charges for student ${studentId}:`, error);
     return { success: false, message: error.message };
@@ -537,7 +538,7 @@ async function refreshStudentCharges(
     log(
       `[refreshStudentCharges] ⚠️ Charge refresh already in progress for student ${studentId} - rejecting duplicate request`,
     );
-    return { success: false, message: 'Charge refresh already in progress for this student' };
+    return { success: false, message: 'تحديث رسوم هذا الطالب جارٍ بالفعل.' };
   }
 
   try {
@@ -546,14 +547,14 @@ async function refreshStudentCharges(
     // Get student details to validate and get current context
     const student = await db.getQuery('SELECT * FROM students WHERE id = ?', [studentId]);
     if (!student) {
-      throw new Error('Student not found');
+      throw new Error('الطالب غير موجود.');
     }
 
     if (student.status !== 'active' || student.deleted_at) {
       log(`[refreshStudentCharges] Student ${studentId} is not active - skipping`);
       return {
         success: true,
-        message: 'Student is not active - no charges generated',
+        message: 'الطالب غير نشط: لم تُحتسب رسوم.',
         chargesGenerated: 0,
       };
     }
@@ -562,7 +563,7 @@ async function refreshStudentCharges(
       log(`[refreshStudentCharges] Student ${studentId} is exempt from fees - skipping`);
       return {
         success: true,
-        message: 'Student is exempt from fees - no charges generated',
+        message: 'الطالب معفى من الرسوم: لم تُحتسب رسوم.',
         chargesGenerated: 0,
       };
     }
@@ -602,7 +603,7 @@ async function refreshStudentCharges(
     };
   } catch (error) {
     logError('Error in refreshStudentCharges:', error);
-    throw new Error(`فشل في تحديث الرسوم: ${error.message}`);
+    throw new Error(`فشل في تحديث الرسوم: ${arabicReason(error)}`);
   } finally {
     releaseChargeRegenerationLock(studentId);
   }

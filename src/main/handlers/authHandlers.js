@@ -19,6 +19,7 @@ const { internalGetSettingsHandler, internalSetTransferKey } = require('./settin
 const { checkTransferKey } = require('../transferKeyPolicy');
 const { error: logError } = require('../logger');
 const { getUserRoleNames } = require('../utils/handlerData');
+const { arabicReason, joiReasons } = require('../utils/arabicMessages');
 
 let authStore = null;
 const getAuthStore = () => {
@@ -116,7 +117,7 @@ const PROFILE_EDITABLE_FIELDS = [
 const getUserIdFromSession = (event) => {
   const session = sessionManager.getSessionForEvent(event);
   if (!session) {
-    throw new Error('Authentication required.');
+    throw new Error('مطلوب تسجيل الدخول.');
   }
   return session.userId;
 };
@@ -128,7 +129,7 @@ const getProfileHandler = async (userId) => {
   );
 
   if (!userProfile) {
-    throw new Error('User profile not found.');
+    throw new Error('الحساب غير موجود.');
   }
 
   userProfile.roles = await getUserRoleNames(userId);
@@ -171,7 +172,7 @@ const updateProfileHandler = async (userId, profileData) => {
       userId,
     ]);
     if (!currentUser) {
-      throw new Error('User not found.');
+      throw new Error('الحساب غير موجود.');
     }
     const isMatch = await bcrypt.compare(validatedData.current_password, currentUser.password);
     if (!isMatch) {
@@ -228,7 +229,7 @@ const updatePasswordHandler = async (userId, passwordData) => {
     userId,
   ]);
   if (!currentUser) {
-    throw new Error('User not found.');
+    throw new Error('الحساب غير موجود.');
   }
   const isMatch = await bcrypt.compare(validatedData.current_password, currentUser.password);
   if (!isMatch) {
@@ -368,7 +369,7 @@ function registerAuthHandlers() {
       };
     } catch (error) {
       logError('Error in auth:login handler:', error);
-      return { success: false, message: error.message || 'حدث خطأ غير متوقع في الخادم.' };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -413,10 +414,10 @@ function registerAuthHandlers() {
     } catch (error) {
       logError('Error in auth:setup-superadmin handler:', error.message);
       if (error.isJoi) {
-        const messages = error.details.map((d) => d.message).join('; ');
+        const messages = joiReasons(error);
         return { success: false, message: `بيانات غير صالحة: ${messages}` };
       }
-      return { success: false, message: error.message || 'حدث خطأ غير متوقع في الخادم.' };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -425,7 +426,7 @@ function registerAuthHandlers() {
       return await getProfileHandler(getUserIdFromSession(event));
     } catch (error) {
       logError('Error in auth:getProfile IPC wrapper:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -439,10 +440,10 @@ function registerAuthHandlers() {
     } catch (error) {
       logError('Error in auth:updateProfile IPC wrapper:', error);
       if (error.isJoi) {
-        const messages = error.details.map((d) => d.message).join('; ');
+        const messages = joiReasons(error);
         return { success: false, message: `بيانات غير صالحة: ${messages}` };
       }
-      return { success: false, message: error.message || 'حدث خطأ غير متوقع في الخادم.' };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -455,10 +456,10 @@ function registerAuthHandlers() {
     } catch (error) {
       logError('Error in auth:updatePassword IPC wrapper:', error);
       if (error.isJoi) {
-        const messages = error.details.map((d) => d.message).join('; ');
+        const messages = joiReasons(error);
         return { success: false, message: `بيانات غير صالحة: ${messages}` };
       }
-      return { success: false, message: error.message || 'حدث خطأ غير متوقع في الخادم.' };
+      return { success: false, message: arabicReason(error) };
     }
   });
 }

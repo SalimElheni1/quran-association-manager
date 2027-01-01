@@ -42,8 +42,8 @@ export function useBackupRestore() {
   const chooseFile = async () => {
     const response = await window.electronAPI.openFileDialog({
       filters: [
-        { name: 'Quran DB Backups / نسخ احتياطية (*.qdb)', extensions: ['qdb', 'QDB'] },
-        { name: 'All Files / كل الملفات (*.*)', extensions: ['*'] },
+        { name: 'نسخ احتياطية (*.qdb)', extensions: ['qdb', 'QDB'] },
+        { name: 'كل الملفات (*.*)', extensions: ['*'] },
       ],
       properties: ['openFile'],
     });

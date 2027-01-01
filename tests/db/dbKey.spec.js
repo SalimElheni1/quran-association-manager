@@ -41,9 +41,7 @@ describe('database key validation (real db.js)', () => {
   ])('refuses a %s key without creating the database file', async (_label, key) => {
     mockKey = key;
 
-    await expect(db.initializeDatabase()).rejects.toThrow(
-      'Invalid database encryption key: expected 64 hexadecimal characters.',
-    );
+    await expect(db.initializeDatabase()).rejects.toThrow('مفتاح قاعدة البيانات غير صالح.');
     expect(fs.existsSync(db.getDatabasePath())).toBe(false);
     expect(db.isDbOpen()).toBeFalsy();
   });
