@@ -211,7 +211,8 @@ from there, never taken by a current-year payment.
 - **Delete** voids the payment: it reverses what the payment paid on its charges, removes its
   breakdown rows and the credit it created, voids its `INCOME` transaction and takes the amount
   back out of the account. The payment stays in history marked voided (`voided_at`) and no longer
-  counts; its receipt number can be used again. A refunded payment, or one whose credit was
+  counts; its receipt number can be used again. The payment window lists the voided payments only
+  when «عرض الملغاة» is on, in place of the live ones. A refunded payment, or one whose credit was
   already used, cannot be deleted.
   The charges it paid keep the amount they were billed, for the corrected payment to settle: nothing
   is billed again until the next change of the student's situation or «إعادة ضبط الرسوم».

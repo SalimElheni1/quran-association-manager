@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A student's cancelled payments are hidden from the list in the payment window.** The switch
+  «عرض الملغاة» shows them, as on the income and expense pages.
 - **The daily fee check also bills the month that has started**, as a start of the app does. A computer
   asleep from the generation day to the end of the month, with the app left open, missed that month
   until the next start.
