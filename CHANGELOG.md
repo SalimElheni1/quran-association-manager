@@ -37,9 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their file could not be written, for example when it is open in another program.
 - A scheduled backup whose check fails, for example because the settings file is locked, leaves its
   error in the log. It used to disappear. The next check is an hour later, as before.
-- Developer scripts: `guide-film/seed.js` deleted the content of any folder it was given and now refuses
-  one that is not empty, `guide-film/shoot.js` refuses an unknown part, and `capture-demo.js` says when a
-  picture shows the wrong page.
+- Developer scripts: `guide-film/seed.js` deleted the content of any folder it was given and now only
+  takes one inside the film's own folder, `guide-film/shoot.js` refuses an unknown part, and
+  `capture-demo.js` says when a picture shows the wrong page.
 
 ## [1.5.0] - 2026-12-26
 

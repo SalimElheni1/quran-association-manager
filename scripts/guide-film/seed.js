@@ -5,12 +5,12 @@ const { ADMIN, open, setDate, setupAdmin, login, stopTour, api, sql } = require(
 const { work } = require('./paths');
 const { buildStudents, TEACHERS } = require('../../tests/e2e/realworld/data');
 
-const OWN = work('data', 'branch');
-const DIR = path.resolve(process.argv[2] || OWN);
-// It starts from an empty folder, and empties only its own: a mistyped path must not delete
-// someone's files.
-if (DIR !== OWN && fs.existsSync(DIR) && fs.readdirSync(DIR).length > 0) {
-  console.error(`${DIR} is not empty. Name a new or empty folder, or none to use ${OWN}.`);
+const DATA = work('data');
+const DIR = path.resolve(DATA, process.argv[2] || 'branch');
+// The folder is emptied first, so it must be one of the film's own: a mistyped path must not
+// delete someone's files.
+if (!DIR.startsWith(DATA + path.sep)) {
+  console.error(`${DIR} is not inside ${DATA}. To work elsewhere, set QBM_FILM_DIR.`);
   process.exit(1);
 }
 fs.rmSync(DIR, { recursive: true, force: true });
