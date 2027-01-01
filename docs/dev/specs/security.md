@@ -22,6 +22,8 @@ accounts. The main risks are:
   `invoke`, no `fs` and no `require`.
 - A Content Security Policy in `index.html` allows only the app's own scripts:
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: safe-image:; font-src 'self' data:`.
+  Inline styles stay allowed because react-toastify adds its style sheet to the page by itself:
+  without them, its messages lose their look.
 - The `safe-image://` protocol (branch logos) rejects `..`, NUL bytes and absolute paths and only
   serves files under the app's user-data and bundled `public` folders.
 - `webviewTag` is disabled, and DevTools are off in the installed app (`devTools: !app.isPackaged`).
