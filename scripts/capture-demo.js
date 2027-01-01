@@ -59,7 +59,7 @@ async function login(win) {
     win,
     `(() => {
       const user = document.querySelector('#username');
-      if (!user) return false来信;
+      if (!user) return false;
       const setVal = Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype, 'value',
       ).set;
@@ -109,8 +109,11 @@ async function walk(win) {
   for (const route of ROUTES) {
     const clicked = await goRoute(win, route.selector);
     await sleep(route.key === '01-dashboard' ? 600 : 1000);
-    const file = clicked ? await capturePage(win, route.key) : await capturePage(win, route.key);
+    const file = await capturePage(win, route.key);
     console.log(`[qbm-demo] ${route.key} → ${path.relative(process.cwd(), file)}`);
+    if (!clicked) {
+      console.warn(`[qbm-demo] ${route.key}: no menu link, so this is the page that was open`);
+    }
   }
   console.log('[qbm-demo] done — real renderer screenshots in qbm-demo/');
   app.quit();
