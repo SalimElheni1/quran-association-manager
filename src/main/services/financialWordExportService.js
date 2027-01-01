@@ -11,6 +11,7 @@ const fs = require('fs').promises;
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
 const { requireRoles } = require('../authMiddleware');
+const { arabicReason } = require('../utils/arabicMessages');
 
 /**
  * Format date to Arabic
@@ -403,7 +404,7 @@ async function generateFinancialReportWord(event, { period }) {
     console.error('[Word Export] ERROR:', error);
     console.error('[Word Export] Error stack:', error.stack);
     logError('Error generating financial report Word:', error);
-    throw new Error('فشل في إنشاء التقرير المالي: ' + error.message);
+    throw new Error(`فشل في إنشاء التقرير المالي: ${arabicReason(error)}`);
   }
 }
 
