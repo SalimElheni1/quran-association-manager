@@ -211,6 +211,7 @@ tests/
 - `babel.config.js` - Babel transpiler configuration
 - `.eslintrc.js` - ESLint linting rules
 - `.prettierrc.js` - Prettier formatting rules
+- `.sonarcloud.properties` - Which files SonarCloud checks as app code and as test code
 
 ### Documentation
 

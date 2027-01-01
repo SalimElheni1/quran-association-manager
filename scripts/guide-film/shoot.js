@@ -10,8 +10,14 @@ const { Film } = require('./film');
 const { work } = require('./paths');
 const { steps: words } = require('./script');
 
+const PARTS = ['a', 'b', 'c', 'd', 'e'];
 const part = process.argv[2];
 const only = process.argv[3]; // stops after this step, to try one quickly
+// The part names the folders that are emptied below.
+if (!PARTS.includes(part)) {
+  console.error(`Usage: node shoot.js <${PARTS.join('|')}> [last step]`);
+  process.exit(1);
+}
 const SCALE = Number(process.env.SCALE || 2);
 const NOW = '2026-12-12T10:00:00';
 const BRANCH = work('data', 'branch');

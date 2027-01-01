@@ -414,11 +414,15 @@ const startScheduler = (settings) => {
 
   log(`Backup scheduler started. Frequency: ${settings.backup_frequency}.`);
 
+  // Nobody waits for a scheduled check: an error that left it would not even reach the log file.
+  const check = () => {
+    runScheduledBackupIfDue(settings).catch((err) => logError('Scheduled backup failed:', err));
+  };
   firstCheckTimeoutId = setTimeout(() => {
     firstCheckTimeoutId = null;
-    runScheduledBackupIfDue(settings);
+    check();
   }, FIRST_CHECK_DELAY_MS);
-  schedulerIntervalId = setInterval(() => runScheduledBackupIfDue(settings), CHECK_INTERVAL_MS);
+  schedulerIntervalId = setInterval(check, CHECK_INTERVAL_MS);
 };
 
 /**

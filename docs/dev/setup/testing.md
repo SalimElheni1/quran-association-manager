@@ -6,7 +6,7 @@ The app has three test layers:
   and a few libraries are mocked, so they are fast.
 - **Database tests** (`npm run test:db`, `tests/db`). Jest run under Electron's Node, so the
   handlers execute their SQL against a real, migrated, encrypted SQLite database in a temporary
-  folder. The first `npm install` downloads Electron and rebuilds the SQLite module for it.
+  folder. Electron downloads its binary the first time it runs; the SQLite module ships its own.
 - **Playwright** end-to-end tests. They launch the real Electron app (main process, preload
   bridge, encrypted SQLite database, built renderer) and drive it like a user.
 
@@ -31,6 +31,11 @@ CI (`.github/workflows/ci.yml`) runs lint, `npm test` and `npm run test:db` on e
 request, and the release workflow runs the same jobs before building the installer. The
 end-to-end suite needs a display and about an hour, so it is run locally (on Linux without a
 display: `xvfb-run -a npx playwright test`).
+
+[SonarCloud](https://sonarcloud.io/project/overview?id=SalimElheni1_quran-association-manager) also
+checks `main` and every pull request. `.sonarcloud.properties` tells it that `tests/` is test code.
+Without that it grades the tests as app code: their fictional passwords and repeated steps then
+count against the security and duplication of the app.
 
 ## Jest
 

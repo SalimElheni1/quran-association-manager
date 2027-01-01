@@ -2,8 +2,11 @@
 # The release workflow calls it too, so no installer is built from a red tree.
 #
 # - unit: ESLint, then Jest with the database mocked (main process and renderer).
-# - db: the handlers against a real, migrated SQLite database (`npm run test:db`). It needs the
-#   Electron binary and the SQLite module rebuilt for Electron, which `npm ci` installs.
+# - db: the handlers against a real, migrated SQLite database (`npm run test:db`), under
+#   Electron's own Node.
+#
+# Neither job runs the packages' install scripts (`--ignore-scripts`): no dependency needs them,
+# and they are other people's code.
 name: CI
 
 on:
@@ -43,6 +46,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # Electron's install script downloads the Electron binary the database tests run under.
-      - run: npm ci
+      # Electron downloads its binary the first time it runs, and the SQLite module ships its own.
+      - run: npm ci --ignore-scripts
       - run: npm run test:db -- --ci

@@ -44,7 +44,7 @@ On start it:
    (`nodeIntegration: false`, `contextIsolation: true`).
 5. Starts two schedulers from the settings: automatic backups (`backupManager.js`) and monthly
    fee charges (`feeChargeScheduler.js`, which bills a month once it starts, from the configured
-   generation day).
+   generation day). Nothing waits for their checks, so each logs its own errors.
 
 ### Preload (`src/main/preload.js`)
 
