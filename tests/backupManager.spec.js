@@ -278,6 +278,52 @@ describe('backupManager', () => {
 
       expect(logError).toHaveBeenCalledWith('Scheduled backup failed: No backup path configured.');
     });
+
+    // Nobody waits for the scheduled check: an error that leaves it is printed on a console that
+    // an installed app does not have, and never reaches the log file.
+    describe('logs an error of its own, and checks again an hour later', () => {
+      const busy = new Error('EBUSY: resource busy or locked, open config.json');
+
+      afterEach(() => {
+        mockStore.get.mockReset();
+        mockStore.set.mockReset();
+      });
+
+      it('when the last backup cannot be read', async () => {
+        const { error: logError } = require('../src/main/logger');
+        mockStore.get.mockImplementation(() => {
+          throw busy;
+        });
+        backupManager.startScheduler({ backup_enabled: true, backup_frequency: 'daily' });
+
+        await jest.advanceTimersByTimeAsync(60 * 1000);
+        expect(logError.mock.calls).toEqual([['Scheduled backup failed:', busy]]);
+
+        await jest.advanceTimersByTimeAsync(59 * 60 * 1000);
+        expect(logError).toHaveBeenCalledTimes(2);
+      });
+
+      it('when the failure of a backup cannot be recorded', async () => {
+        const { error: logError } = require('../src/main/logger');
+        require('fs').statSync.mockReturnValue({ isDirectory: () => true });
+        mockStore.get.mockReturnValue(null); // never backed up: due
+        keyManager.getDbSalt.mockImplementationOnce(() => {
+          throw new Error('no key');
+        });
+        mockStore.set.mockImplementation(() => {
+          throw busy;
+        });
+        backupManager.startScheduler({
+          backup_enabled: true,
+          backup_frequency: 'daily',
+          backup_path: path.resolve('/backups/branch'),
+        });
+
+        await jest.advanceTimersByTimeAsync(60 * 1000);
+
+        expect(logError).toHaveBeenCalledWith('Scheduled backup failed:', busy);
+      });
+    });
   });
 
   describe('stopScheduler', () => {

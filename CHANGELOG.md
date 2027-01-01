@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cancelling an export, a backup, an import or the choice of a logo is no longer shown as an error.
 - The financial report (Word and Excel), the cash ledger and the two inventory files say in Arabic why
   their file could not be written, for example when it is open in another program.
+- A scheduled backup whose check fails, for example because the settings file is locked, leaves its
+  error in the log. It used to disappear. The next check is an hour later, as before.
 
 ## [1.5.0] - 2026-12-26
 
