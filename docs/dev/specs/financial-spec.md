@@ -4,8 +4,9 @@ How money is recorded, as implemented. The user-facing guide is
 [docs/user/financial.md](../../user/financial.md) (Arabic). The original 2024 design plan has been
 retired; the current behavior is described here and in the current setup and architecture docs.
 
-Amounts are Tunisian dinars (TND) stored as `REAL`, rounded with `roundCurrency` (3 decimals);
-student fees are rounded to cents (millimes are not billed).
+Amounts are Tunisian dinars (TND) stored as `REAL`, rounded to the millime with `roundCurrency`
+(3 decimals), student fees and balances included. Only a fee reduced by a discount is rounded to
+cents.
 
 ## Parts
 
@@ -152,7 +153,12 @@ Billing rules:
   bills the yearly charges (the registration fee, and the class's year of a yearly payer) and the
   current month only (`refreshStudentCharges`).
 - **Next month** is billed by the scheduler from the configured generation day
-  (`charge_generation_day`, default 25), under the academic year that month belongs to.
+  (`charge_generation_day`, default 25), under the academic year that month belongs to. Each of its
+  checks, at startup and then every 24 hours, also bills the yearly charges and the month that has
+  started, when they are missing.
+- **«توليد الرسوم»** bills the yearly charges and the current month of every student, all or nothing:
+  a charge that cannot be written undoes the whole run and is reported. With no fee set, nothing is
+  billed and the button says so.
 - **Paid or partly paid charges are never changed.** Re-billing (a fee change, a new age group)
   only replaces charges with nothing paid on them.
 - **New fees apply to what is billed next.** When an age group's or the branch's fees change,

@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   messages, import errors, save windows, file names and several exported values are in Arabic. An error
   that is not in Arabic goes to the log, and the window shows an Arabic reason.
 - **Balances are exact to the millime**, as payments already were: 195.125 was shown as 195.13.
+- **«توليد الرسوم» said that all fees were created when they were not.** When the month of one student
+  could not be written, only the students before them were billed for it, and the button showed a
+  success. It now bills everyone or no one, and shows the error. With no fee set, it says so.
 - The cheque number is passed to the printed fee receipt.
 - The title row of Excel exports was empty.
 - Cancelling an export, a backup, an import or the choice of a logo is no longer shown as an error.
