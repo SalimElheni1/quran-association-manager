@@ -68,7 +68,10 @@ describe('migrations', () => {
     ctx.expectErrorLogs();
     try {
       await db.closeDatabase();
-      await expect(db.initializeDatabase()).rejects.toThrow();
+      // Not «ملفها تالف»: the file is fine, and restoring a backup would lose data.
+      await expect(db.initializeDatabase()).rejects.toThrow(
+        'تعذر تحديث قاعدة البيانات إلى هذا الإصدار من البرنامج.',
+      );
     } finally {
       fs.readdirSync.mockRestore();
       fs.readFileSync.mockRestore();

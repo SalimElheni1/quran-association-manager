@@ -352,6 +352,28 @@ function dropFeeChargeUniqueness() {
   Object.keys(FEE_CHARGE_UNIQUE_INDEXES).forEach((name) => db.exec(`DROP INDEX IF EXISTS ${name}`));
 }
 
+// What the user reads when the database does not open. Only a file SQLite cannot read is called
+// damaged: whoever reads that restores a backup, and loses data if the file was fine.
+const UNREADABLE_DATABASE_MESSAGE = 'تعذر فتح قاعدة البيانات: ملفها تالف أو مفتاحها غير صحيح.';
+const MIGRATION_FAILED_MESSAGE =
+  'تعذر تحديث قاعدة البيانات إلى هذا الإصدار من البرنامج. بقيت بياناتك كما هي. ' +
+  'أرسل سجل البرنامج إلى الدعم.';
+const DRIVER_MISSING_MESSAGE =
+  'ملفات البرنامج ناقصة أو محجوبة. أعد تثبيت البرنامج، ولن تتأثر بياناتك.';
+
+/**
+ * Whether an error means that SQLite cannot read the database file: it is damaged, has another
+ * key, or was emptied (SQLite opens an empty file, which then has none of the app's tables).
+ */
+function isUnreadableDatabase(error) {
+  const code = String(error?.code);
+  return (
+    code === 'SQLITE_NOTADB' ||
+    code.startsWith('SQLITE_CORRUPT') ||
+    error?.message === 'no such table: migrations'
+  );
+}
+
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
 /** The migration files of this version of the app, in the order they run. */
@@ -393,7 +415,9 @@ async function runMigrations({ only } = {}) {
         log(`Successfully applied migration: ${file}`);
       } catch (err) {
         logError(`Failed to apply migration ${file}:`, err);
-        throw err;
+        if (isUnreadableDatabase(err)) throw err;
+        // Not the error itself: a constraint it breaks would read as a value the user typed twice.
+        throw new Error(MIGRATION_FAILED_MESSAGE);
       } finally {
         db.pragma('foreign_keys = ON');
       }
@@ -542,22 +566,19 @@ async function initializeDatabase({ migrations } = {}) {
       logWarn('[DB_LOG] Could not close the database after the error:', closeError.message);
     }
     db = null;
-    // A missing or broken native module fails to load before the database is even touched;
-    // don't report that as a bad password.
-    if (error && error.code === 'ERR_DLOPEN_FAILED') {
-      logError('[DB_LOG] Failed to load the SQLite native module.', error);
-      const nativeError = new Error(
-        'The SQLite native module could not be loaded (its package is incomplete). ' +
-          'Reinstall the dependencies with `npm ci`.',
+    // The driver's own file is missing (MODULE_NOT_FOUND: an antivirus removed it, the package is
+    // incomplete) or does not load (ERR_DLOPEN_FAILED): the database was not even touched.
+    if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_DLOPEN_FAILED') {
+      logError(
+        '[DB_LOG] Failed to load the SQLite native module. In development, reinstall the ' +
+          'dependencies with `npm ci`.',
+        error,
       );
-      nativeError.code = 'ERR_DLOPEN_FAILED';
-      throw nativeError;
+      throw new Error(DRIVER_MISSING_MESSAGE);
     }
-    logError(
-      '[DB_LOG] Failed to open database. The password may be incorrect or the DB is corrupt.',
-      error,
-    );
-    throw new Error('تعذر فتح قاعدة البيانات: ملفها تالف أو مفتاحها غير صحيح.');
+    logError('[DB_LOG] Failed to open the database:', error);
+    // Any other cause (a failed migration, a file in use) keeps its own reason.
+    throw isUnreadableDatabase(error) ? new Error(UNREADABLE_DATABASE_MESSAGE) : error;
   }
 }
 

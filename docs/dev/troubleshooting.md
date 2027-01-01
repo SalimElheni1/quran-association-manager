@@ -18,8 +18,10 @@ triggers a build). Install without scripts: `npm ci --ignore-scripts`. No depend
 install script; Electron downloads its binary the first time it runs. The release workflow
 installs this way.
 
-**"Failed to load the SQLite native module" / `ERR_DLOPEN_FAILED`**: the package is incomplete
-(for example `node_modules` copied from another platform). Reinstall: `npm ci`.
+**"Failed to load the SQLite native module" in the log, with `MODULE_NOT_FOUND` or
+`ERR_DLOPEN_FAILED`** («ملفات البرنامج ناقصة أو محجوبة» on screen): the package is incomplete (for
+example `node_modules` copied from another platform). Reinstall: `npm ci`. In the installed app, an
+antivirus may have removed the file: reinstall the app.
 
 - Scripts that need the app's database should run inside Electron, as `npm run seed:manual` does
   (`electron scripts/<script>.js`), so they see the app's data folder and key store.
@@ -28,9 +30,11 @@ installs this way.
 
 ## Running in Development
 
-- **"Invalid database encryption key" at start-up**: the database key could not be read or is
+- **«مفتاح قاعدة البيانات غير صالح.» at start-up**: the database key could not be read or is
   not 64 hex characters. Check the key store (`db-secure-config.json` in the user data folder) and
   the OS keychain. `JWT_SECRET` in `.env` is no longer used.
+- **«تعذر تحديث قاعدة البيانات إلى هذا الإصدار من البرنامج.» at start-up**: a migration failed. It was
+  rolled back whole; the log names its file ("Failed to apply migration ...") and the SQL error.
 - **Port 3000 in use**: `npm run dev` expects Vite on 3000 (the main process loads
   `http://localhost:3000`, and `ipcSecurity.js` only trusts that origin in development). Stop the
   other process rather than changing the port.

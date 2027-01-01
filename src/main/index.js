@@ -114,7 +114,13 @@ if (app.isPackaged) {
 }
 // =================================================================================
 const Store = require('electron-store');
-const { log, warn: logWarn, error: logError, initializeLogFile } = require('./logger');
+const {
+  log,
+  warn: logWarn,
+  error: logError,
+  initializeLogFile,
+  getLogFilePath,
+} = require('./logger');
 const { installNavigationGuard } = require('./navigationGuard');
 const { isPolicyEnforced, RELAXED_PASSWORDS_ARGUMENT } = require('./passwordPolicy');
 const db = require('../db/db');
@@ -516,9 +522,12 @@ const initializeApp = async () => {
     logError('Fatal error during application startup:', error);
     // Without a window the app would otherwise just vanish; tell the user why.
     try {
+      // With the place of the log: the reason may point to it, and support asks for it.
+      const logFile = getLogFilePath();
       dialog.showErrorBox(
         'تعذّر تشغيل التطبيق',
-        `حدث خطأ أثناء بدء التشغيل:\n\n${arabicReason(error)}`,
+        `حدث خطأ أثناء بدء التشغيل:\n\n${arabicReason(error)}` +
+          (logFile ? `\n\nسجل البرنامج:\n${logFile}` : ''),
       );
     } catch (dialogError) {
       logError('Could not show the startup error dialog:', dialogError);

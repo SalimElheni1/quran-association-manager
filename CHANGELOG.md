@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **«توليد الرسوم» said that all fees were created when they were not.** When the month of one student
   could not be written, only the students before them were billed for it, and the button showed a
   success. It now bills everyone or no one, and shows the error. With no fee set, it says so.
+- **A start-up that fails names its real cause.** Nearly every failure was blamed on a damaged database
+  or a wrong key, which invites restoring an old backup over good data. Only a file that cannot be read
+  is called that now. A failed database update and missing program files (removed by an antivirus, for
+  example) have their own message, and the window gives the place of the log.
 - The cheque number is passed to the printed fee receipt.
 - The title row of Excel exports was empty.
 - Cancelling an export, a backup, an import or the choice of a logo is no longer shown as an error.

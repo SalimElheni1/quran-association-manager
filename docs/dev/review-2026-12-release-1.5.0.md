@@ -351,6 +351,7 @@ Not reproduced, or not looked at in the running app.
   a read error, `calculateStudentMonthlyCharges` returns 0 and the unpaid month is then deleted.
 - `db.js:547` answers «Incorrect password or corrupt database.» to every failure at start, a full
   disk or a failed migration included. The keychain message (`keyManager.js:300`) is in English too.
+  _Both are corrected._
 - `app-logs.txt` has no size limit. The identity numbers of donors (`sponsor_cin`, `donor_cin`) are
   not in the pattern that hides sensitive fields (`logger.js:8`).
 - `recordStudentPayment` still writes to `process.stderr`.
