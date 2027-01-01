@@ -137,6 +137,10 @@ test.describe('student fees', () => {
 
     await openPaymentModal(page, STUDENT);
     const voided = modal(page).locator('tbody tr', { hasText: 'FEE-DEL' });
+    // Hidden until the switch is on
+    await expect(modal(page).getByText('لا توجد دفعات مسجلة لهذا الطالب.')).toBeVisible();
+    await expect(voided).toHaveCount(0);
+    await modal(page).getByLabel('عرض الملغاة').check();
     await expect(voided).toContainText('ملغاة');
     await expect(voided.getByRole('button', { name: 'إلغاء الدفعة' })).toBeDisabled();
     await expect(voided.getByRole('button', { name: 'استرجاع الدفعة' })).toBeDisabled();
@@ -214,6 +218,7 @@ test.describe('student fees', () => {
       status: 'غير مدفوع',
     });
     await openPaymentModal(page, STUDENT);
+    await modal(page).getByLabel('عرض الملغاة').check();
     await expect(modal(page).locator('tbody tr', { hasText: 'FEE-INCOME' })).toContainText('ملغاة');
   });
 
