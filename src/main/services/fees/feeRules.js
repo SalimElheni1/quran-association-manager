@@ -146,7 +146,7 @@ function wasClassYear(billed, { registrationFee, classYearFee }) {
 }
 
 /**
- * Sums charges into due / paid / credit / balance, rounded to cents.
+ * Sums charges into due / paid / credit / balance, rounded to the millime.
  * @param {Array<object>} charges student_fee_charges rows
  * @returns {{totalDue: number, totalPaid: number, totalCredit: number, balance: number}}
  */

@@ -109,7 +109,7 @@ Rules:
   method. The files of 1.4.3 and older, with the stored category and «نوع الوصل», are read too.
   A row without a voucher number gets `voucherService.generateVoucherNumber(type, year)`
   of its own date. Optional columns are read by header and may be missing. A refused row is
-  reported as `[العمليات المالية] Row N: <reason>` and the other rows are still imported.
+  reported as `[العمليات المالية] السطر N: <reason>` and the other rows are still imported.
 
 ## Student Fees
 

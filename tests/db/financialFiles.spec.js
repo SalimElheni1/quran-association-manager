@@ -256,6 +256,15 @@ test('the Word report: the same totals and lines', async () => {
   ]);
 });
 
+test('the Word report: a file that cannot be written gives the reason in Arabic', async () => {
+  ctx.expectErrorLogs();
+  answerSaveDialog(path.join(ctx.dir, 'no-such-folder', 'report.docx'));
+
+  await expect(REPORTS['report.docx'](OCTOBER)).rejects.toThrow(
+    'فشل في إنشاء التقرير المالي: الملف أو المجلد غير موجود.',
+  );
+});
+
 test('the inventory files: the items, and the goods donated in the period', async () => {
   await ctx.invoke('inventory:add', {
     item_name: 'سبورات',
@@ -307,6 +316,7 @@ describe.each(Object.keys(REPORTS))('%s', (name) => {
     // A folder has that name.
     answerSaveDialog(fs.mkdtempSync(path.join(ctx.dir, 'folder-')));
 
-    await expect(REPORTS[name](OCTOBER)).rejects.toThrow(/^فشل في إنشاء/);
+    // In Arabic to the end: the system's own text, in English, goes to the log.
+    await expect(REPORTS[name](OCTOBER)).rejects.toThrow(/^فشل في إنشاء[^A-Za-z]*$/);
   });
 });
