@@ -2,6 +2,7 @@ import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { toast } from 'react-toastify';
 import Joi from 'joi';
 import SettingsPage from '@renderer/pages/SettingsPage';
 import buildSettingsValidationSchema from '../../../src/main/settingsValidation';
@@ -25,6 +26,7 @@ const settings = {
 };
 
 beforeEach(async () => {
+  jest.clearAllMocks();
   api.getSettings = jest.fn().mockResolvedValue({ success: true, settings });
   api.updateSettings = jest.fn().mockResolvedValue({ success: true });
   api.getAgeGroups = jest.fn().mockResolvedValue({ success: true, ageGroups: [] });
@@ -68,4 +70,16 @@ it.each([
   // What the main process does with it.
   const { error } = buildSettingsValidationSchema(Joi).validate(sent, { stripUnknown: true });
   expect(error).toBeUndefined();
+});
+
+it.each([
+  ['everything is billed', undefined],
+  ['some fees could not be billed', 'تعذر توليد بعض الرسوم: السبب.'],
+])('confirms the save, and warns only when asked to: %s', async (_case, warning) => {
+  api.updateSettings.mockResolvedValue({ success: true, message: 'تم التحديث.', warning });
+  fireEvent.click(button('حفظ جميع التغييرات'));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('تم التحديث.'));
+
+  expect(toast.warn.mock.calls).toEqual(warning ? [[warning]] : []);
+  expect(toast.error).not.toHaveBeenCalled();
 });

@@ -159,6 +159,10 @@ Billing rules:
 - **«توليد الرسوم»** bills the yearly charges and the current month of every student, all or nothing:
   a charge that cannot be written undoes the whole run and is reported. With no fee set, nothing is
   billed and the button says so.
+- **Saving the first fees in the settings** (or changed ones, when automatic billing is on) **and
+  restoring a backup** bill the same charges, but keep those that could be written. When some could
+  not, the settings page confirms the save and warns with the reason; a restore only logs it. The next
+  run bills what is missing.
 - **Paid or partly paid charges are never changed.** Re-billing (a fee change, a new age group)
   only replaces charges with nothing paid on them.
 - **New fees apply to what is billed next.** When an age group's or the branch's fees change,

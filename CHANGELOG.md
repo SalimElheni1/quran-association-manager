@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **«توليد الرسوم» said that all fees were created when they were not.** When the month of one student
   could not be written, only the students before them were billed for it, and the button showed a
   success. It now bills everyone or no one, and shows the error. With no fee set, it says so.
+- **Saving new fees in the settings** had the same false success. The page now confirms the settings,
+  then warns that some fees could not be created, with the reason.
 - **A start-up that fails names its real cause.** Nearly every failure was blamed on a damaged database
   or a wrong key, which invites restoring an old backup over good data. Only a file that cannot be read
   is called that now. A failed database update and missing program files (removed by an antivirus, for

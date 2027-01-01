@@ -88,6 +88,7 @@ const SettingsPage = () => {
       if (response.success) {
         setSettings((prev) => ({ ...prev, ...filled }));
         toast.success(response.message);
+        if (response.warning) toast.warn(response.warning);
         window.dispatchEvent(new Event('settings-updated'));
       } else {
         toast.error(response.message);

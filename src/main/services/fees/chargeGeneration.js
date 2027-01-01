@@ -7,6 +7,7 @@
 const db = require('../../../db/db');
 const { log, error: logError, warn: logWarn } = require('../../logger');
 const { toLocalISODate } = require('../../utils/dates');
+const { arabicReason } = require('../../utils/arabicMessages');
 const { resolveFeeAcademicYear } = require('./academicYears');
 const {
   ENROLLED_CLASSES_SQL,
@@ -447,7 +448,11 @@ async function generateAllFeeCharges(academicYear, { force = false } = {}) {
 
 /**
  * Checks all students and generates missing charges for them.
- * Used after database import to ensure all students have proper charges.
+ * Used after database import to ensure all students have proper charges, and when new fees are
+ * saved in the settings. What can be billed stays billed when the rest fails.
+ * @param {object} [settings] The settings to bill with; read from the database when not given.
+ * @returns {Promise<{success: boolean, message?: string, studentsProcessed?: number, skipped?: boolean}>}
+ *   `success` is false when a charge could not be written, with the reason in Arabic in `message`.
  */
 async function checkAndGenerateChargesForAllStudents(settings) {
   try {
@@ -498,6 +503,7 @@ async function checkAndGenerateChargesForAllStudents(settings) {
 
     const result = await db.withTransaction(async () => {
       let chargesGenerated = false;
+      let failure = null;
 
       // Generate annual charges if configured
       if (configured.annual) {
@@ -513,6 +519,7 @@ async function checkAndGenerateChargesForAllStudents(settings) {
             `[checkAndGenerateChargesForAllStudents] Error generating annual charges:`,
             error,
           );
+          failure = error;
           // Continue to monthly charges even if annual fails
         }
       } else {
@@ -551,6 +558,7 @@ async function checkAndGenerateChargesForAllStudents(settings) {
             error,
           );
           logError(`[checkAndGenerateChargesForAllStudents] Error stack:`, error.stack);
+          failure = error;
         }
       } else {
         log(`[checkAndGenerateChargesForAllStudents] Skipping monthly charges (fee is 0)`);
@@ -560,13 +568,14 @@ async function checkAndGenerateChargesForAllStudents(settings) {
         `[checkAndGenerateChargesForAllStudents] Transaction committed. Charges generated: ${chargesGenerated}`,
       );
 
+      if (failure) return { success: false, message: arabicReason(failure) };
       return { success: true, studentsProcessed: students.length };
     });
     return result;
   } catch (error) {
     logError('Error in checkAndGenerateChargesForAllStudents:', error);
     logError('[checkAndGenerateChargesForAllStudents] Full error:', error);
-    return { success: false, message: error.message };
+    return { success: false, message: arabicReason(error) };
   }
 }
 
