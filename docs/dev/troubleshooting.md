@@ -15,8 +15,8 @@ Packaging does not rebuild it (`npmRebuild: false` in `electron-builder.yml`).
 "Could not find any Visual Studio installation to use"**: npm compiles the module although nothing
 loads the result (the lockfile does not carry the module's `gypfile: false`, so its `binding.gyp`
 triggers a build). Install without scripts: `npm ci --ignore-scripts`. No dependency needs its
-install script; Electron downloads its binary the first time it runs. The release workflow
-installs this way.
+install script; Electron downloads its binary the first time it runs. CI and the release workflow
+install this way.
 
 **"Failed to load the SQLite native module" in the log, with `MODULE_NOT_FOUND` or
 `ERR_DLOPEN_FAILED`** («ملفات البرنامج ناقصة أو محجوبة» on screen): the package is incomplete (for
@@ -25,8 +25,7 @@ antivirus may have removed the file: reinstall the app.
 
 - Scripts that need the app's database should run inside Electron, as `npm run seed:manual` does
   (`electron scripts/<script>.js`), so they see the app's data folder and key store.
-- Jest does not need the module: the database is mocked in unit tests, which is why CI installs
-  with `npm ci --ignore-scripts`.
+- The unit tests do not need the module: the database is mocked there.
 
 ## Running in Development
 
