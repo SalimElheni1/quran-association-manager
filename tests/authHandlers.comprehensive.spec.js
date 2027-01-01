@@ -222,7 +222,7 @@ describe('Auth Handlers - Comprehensive', () => {
       const result = await handlers['auth:login'](null, { username: 'user', password: 'pass' });
 
       expect(result.success).toBe(false);
-      expect(result.message).toBe('Database error');
+      expect(result.message).toBe('حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.');
     });
 
     it('keeps the database open when a login fails with an error', async () => {
@@ -288,7 +288,7 @@ describe('Auth Handlers - Comprehensive', () => {
       const result = await handlers['auth:getProfile'](sessionEvent);
 
       expect(result.success).toBe(false);
-      expect(result.message).toContain('Authentication required');
+      expect(result.message).toContain('مطلوب تسجيل الدخول');
     });
 
     it('should return error when user not found', async () => {
@@ -302,7 +302,7 @@ describe('Auth Handlers - Comprehensive', () => {
       const result = await handlers['auth:getProfile'](sessionEvent);
 
       expect(result.success).toBe(false);
-      expect(result.message).toBe('User profile not found.');
+      expect(result.message).toBe('الحساب غير موجود.');
     });
   });
 
@@ -418,7 +418,7 @@ describe('Auth Handlers - Comprehensive', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.message).toContain('Authentication required');
+      expect(result.message).toContain('مطلوب تسجيل الدخول');
     });
   });
 
@@ -435,7 +435,7 @@ describe('Auth Handlers - Comprehensive', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.message).toBe('User not found.');
+      expect(result.message).toBe('الحساب غير موجود.');
     });
 
     it('a successful change gives a password-change-only session its roles back', async () => {
@@ -524,7 +524,7 @@ describe('Auth Handlers - Comprehensive', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.message).toBe('DB error');
+      expect(result.message).toBe('حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.');
     });
   });
 });

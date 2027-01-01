@@ -9,6 +9,7 @@ const sessionManager = require('./sessionManager');
 const { isInternalUrl } = require('./navigationGuard');
 const { warn: logWarn, error: logError } = require('./logger');
 const { validateChannelArgs, hasArgSchema } = require('./ipcValidation');
+const { DATABASE_MESSAGE, arabicReason } = require('./utils/arabicMessages');
 
 const ERRORS = {
   AUTH_REQUIRED: 'مطلوب تسجيل الدخول.',
@@ -16,7 +17,7 @@ const ERRORS = {
   SENDER_REJECTED: 'الوصول مرفوض.',
   INVALID_INPUT: 'بيانات غير صالحة.',
   PASSWORD_CHANGE_REQUIRED: 'يجب تغيير كلمة المرور قبل المتابعة.',
-  DATABASE: 'تعذر إتمام العملية بسبب خطأ في قاعدة البيانات. التفاصيل في سجل البرنامج.',
+  DATABASE: DATABASE_MESSAGE,
 };
 
 const ALLOWED_DEV_URL_ORIGIN = 'http://localhost:3000';
@@ -257,26 +258,29 @@ function argsAreValid(channel, args) {
   return false;
 }
 
-// SQLite's own wording, for errors a handler re-threw as `new Error(err.message)` (the code is
-// lost then, not the text).
-const SQLITE_MESSAGE =
-  /\b(?:UNIQUE|NOT NULL|CHECK|FOREIGN KEY|PRIMARY KEY) constraint failed\b|\bno such (?:table|column)\b|\bnear ".*": syntax error\b|\bSQLITE_[A-Z_]+\b/;
-
 /**
- * Runs a handler. A failure inside SQLite reaches the window as an Arabic message; the SQL error
- * itself (table and column names, constraint text) only goes to the log.
+ * Runs a handler. Whatever goes wrong reaches the window in Arabic: a message that is not (an SQL
+ * error with its table and column names, a file error, a library's) only goes to the log, and the
+ * window gets its Arabic reason.
  */
 async function runHandler(channel, handler, event, args) {
+  let result;
   try {
-    return await handler(event, ...args);
+    result = await handler(event, ...args);
   } catch (error) {
-    const fromSqlite =
-      (typeof error?.code === 'string' && error.code.startsWith('SQLITE_')) ||
-      SQLITE_MESSAGE.test(String(error?.message));
-    if (!fromSqlite) throw error;
-    logError(`[ipcSecurity] "${channel}" failed in the database:`, error);
-    throw new Error(ERRORS.DATABASE);
+    const reason = arabicReason(error);
+    if (reason === error?.message) throw error;
+    logError(`[ipcSecurity] "${channel}" failed:`, error);
+    throw new Error(reason);
   }
+  if (result?.success === false && typeof result.message === 'string' && result.message) {
+    const reason = arabicReason(result);
+    if (reason !== result.message) {
+      logError(`[ipcSecurity] "${channel}" failed: ${result.message}`);
+      return { ...result, message: reason };
+    }
+  }
+  return result;
 }
 
 // The window opens before the start-up maintenance (the fee catch-up, the schedulers) has run.

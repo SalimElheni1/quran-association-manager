@@ -158,7 +158,7 @@ function UsersPage() {
         </InputGroup>
         <div className="filter-controls">
           <Form.Select
-            aria-label="Filter by status"
+            aria-label="تصفية حسب الحالة"
             value={filters.statusFilter}
             onChange={(e) => setFilter('statusFilter', e.target.value)}
             className="filter-select"
@@ -168,7 +168,7 @@ function UsersPage() {
             <option value="inactive">غير نشط</option>
           </Form.Select>
           <Form.Select
-            aria-label="Filter by role"
+            aria-label="تصفية حسب الدور"
             value={filters.roleFilter}
             onChange={(e) => setFilter('roleFilter', e.target.value)}
             className="filter-select"

@@ -122,9 +122,7 @@ describe('userHandlers', () => {
     });
 
     it('should throw error for invalid user ID', async () => {
-      await expect(handlers['users:delete'](null, null)).rejects.toThrow(
-        'A valid user ID is required for deletion.',
-      );
+      await expect(handlers['users:delete'](null, null)).rejects.toThrow('معرف المستخدم غير صالح.');
     });
 
     it('should refuse to delete the logged-in user', async () => {

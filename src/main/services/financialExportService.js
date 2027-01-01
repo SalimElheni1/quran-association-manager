@@ -177,7 +177,7 @@ async function generateInventoryRegister(event, { period }) {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ سجل الجرد',
       defaultPath: `سجل-الجرد-${reportDate}.xlsx`,
-      filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+      filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
     });
 
     if (!filePath) return { cancelled: true };
@@ -346,7 +346,7 @@ async function generateFinancialSummary(event, { period }) {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ التقرير المالي',
       defaultPath: `التقرير-المالي-${startDate}-${endDate}.xlsx`,
-      filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+      filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
     });
 
     if (!filePath) return { cancelled: true };

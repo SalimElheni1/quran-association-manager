@@ -8,6 +8,7 @@ const { error: logError } = require('../logger');
 const { toSqliteValues, invalidDataError, getUserRoleNames } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { translateUser } = require('../utils/translations');
+const { arabicReason } = require('../utils/arabicMessages');
 const { searchCondition } = require('../utils/searchKey');
 const sessionManager = require('../sessionManager');
 const { deletedFilter, softDeleteRow, restoreRow } = require('../softDelete');
@@ -139,7 +140,7 @@ function registerUserHandlers() {
 
           const fieldsToInsert = userFields.filter((field) => validatedData[field] !== undefined);
 
-          if (fieldsToInsert.length === 0) throw new Error('No valid user fields to insert.');
+          if (fieldsToInsert.length === 0) throw new Error('لا توجد بيانات للحفظ.');
 
           const placeholders = fieldsToInsert.map(() => '?').join(', ');
           const params = fieldsToInsert.map((field) => validatedData[field] ?? null);
@@ -154,7 +155,7 @@ function registerUserHandlers() {
               roles,
             );
             if (roleIds.length !== roles.length) {
-              throw new Error('One or more roles are invalid.');
+              throw new Error('أحد الأدوار المختارة غير معروف.');
             }
             const userRolesSql = 'INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)';
             for (const role of roleIds) {
@@ -170,7 +171,7 @@ function registerUserHandlers() {
           throw invalidDataError(error);
         }
         logError('Error in users:add handler:', error);
-        throw new Error(error.message || 'حدث خطأ غير متوقع في الخادم.');
+        throw new Error(arabicReason(error));
       }
     }),
   );
@@ -259,7 +260,7 @@ function registerUserHandlers() {
           throw invalidDataError(error);
         }
         logError('Error in users:update handler:', error);
-        throw new Error(error.message || 'حدث خطأ غير متوقع في الخادم.');
+        throw new Error(arabicReason(error));
       }
     }),
   );
@@ -267,8 +268,7 @@ function registerUserHandlers() {
   ipcMain.handle(
     'users:delete',
     requireRoles(['Superadmin'])(async (event, id) => {
-      if (!id || typeof id !== 'number')
-        throw new Error('A valid user ID is required for deletion.');
+      if (!id || typeof id !== 'number') throw new Error('معرف المستخدم غير صالح.');
       if (id === sessionManager.getUserIdForEvent(event)) {
         throw new Error('لا يمكنك حذف حسابك الخاص.');
       }
@@ -284,8 +284,7 @@ function registerUserHandlers() {
   ipcMain.handle(
     'users:restore',
     requireRoles(['Superadmin'])(async (_event, id) => {
-      if (!id || typeof id !== 'number')
-        throw new Error('A valid user ID is required for restore.');
+      if (!id || typeof id !== 'number') throw new Error('معرف المستخدم غير صالح.');
       return restoreRow('users', id);
     }),
   );
@@ -294,7 +293,7 @@ function registerUserHandlers() {
   const getUserIdFromSession = (event) => {
     const session = sessionManager.getSessionForEvent(event);
     if (!session) {
-      throw new Error('Authentication required.');
+      throw new Error('مطلوب تسجيل الدخول.');
     }
     return session.userId;
   };
@@ -304,7 +303,7 @@ function registerUserHandlers() {
       void id;
       // Accept numeric strings too (renderer may pass id as string). Coerce to number.
       const numericId = Number(getUserIdFromSession(event));
-      if (!numericId || Number.isNaN(numericId)) throw new Error('A valid user ID is required.');
+      if (!numericId || Number.isNaN(numericId)) throw new Error('معرف المستخدم غير صالح.');
       const allowed = {};
       if (guideData.need_guide !== undefined) allowed.need_guide = guideData.need_guide ? 1 : 0;
       if (guideData.current_step !== undefined) {
@@ -313,7 +312,7 @@ function registerUserHandlers() {
       }
 
       const fields = Object.keys(allowed);
-      if (fields.length === 0) return { success: true, message: 'No guide fields to update.' };
+      if (fields.length === 0) return { success: true, message: 'لا توجد بيانات لتحديثها.' };
 
       const setClauses = fields.map((f) => `${f} = ?`).join(', ');
       const params = [...fields.map((f) => allowed[f]), numericId];
@@ -322,7 +321,7 @@ function registerUserHandlers() {
       return { success: true };
     } catch (error) {
       logError('Error in users:updateGuide handler:', error);
-      return { success: false, message: error.message || 'Failed to update guide fields.' };
+      return { success: false, message: arabicReason(error) };
     }
   });
 }

@@ -8,6 +8,7 @@ const { CHANNEL_ROLES } = require('./ipcSecurity');
 const { validateDatabaseFile } = require('./backupRestore/backupPackage');
 const { replaceDatabase } = require('./backupRestore/replaceDatabase');
 const { excel } = require('./utils/excelLibrary');
+const { arabicReason } = require('./utils/arabicMessages');
 const { processAttendanceRow } = require('./excelImport/attendanceRow');
 const { getColumnIndex, findWorksheetTolerant } = require('./excelImport/cells');
 const { processClassRow } = require('./excelImport/classRow');
@@ -91,7 +92,7 @@ async function importExcelData(filePath, selectedSheets, context = {}) {
   };
 
   if (!Array.isArray(selectedSheets) || selectedSheets.length === 0) {
-    throw new Error('No sheets selected for import.');
+    throw new Error('لم يتم تحديد أي ورقة للاستيراد.');
   }
   const sheetsToProcess = selectedSheets;
   log(`Sheets to process: ${JSON.stringify(sheetsToProcess)}`);
@@ -148,11 +149,11 @@ async function importExcelData(filePath, selectedSheets, context = {}) {
           if (result.newUser) results.newUsers.push(result.newUser);
         } else {
           results.errorCount++;
-          results.errors.push(`[${sheetName}] Row ${i}: ${result.message}`);
+          results.errors.push(`[${sheetName}] السطر ${i}: ${result.message}`);
         }
       } catch (e) {
         results.errorCount++;
-        results.errors.push(`[${sheetName}] Row ${i}: An unexpected error occurred - ${e.message}`);
+        results.errors.push(`[${sheetName}] السطر ${i}: ${arabicReason(e)}`);
         logError(`Error processing row ${i} in sheet ${sheetName}:`, e);
       }
     }

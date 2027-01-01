@@ -8,7 +8,8 @@ const LastBackup = ({ status: backupStatus }) => (
     {backupStatus ? (
       <>
         <div>
-          <strong>آخر نسخة احتياطية:</strong> {new Date(backupStatus.timestamp).toLocaleString()} —{' '}
+          <strong>آخر نسخة احتياطية:</strong>{' '}
+          {new Date(backupStatus.timestamp).toLocaleString('ar-TN')} —{' '}
           <span className={backupStatus.success ? 'text-success' : 'text-danger'}>
             {backupStatus.success ? 'ناجحة' : 'فاشلة'}
           </span>
@@ -123,6 +124,8 @@ const MakeBackupCard = ({ settings, onChange, setValue, onSave, isSaving, onBusy
       if (response.success) {
         toast.success(response.message);
         await loadStatus();
+      } else if (response.cancelled) {
+        toast.info(response.message);
       } else {
         toast.error(response.message);
       }

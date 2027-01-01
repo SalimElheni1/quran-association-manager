@@ -39,7 +39,7 @@ function registerTeacherHandlers() {
       toSqliteValues(validatedData);
 
       const fieldsToInsert = teacherFields.filter((field) => validatedData[field] !== undefined);
-      if (fieldsToInsert.length === 0) throw new Error('No valid fields to insert.');
+      if (fieldsToInsert.length === 0) throw new Error('لا توجد بيانات للحفظ.');
       const placeholders = fieldsToInsert.map(() => '?').join(', ');
       const params = fieldsToInsert.map((field) => validatedData[field] ?? null);
       const sql = `INSERT INTO teachers (${fieldsToInsert.join(', ')}) VALUES (${placeholders})`;

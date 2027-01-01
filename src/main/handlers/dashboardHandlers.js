@@ -25,7 +25,7 @@ function registerDashboardHandlers() {
     } catch (error) {
       logError('Failed to get dashboard stats:', error);
       // Forward a user-friendly error to the renderer process
-      throw new Error('Failed to fetch dashboard statistics.');
+      throw new Error('فشل في تحميل إحصائيات الصفحة الرئيسية.');
     }
   });
 
@@ -55,7 +55,7 @@ function registerDashboardHandlers() {
       return todaysClasses;
     } catch (error) {
       logError("Failed to get today's classes:", error);
-      throw new Error("Failed to fetch today's classes.");
+      throw new Error('فشل في تحميل فصول اليوم.');
     }
   });
 }

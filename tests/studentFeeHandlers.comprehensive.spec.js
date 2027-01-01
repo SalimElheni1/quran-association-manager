@@ -172,14 +172,13 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
 
       // One should succeed, one should fail with lock message
       const hasLockError =
-        result1.message?.includes('already in progress') ||
-        result2.message?.includes('already in progress');
+        result1.message?.includes('جارٍ بالفعل') || result2.message?.includes('جارٍ بالفعل');
       expect(hasLockError).toBe(true);
       // Explicitly check for the lock message on the failed result
       if (result1.success === false) {
-        expect(result1.message).toContain('already in progress');
+        expect(result1.message).toContain('جارٍ بالفعل');
       } else {
-        expect(result2.message).toContain('already in progress');
+        expect(result2.message).toContain('جارٍ بالفعل');
       }
     });
 
@@ -197,11 +196,11 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
       db.runQuery.mockResolvedValue({ changes: 1 });
 
       const result = await triggerChargeRegenerationForStudent(studentId);
-      expect(result).toEqual({ success: true, message: 'Charges regenerated successfully' });
+      expect(result).toEqual({ success: true, message: 'تم تحديث رسوم الطالب بنجاح.' });
 
       // After successful completion, another call runs too (the lock was released)
       const result2 = await triggerChargeRegenerationForStudent(studentId);
-      expect(result2).toEqual({ success: true, message: 'Charges regenerated successfully' });
+      expect(result2).toEqual({ success: true, message: 'تم تحديث رسوم الطالب بنجاح.' });
     });
 
     it('should release lock even when errors occur', async () => {
@@ -229,7 +228,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
       db.runQuery.mockResolvedValue({ changes: 1 });
 
       const result2 = await triggerChargeRegenerationForStudent(studentId);
-      expect(result2).toEqual({ success: true, message: 'Charges regenerated successfully' });
+      expect(result2).toEqual({ success: true, message: 'تم تحديث رسوم الطالب بنجاح.' });
     });
 
     it('never bills a deleted student', async () => {
@@ -242,7 +241,7 @@ describe('Student Fee Handlers - Comprehensive Tests', () => {
 
       const result = await triggerChargeRegenerationForStudent(5);
 
-      expect(result).toEqual({ success: false, message: 'Student not found' });
+      expect(result).toEqual({ success: false, message: 'الطالب غير موجود.' });
       expect(db.runQuery).not.toHaveBeenCalled();
     });
   });

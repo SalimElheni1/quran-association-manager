@@ -42,7 +42,7 @@ const StudentFilterBar = ({ filters, setFilter, canShowDeleted }) => {
       </InputGroup>
       <div className="filter-controls">
         <Form.Select
-          aria-label="Filter by gender"
+          aria-label="تصفية حسب الجنس"
           value={filters.genderFilter}
           onChange={(e) => setFilter('genderFilter', e.target.value)}
           className="filter-select"
@@ -52,7 +52,7 @@ const StudentFilterBar = ({ filters, setFilter, canShowDeleted }) => {
           <option value="Female">أنثى</option>
         </Form.Select>
         <Form.Select
-          aria-label="Filter by status"
+          aria-label="تصفية حسب الحالة"
           value={filters.statusFilter}
           onChange={(e) => setFilter('statusFilter', e.target.value)}
           className="filter-select"
@@ -62,7 +62,7 @@ const StudentFilterBar = ({ filters, setFilter, canShowDeleted }) => {
           <option value="inactive">غير نشط</option>
         </Form.Select>
         <Form.Select
-          aria-label="Filter by fee category"
+          aria-label="تصفية حسب فئة الرسوم"
           value={filters.feeCategoryFilter}
           onChange={(e) => setFilter('feeCategoryFilter', e.target.value)}
           className="filter-select"

@@ -61,7 +61,7 @@ describe('exportManager', () => {
   describe('fetchExportData', () => {
     it('should throw error when no fields provided', async () => {
       await expect(fetchExportData({ type: 'students', fields: [] })).rejects.toThrow(
-        'No fields selected for export.',
+        'لم يتم اختيار أي حقل للتصدير.',
       );
     });
 
@@ -105,7 +105,7 @@ describe('exportManager', () => {
       mockTable(['name']);
 
       await expect(fetchExportData({ type: 'students', fields: ['sponsor_cin'] })).rejects.toThrow(
-        'No valid student fields available for export after validating against DB columns.',
+        'لا يوجد حقل صالح للتصدير.',
       );
     });
 
@@ -177,7 +177,7 @@ describe('exportManager', () => {
         mockTable(['name']);
 
         await expect(fetchExportData({ type: 'students', fields: [injected] })).rejects.toThrow(
-          'No valid student fields available for export after validating against DB columns.',
+          'لا يوجد حقل صالح للتصدير.',
         );
         expect(dataQuery()).toBeUndefined();
       });
@@ -187,7 +187,7 @@ describe('exportManager', () => {
 
         await expect(
           fetchExportData({ type: 'expenses', fields: ['constructor', 'toString'] }),
-        ).rejects.toThrow('No valid expense fields selected.');
+        ).rejects.toThrow('لا يوجد حقل صالح للتصدير.');
       });
     });
 
@@ -257,7 +257,7 @@ describe('exportManager', () => {
           type: 'invalid',
           fields: ['name'],
         }),
-      ).rejects.toThrow('Invalid export type: invalid');
+      ).rejects.toThrow('نوع التصدير غير معروف.');
     });
   });
 
@@ -350,7 +350,7 @@ describe('exportManager', () => {
 
       await generateXlsx(columns, data, outputPath);
 
-      expect(mockWorkbook.addWorksheet).toHaveBeenCalledWith('Exported Data');
+      expect(mockWorkbook.addWorksheet).toHaveBeenCalledWith('البيانات');
       expect(mockWorksheet.views).toEqual([{ rightToLeft: true }]);
       expect(mockWorksheet.columns).toEqual(columns.map((col) => ({ ...col, width: 25 })));
       expect(mockWorksheet.addRows).toHaveBeenCalledWith([

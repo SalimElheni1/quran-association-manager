@@ -116,7 +116,7 @@ async function generateFinancialReportWord(event, { period }) {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ التقرير المالي',
       defaultPath: `التقرير-المالي-${startDate}-${endDate}.docx`,
-      filters: [{ name: 'Word Documents', extensions: ['docx'] }],
+      filters: [{ name: 'ملفات Word', extensions: ['docx'] }],
     });
 
     if (!filePath) {

@@ -140,7 +140,7 @@ describe('Backup Manager', () => {
         'last_backup_status',
         expect.objectContaining({
           success: false,
-          message: expect.stringContaining(dbError.message),
+          message: `فشل النسخة الاحتياطية: حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.`,
         }),
       );
       expect(result.success).toBe(false);

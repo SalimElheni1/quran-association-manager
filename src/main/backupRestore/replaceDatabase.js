@@ -5,6 +5,7 @@
 const fsSync = require('fs');
 const path = require('path');
 const { log, error: logError, warn: logWarn } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const backupManager = require('../backupManager');
 const {
   getDatabasePath,
@@ -188,7 +189,7 @@ async function replaceDatabase(
       readBackup || (await readBackupPackage(importedDbPath, backupPassword, savedTransferKey));
   } catch (error) {
     if (!(error instanceof BackupFileError)) logError('Failed to read the backup:', error);
-    return { success: false, message: `فشل استيراد قاعدة البيانات: ${error.message}` };
+    return { success: false, message: `فشل استيراد قاعدة البيانات: ${arabicReason(error)}` };
   }
 
   // Auto-backup safeguard
@@ -218,7 +219,7 @@ async function replaceDatabase(
   } catch (error) {
     logError('Could not move the current database aside:', error);
     await putPreviousDatabaseBack(currentDbPath, previousDbPath);
-    return { success: false, message: `فشل استيراد قاعدة البيانات: ${error.message}` };
+    return { success: false, message: `فشل استيراد قاعدة البيانات: ${arabicReason(error)}` };
   }
 
   try {
@@ -235,7 +236,7 @@ async function replaceDatabase(
     await putPreviousDatabaseBack(currentDbPath, previousDbPath);
     return {
       success: false,
-      message: `فشل استيراد قاعدة البيانات: ${error.message} (بقيت البيانات السابقة كما هي).`,
+      message: `فشل استيراد قاعدة البيانات: ${arabicReason(error)} (بقيت البيانات السابقة كما هي).`,
     };
   }
 

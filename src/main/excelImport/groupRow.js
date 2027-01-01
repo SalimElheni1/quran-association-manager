@@ -3,6 +3,7 @@
  */
 
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const { runQuery, getQuery } = require('../../db/db');
 const { generateMatricule } = require('../services/matriculeService');
 const { getCellValueByHeader } = require('./cells');
@@ -67,7 +68,7 @@ async function processGroupRow(row, headerRow) {
     return { success: true };
   } catch (error) {
     logError('Error processing group row:', error);
-    return { success: false, message: `حدث خطأ غير متوقع: ${error.message}` };
+    return { success: false, message: arabicReason(error) };
   }
 }
 

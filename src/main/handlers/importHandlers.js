@@ -4,6 +4,7 @@ const sessionManager = require('../sessionManager');
 const { getAllSheets, getSheetInfo, sheetForImportType } = require('../importConstants');
 const { generateExcelTemplate } = require('../exportManager');
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 
 /**
  * Register Excel import IPC handlers
@@ -52,7 +53,7 @@ function registerImportHandlers() {
       return { success: true, data: result };
     } catch (error) {
       logError('Error in Excel import:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -65,7 +66,7 @@ function registerImportHandlers() {
       return { success: true, data: sheets };
     } catch (error) {
       logError('Error getting sheets info:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -81,7 +82,7 @@ function registerImportHandlers() {
       return { success: true, data: sheetInfo };
     } catch (error) {
       logError('Error getting sheet info:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -109,20 +110,20 @@ function registerImportHandlers() {
       }
 
       const { filePath, canceled } = await dialog.showSaveDialog({
-        title: 'Save Import Template',
+        title: 'حفظ قالب الاستيراد',
         defaultPath: filename,
-        filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+        filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
       });
 
       if (canceled) {
-        return { success: false, message: 'Template generation canceled.' };
+        return { success: false, cancelled: true, message: 'تم إلغاء إنشاء القالب.' };
       }
 
       await generateExcelTemplate(filePath, mappedOptions);
       return { success: true };
     } catch (error) {
       logError('Failed to generate import template:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 }

@@ -106,7 +106,7 @@ describe('importManager - Extended Tests', () => {
       fs.readFile.mockRejectedValue(new Error('File not found'));
       const result = await validateDatabaseFile('nonexistent.zip');
       expect(result.isValid).toBe(false);
-      expect(result.message).toContain('File not found');
+      expect(result.message).toContain('حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.');
     });
 
     it('should return valid for a correct legacy backup file (config.json)', async () => {
@@ -201,7 +201,7 @@ describe('importManager - Extended Tests', () => {
         [
           'the salt is missing',
           backupZip('SELECT 1;', [], '{}'),
-          'Backup configuration is missing the required salt.',
+          'ملف النسخ الاحتياطي غير صالح أو تالف.',
         ],
       ])('%s', async (_label, zip, message) => {
         PizZip.mockImplementation(() => zip);
@@ -224,7 +224,7 @@ describe('importManager - Extended Tests', () => {
       const result = await replaceDatabase('good.qdb', 'pw');
 
       expect(result.success).toBe(false);
-      expect(result.message).toContain('Permission denied');
+      expect(result.message).toContain('حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.');
       expect(files.get(DB)).toBe('current');
       expect(dbExec).not.toHaveBeenCalled();
       // Opened again, so the app keeps working.
@@ -387,7 +387,7 @@ describe('importManager - Extended Tests', () => {
           const result = await replaceDatabase('good.qdb', 'pw');
 
           expect(result.success).toBe(false);
-          expect(result.message).toContain('bad data');
+          expect(result.message).toContain('حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.');
           expect(result.message).toContain('بقيت البيانات السابقة كما هي');
           expect(dbExec).toHaveBeenLastCalledWith(database, 'PRAGMA foreign_keys = ON');
           // The half-imported database is gone and the previous one is open again.

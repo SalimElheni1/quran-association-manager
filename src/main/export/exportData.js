@@ -177,7 +177,7 @@ const EXPORT_COLUMNS = {
  */
 function selectExportColumns(type, fields) {
   const columns = EXPORT_COLUMNS[type];
-  if (!columns) throw new Error(`Invalid export type: ${type}`);
+  if (!columns) throw new Error('نوع التصدير غير معروف.');
   const known = fields.filter((key) => typeof key === 'string' && Object.hasOwn(columns, key));
   const ignored = fields.filter((key) => !known.includes(key));
   if (ignored.length > 0) {
@@ -185,6 +185,8 @@ function selectExportColumns(type, fields) {
   }
   return [...new Set(known)].map((key) => columns[key]);
 }
+
+const NO_FIELDS_MESSAGE = 'لا يوجد حقل صالح للتصدير.';
 
 async function getTableColumns(tableName) {
   try {
@@ -210,7 +212,7 @@ async function keepExistingColumns(selections, tableName, label) {
 
 async function fetchExportData({ type, fields, options = {} }) {
   if (!fields || fields.length === 0) {
-    throw new Error('No fields selected for export.');
+    throw new Error('لم يتم اختيار أي حقل للتصدير.');
   }
   const selections = selectExportColumns(type, fields);
   const params = [];
@@ -219,9 +221,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     case 'students': {
       const allowed = await keepExistingColumns(selections, 'students', 'student');
       if (allowed.length === 0) {
-        throw new Error(
-          'No valid student fields available for export after validating against DB columns.',
-        );
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       const fieldSelection = allowed.join(', ');
 
@@ -244,7 +244,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     }
     case 'teachers': {
       const allowed = await keepExistingColumns(selections, 'teachers', 'teacher');
-      if (allowed.length === 0) throw new Error('No valid teacher fields available for export.');
+      if (allowed.length === 0) throw new Error(NO_FIELDS_MESSAGE);
       let query = `SELECT ${allowed.join(', ')} FROM teachers`;
       // Deleted teachers are not exported (they stay in the database for history).
       const whereClauses = ['deleted_at IS NULL'];
@@ -264,7 +264,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     case 'admins': {
       const allowed = await keepExistingColumns(selections, 'users', 'user');
       if (allowed.length === 0) {
-        throw new Error('No valid user/admin fields available for export.');
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       const query = `SELECT ${allowed.join(', ')}
                FROM users u
@@ -277,7 +277,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     }
     case 'attendance': {
       if (selections.length === 0) {
-        throw new Error('No valid attendance fields selected.');
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       let query = `SELECT ${selections.join(', ')}
                FROM attendance a
@@ -296,9 +296,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     }
     case 'classes': {
       if (selections.length === 0) {
-        throw new Error(
-          'No valid class fields available for export after validating against DB columns.',
-        );
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       let query = `SELECT ${selections.join(', ')}
                FROM classes c
@@ -315,9 +313,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     case 'inventory': {
       const allowed = await keepExistingColumns(selections, 'inventory_items', 'inventory');
       if (allowed.length === 0) {
-        throw new Error(
-          'No valid inventory fields available for export after validating against DB columns.',
-        );
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       let query = `SELECT ${allowed.join(', ')} FROM inventory_items i WHERE i.deleted_at IS NULL`;
       if (options.category) {
@@ -329,7 +325,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     }
     case 'student-fees': {
       if (selections.length === 0) {
-        throw new Error('No valid student fees fields selected.');
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       const query = `SELECT ${selections.join(', ')}
                FROM student_payments sp
@@ -340,7 +336,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     }
     case 'expenses': {
       if (selections.length === 0) {
-        throw new Error('No valid expense fields selected.');
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       const query = `SELECT ${selections.join(', ')}
                FROM transactions
@@ -350,7 +346,7 @@ async function fetchExportData({ type, fields, options = {} }) {
     }
     case 'income': {
       if (selections.length === 0) {
-        throw new Error('No valid income fields selected.');
+        throw new Error(NO_FIELDS_MESSAGE);
       }
       const query = `SELECT ${selections.join(', ')}
                FROM transactions t
@@ -364,7 +360,7 @@ async function fetchExportData({ type, fields, options = {} }) {
       });
     }
     default:
-      throw new Error(`Invalid export type: ${type}`);
+      throw new Error('نوع التصدير غير معروف.');
   }
 }
 

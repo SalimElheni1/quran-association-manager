@@ -2,6 +2,8 @@
  * @fileoverview Turns stored values into the Arabic words and dates an export shows. No database.
  */
 
+const { CONDITION_LABELS } = require('../services/finance/inKindRules');
+
 function humanizeSchedule(scheduleJson) {
   if (!scheduleJson) return '';
 
@@ -50,6 +52,9 @@ function localizeData(data) {
     active: 'نشط',
     inactive: 'غير نشط',
     pending: 'معلق',
+    completed: 'منتهي',
+    graduated: 'متخرج',
+    on_leave: 'في إجازة',
     present: 'حاضر',
     absent: 'غائب',
     late: 'متأخر',
@@ -85,9 +90,11 @@ function localizeData(data) {
   };
   const roleMap = {
     'Branch Admin': 'مدير فرع',
-    Superadmin: 'مدير عام',
+    Superadmin: 'مدير النظام',
+    Administrator: 'الهيئة المديرة',
+    FinanceManager: 'مسؤول مالي',
     Finance_manager: 'مدير مالي',
-    SessionSupervisor: 'مشرف جلسات',
+    SessionSupervisor: 'مشرف حصص',
     BranchManager: 'مدير فرع',
     Admin: 'مدير',
   };
@@ -105,7 +112,10 @@ function localizeData(data) {
     MONTHLY: 'رسوم شهرية',
     ANNUAL: 'رسوم سنوية',
     SPECIAL: 'رسوم خاصة',
+    CUSTOM: 'دفعة مخصصة',
   };
+  const transactionTypeMap = { INCOME: 'مدخول', EXPENSE: 'مصروف' };
+  const receiptTypeMap = { fee_payment: 'رسوم الطلاب' };
   const donationTypeMap = {
     Cash: 'نقدي',
     'In-kind': 'عيني',
@@ -128,6 +138,11 @@ function localizeData(data) {
       out.payment_method = paymentMethodMap[out.payment_method];
     if (out.payment_type && paymentTypeMap[out.payment_type])
       out.payment_type = paymentTypeMap[out.payment_type];
+    if (out.type && transactionTypeMap[out.type]) out.type = transactionTypeMap[out.type];
+    if (out.receipt_type && receiptTypeMap[out.receipt_type])
+      out.receipt_type = receiptTypeMap[out.receipt_type];
+    if (out.condition_status && CONDITION_LABELS[out.condition_status])
+      out.condition_status = CONDITION_LABELS[out.condition_status];
     if (out.donation_type && donationTypeMap[out.donation_type])
       out.donation_type = donationTypeMap[out.donation_type];
     if (out.civil_status && civilStatusMap[out.civil_status]) {

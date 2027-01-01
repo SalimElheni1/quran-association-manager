@@ -377,7 +377,10 @@ describe('settingsHandlers', () => {
 
       const result = await handlers['settings:update'](null, { annual_fee: 100 });
 
-      expect(result).toEqual({ success: false, message: 'Charge error' });
+      expect(result).toEqual({
+        success: false,
+        message: 'حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.',
+      });
       expect(mockRefreshSettings).not.toHaveBeenCalled();
     });
   });

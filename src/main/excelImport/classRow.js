@@ -3,6 +3,7 @@
  */
 
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const { runQuery, getQuery } = require('../../db/db');
 const { readRow, text, day, count, word, wordKey } = require('./cells');
 
@@ -164,7 +165,7 @@ async function processClassRow(row, headerRow) {
     return { success: true };
   } catch (error) {
     logError('Error processing class row:', error);
-    return { success: false, message: `حدث خطأ غير متوقع: ${error.message}` };
+    return { success: false, message: arabicReason(error) };
   }
 }
 

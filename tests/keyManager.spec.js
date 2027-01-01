@@ -144,7 +144,7 @@ describe('keyManager', () => {
         throw new Error('keychain locked');
       });
 
-      expect(() => getDbKey()).toThrow('Failed to unlock the database key');
+      expect(() => getDbKey()).toThrow('تعذر فتح مفتاح قاعدة البيانات');
       expect(logError).toHaveBeenCalled();
     });
 
@@ -367,9 +367,7 @@ describe('keyManager', () => {
       ['not a string', 1234],
       ['missing', undefined],
     ])('rejects a %s key', (_label, key) => {
-      expect(() => validateHexKey(key)).toThrow(
-        'Invalid database encryption key: expected 64 hexadecimal characters.',
-      );
+      expect(() => validateHexKey(key)).toThrow('مفتاح قاعدة البيانات غير صالح.');
     });
   });
 });

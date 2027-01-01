@@ -50,7 +50,7 @@ const ProfilePage = () => {
           setProfile(formattedProfile);
         }
       } catch (err) {
-        setError(err.message || 'Failed to fetch profile');
+        setError(err.message || 'فشل في تحميل الملف الشخصي.');
       } finally {
         setLoading(false);
       }
@@ -121,7 +121,7 @@ const ProfilePage = () => {
     return (
       <Container className="d-flex justify-content-center align-items-center vh-100">
         <Spinner animation="border" role="status">
-          <span className="visually-hidden">Loading...</span>
+          <span className="visually-hidden">جارٍ التحميل...</span>
         </Spinner>
       </Container>
     );

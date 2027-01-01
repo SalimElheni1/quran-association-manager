@@ -557,7 +557,7 @@ async function initializeDatabase({ migrations } = {}) {
       '[DB_LOG] Failed to open database. The password may be incorrect or the DB is corrupt.',
       error,
     );
-    throw new Error('Incorrect password or corrupt database.');
+    throw new Error('تعذر فتح قاعدة البيانات: ملفها تالف أو مفتاحها غير صحيح.');
   }
 }
 

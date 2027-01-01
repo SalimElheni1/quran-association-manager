@@ -62,14 +62,15 @@ function FinancialExportModal({ show, handleClose }) {
         return;
       }
       period = { startDate: customStartDate, endDate: customEndDate };
-    } else {
-      const { date: earliestDate } = await window.electronAPI.getEarliestTransactionDate();
-      const startDate = earliestDate || toLocalISODate(new Date());
-      const endDate = toLocalISODate(new Date());
-      period = { startDate, endDate };
     }
 
     try {
+      if (!period) {
+        const { date: earliestDate } = await window.electronAPI.getEarliestTransactionDate();
+        const today = toLocalISODate(new Date());
+        period = { startDate: earliestDate || today, endDate: today };
+      }
+
       let result;
       if (reportType === 'cash-ledger') {
         result = await window.electronAPI.exportCashLedger({ period });

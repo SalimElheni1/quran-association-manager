@@ -21,6 +21,7 @@ const { toSqliteValues, invalidDataError } = require('../utils/handlerData');
 const { requireRoles } = require('../authMiddleware');
 const { translateStudent } = require('../utils/translations');
 const { calculateAge } = require('../utils/age');
+const { arabicReason } = require('../utils/arabicMessages');
 const { searchCondition } = require('../utils/searchKey');
 const { deletedFilter, notDeleted, softDeleteRow, restoreRow } = require('../softDelete');
 const sessionManager = require('../sessionManager');
@@ -334,7 +335,7 @@ function registerStudentHandlers() {
           const fieldsToInsert = studentFields.filter(
             (field) => validatedData[field] !== undefined,
           );
-          if (fieldsToInsert.length === 0) throw new Error('No valid fields to insert.');
+          if (fieldsToInsert.length === 0) throw new Error('لا توجد بيانات للحفظ.');
 
           const placeholders = fieldsToInsert.map(() => '?').join(', ');
           const params = fieldsToInsert.map((field) => validatedData[field] ?? null);
@@ -551,8 +552,7 @@ function registerStudentHandlers() {
     'students:delete',
     requireRoles(['Superadmin', 'Administrator'])(async (event, id) => {
       try {
-        if (!id || typeof id !== 'number')
-          throw new Error('A valid student ID is required for deletion.');
+        if (!id || typeof id !== 'number') throw new Error('معرف الطالب غير صالح.');
         // Soft delete: payments, charges and attendance stay for reports and history.
         // The student's unpaid charges are cancelled (stamped with the deletion time,
         // so a restore brings back exactly those).
@@ -580,8 +580,7 @@ function registerStudentHandlers() {
     requireRoles(['Superadmin', 'Administrator'])(async (_event, id) => {
       let restored;
       try {
-        if (!id || typeof id !== 'number')
-          throw new Error('A valid student ID is required for restore.');
+        if (!id || typeof id !== 'number') throw new Error('معرف الطالب غير صالح.');
         restored = await db.withTransaction(async () => {
           const student = await db.getQuery('SELECT deleted_at FROM students WHERE id = ?', [id]);
           if (!student || !student.deleted_at) return { changes: 0 };
@@ -691,7 +690,7 @@ function registerStudentHandlers() {
       };
     } catch (error) {
       logError('Error in students:getByAgeGroup handler:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 }

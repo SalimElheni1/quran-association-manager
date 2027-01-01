@@ -15,6 +15,7 @@ const receiptOf = (payment, student) => ({
   category: 'رسوم الطلاب',
   amount: payment.amount,
   payment_method: payment.payment_method,
+  check_number: payment.check_number,
   related_person_name: student?.name,
   description: payment.notes || 'رسوم دراسية',
 });

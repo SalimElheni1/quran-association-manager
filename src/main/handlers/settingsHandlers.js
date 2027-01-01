@@ -10,6 +10,8 @@ const {
 } = require('../feeChargeScheduler');
 const { log, warn: logWarn, error: logError } = require('../logger');
 const { findImageFile } = require('../imagePaths');
+const { invalidDataError } = require('../utils/handlerData');
+const { arabicReason } = require('../utils/arabicMessages');
 const { defaultSettings, internalGetSettingsHandler } = require('../services/settingsStore');
 const chargeSync = require('../services/fees/chargeSync');
 const chargeGeneration = require('../services/fees/chargeGeneration');
@@ -146,7 +148,7 @@ function registerSettingsHandlers(refreshSettings) {
       return { ...result, settings: toRendererSettings(result.settings) };
     } catch (error) {
       logError('Error in settings:get IPC wrapper:', error);
-      return { success: false, message: error.message };
+      return { success: false, message: arabicReason(error) };
     }
   });
 
@@ -233,7 +235,8 @@ function registerSettingsHandlers(refreshSettings) {
     } catch (error) {
       await safeRollback();
       logError('Error in settings:update IPC wrapper:', error);
-      return { success: false, message: error.message };
+      const failure = error.isJoi ? invalidDataError(error) : error;
+      return { success: false, message: arabicReason(failure) };
     }
   });
 
@@ -269,7 +272,7 @@ function registerSettingsHandlers(refreshSettings) {
       return { success: true, path: null };
     } catch (error) {
       logError('Failed to get logo:', error);
-      return { success: false, message: `Error getting logo: ${error.message}` };
+      return { success: false, message: `تعذر تحميل الشعار: ${arabicReason(error)}` };
     }
   });
 
@@ -277,21 +280,21 @@ function registerSettingsHandlers(refreshSettings) {
     try {
       const { canceled, filePaths } = await dialog.showOpenDialog({
         properties: ['openFile'],
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif'] }],
+        filters: [{ name: 'الصور', extensions: ['png', 'jpg', 'jpeg', 'gif'] }],
       });
       if (canceled || !filePaths || filePaths.length === 0) {
-        return { success: false, message: 'No file selected.' };
+        return { success: false, cancelled: true, message: 'لم يتم اختيار أي ملف.' };
       }
       const tempPath = filePaths[0];
       const relativePath = await internalCopyLogoAsset(tempPath);
       if (relativePath) {
         return { success: true, path: relativePath };
       } else {
-        return { success: false, message: 'Failed to copy logo.' };
+        return { success: false, message: 'تعذر نسخ ملف الشعار.' };
       }
     } catch (error) {
       logError('Failed to upload logo:', error);
-      return { success: false, message: `Error uploading logo: ${error.message}` };
+      return { success: false, message: arabicReason(error) };
     }
   });
 }

@@ -51,7 +51,7 @@ function registerStudentFeeHandlers() {
         return await getAcademicYearInfo();
       } catch (error) {
         logError('Error getting the academic year:', error);
-        throw new Error('Failed to get the academic year.');
+        throw new Error('فشل في تحديد السنة الدراسية.');
       }
     }),
   );
@@ -64,7 +64,7 @@ function registerStudentFeeHandlers() {
           return await getStudentPaymentHistory(studentId, academicYear);
         } catch (error) {
           logError('Error getting student payment history:', error);
-          throw new Error('Failed to get student payment history.');
+          throw new Error('فشل في تحميل سجل دفعات الطالب.');
         }
       },
     ),
@@ -77,7 +77,7 @@ function registerStudentFeeHandlers() {
         return await getClassesWithSpecialFees(studentId);
       } catch (error) {
         logError('Error getting classes with special fees:', error);
-        throw new Error('Failed to get classes with special fees.');
+        throw new Error('فشل في تحميل الفصول ذات الرسوم الخاصة.');
       }
     }),
   );
@@ -89,7 +89,7 @@ function registerStudentFeeHandlers() {
           return await getStudentFeeStatus(studentId, academicYear);
         } catch (error) {
           logError('Error getting student fee status:', error);
-          throw new Error('Failed to get student fee status.');
+          throw new Error('فشل في تحميل رسوم الطالب.');
         }
       },
     ),
@@ -103,7 +103,7 @@ function registerStudentFeeHandlers() {
           return await getStudentBalanceSummary(studentId, academicYear);
         } catch (error) {
           logError('Error getting student balance summary:', error);
-          throw new Error('Failed to get student balance summary.');
+          throw new Error('فشل في تحميل رصيد الطالب.');
         }
       },
     ),
@@ -116,7 +116,7 @@ function registerStudentFeeHandlers() {
         return await getStudentFeeGroupChoice(studentId);
       } catch (error) {
         logError('Error getting student fee group:', error);
-        throw new Error('Failed to get student fee group.');
+        throw new Error('فشل في تحميل فئة رسوم الطالب.');
       }
     }),
   );
@@ -129,7 +129,7 @@ function registerStudentFeeHandlers() {
           return await setStudentFeeGroup(studentId, ageGroupId ?? null);
         } catch (error) {
           logError('Error setting student fee group:', error);
-          throw new Error(error.message || 'Failed to set student fee group.');
+          throw new Error(error.message || 'فشل في حفظ فئة الرسوم.');
         }
       },
     ),
@@ -186,7 +186,7 @@ function registerStudentFeeHandlers() {
           return await listStudentsWithFees(academicYear);
         } catch (error) {
           logError('Error getting all students with fee status:', error);
-          throw new Error('Failed to get students with fee status.');
+          throw new Error('فشل في تحميل قائمة رسوم الطلاب.');
         }
       },
     ),

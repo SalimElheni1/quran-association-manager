@@ -132,7 +132,7 @@ function LoginPage({ needsSetup, onSetupComplete }) {
         <Card className="signin-card">
           <Card.Body>
             <div className="signin-header">
-              <img src={displayLogo} alt="Logo" className="signin-logo" />
+              <img src={displayLogo} alt="الشعار" className="signin-logo" />
               <h1>{mustChangePassword ? 'تغيير كلمة المرور' : 'تسجيل الدخول'}</h1>
               {!mustChangePassword && (
                 <p className="signin-subtitle">الرابطة الوطنية للقرآن الكريم</p>

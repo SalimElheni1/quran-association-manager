@@ -76,7 +76,7 @@ function registerClassHandlers() {
       toSqliteValues(validatedData);
 
       const fieldsToInsert = classFields.filter((field) => validatedData[field] !== undefined);
-      if (fieldsToInsert.length === 0) throw new Error('No valid fields to insert.');
+      if (fieldsToInsert.length === 0) throw new Error('لا توجد بيانات للحفظ.');
       const placeholders = fieldsToInsert.map(() => '?').join(', ');
       const params = fieldsToInsert.map((field) => validatedData[field] ?? null);
       const sql = `INSERT INTO classes (${fieldsToInsert.join(', ')}) VALUES (${placeholders})`;

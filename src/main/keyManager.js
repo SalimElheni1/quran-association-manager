@@ -297,7 +297,7 @@ function getDbKey() {
       return decryptKeyBlob(stored);
     } catch (error) {
       logError('Failed to decrypt the database key with safeStorage:', error);
-      throw new Error('Failed to unlock the database key. The OS keychain may be locked.');
+      throw new Error('تعذر فتح مفتاح قاعدة البيانات: مخزن المفاتيح في نظام التشغيل مقفل.');
     }
   }
 
@@ -442,7 +442,7 @@ function clearPendingDbKey() {
  */
 function validateHexKey(key) {
   if (typeof key !== 'string' || !HEX_KEY_PATTERN.test(key)) {
-    throw new Error('Invalid database encryption key: expected 64 hexadecimal characters.');
+    throw new Error('مفتاح قاعدة البيانات غير صالح.');
   }
   return key;
 }

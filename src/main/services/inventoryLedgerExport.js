@@ -51,7 +51,7 @@ async function generateInventoryLedger() {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ سجل الجرد',
       defaultPath: `سجل-الجرد-${toLocalISODate()}.xlsx`,
-      filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+      filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
     });
 
     if (!filePath) return { cancelled: true };

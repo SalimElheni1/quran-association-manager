@@ -146,13 +146,13 @@ describe('the classes sheet', () => {
     await ctx.invoke('teachers:delete', gone);
 
     expect(await imported('الفصول', { ...classRow, 'اسم المعلم': 'لا أحد' })).toEqual(
-      refused('[الفصول] Row 3: لم يتم العثور على معلم بالاسم "لا أحد".'),
+      refused('[الفصول] السطر 3: لم يتم العثور على معلم بالاسم "لا أحد".'),
     );
     expect(await imported('الفصول', { ...classRow, 'معرف المعلم': matricule })).toEqual(
-      refused(`[الفصول] Row 3: لم يتم العثور على معلم بالمعرف "${matricule}".`),
+      refused(`[الفصول] السطر 3: لم يتم العثور على معلم بالمعرف "${matricule}".`),
     );
     expect(await imported('الفصول', classRow)).toEqual(
-      refused('[الفصول] Row 3: معرف المعلم أو اسم المعلم مطلوب.'),
+      refused('[الفصول] السطر 3: معرف المعلم أو اسم المعلم مطلوب.'),
     );
     expect(classes()).toEqual([]);
   });
@@ -243,12 +243,12 @@ describe('a row with the number of an existing record', () => {
       imported(sheet, { 'الرقم التسلسلي': 'I-2026-002', ...donation, ...cells });
 
     expect(await corrected({ 'رقم الوصل': 'V-1' })).toEqual(
-      refused(`[${sheet}] Row 3: رقم الوصل موجود مسبقاً. الرجاء استخدام رقم آخر`),
+      refused(`[${sheet}] السطر 3: رقم الوصل موجود مسبقاً. الرجاء استخدام رقم آخر`),
     );
     expect((await corrected({ المبلغ: 600 })).errors[0]).toContain('500');
     ctx.run("UPDATE transactions SET voided_at = '2026-10-06' WHERE matricule = 'I-2026-002'");
     expect(await corrected({ المبلغ: 90 })).toEqual(
-      refused(`[${sheet}] Row 3: لا يمكن تعديل عملية ملغاة.`),
+      refused(`[${sheet}] السطر 3: لا يمكن تعديل عملية ملغاة.`),
     );
     expect(ctx.accountBalance()).toBe(200);
   });
@@ -301,13 +301,13 @@ test('the same student, teacher (by identity number) or group twice is refused t
 
   expect(await twice('الطلاب', { 'الاسم واللقب': 'مريم سالم' })).toEqual([
     1,
-    '[الطلاب] Row 4: الطالب "مريم سالم" موجود بالفعل.',
+    '[الطلاب] السطر 4: الطالب "مريم سالم" موجود بالفعل.',
   ]);
   expect(
     await twice('المعلمون', { 'الاسم واللقب': 'خالد حسين', 'رقم الهوية': '01234567' }),
-  ).toEqual([1, '[المعلمون] Row 4: المعلم برقم الهوية "01234567" موجود بالفعل.']);
+  ).toEqual([1, '[المعلمون] السطر 4: المعلم برقم الهوية "01234567" موجود بالفعل.']);
   expect(await twice('المجموعات', { 'اسم المجموعة': 'مجموعة الصباح', الفئة: 'رجال' })).toEqual([
     1,
-    '[المجموعات] Row 4: المجموعة "مجموعة الصباح" موجودة بالفعل.',
+    '[المجموعات] السطر 4: المجموعة "مجموعة الصباح" موجودة بالفعل.',
   ]);
 });

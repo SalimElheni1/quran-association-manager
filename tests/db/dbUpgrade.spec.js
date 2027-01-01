@@ -125,7 +125,7 @@ describe('opening a database written by an earlier version', () => {
     convert(dbPath, (raw) => raw.pragma(`rekey = '${'d4'.repeat(32)}'`));
 
     await expect(db.initializeDatabase()).rejects.toThrow(
-      'Incorrect password or corrupt database.',
+      'تعذر فتح قاعدة البيانات: ملفها تالف أو مفتاحها غير صحيح.',
     );
     expect(fs.readdirSync(dir).filter((f) => f.includes('sqlcipher-v'))).toHaveLength(0);
   });

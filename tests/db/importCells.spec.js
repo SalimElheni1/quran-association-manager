@@ -60,7 +60,7 @@ async function expectRefusal(sheet, header, typed, expected) {
   const { successCount, errors } = await importRow(sheet, { [header]: typed });
   expect({ successCount, errors }).toEqual({
     successCount: 0,
-    errors: [`[${sheet}] Row 3: «${typed}» غير مقبول في عمود «${header}». ${expected}`],
+    errors: [`[${sheet}] السطر 3: «${typed}» غير مقبول في عمود «${header}». ${expected}`],
   });
 }
 

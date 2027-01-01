@@ -3,6 +3,7 @@
  */
 
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const { runQuery, getQuery } = require('../../db/db');
 const { generateMatricule } = require('../services/matriculeService');
 const { readRow, text, day, count, word, GENDERS } = require('./cells');
@@ -75,7 +76,7 @@ async function processTeacherRow(row, headerRow) {
     return { success: true };
   } catch (error) {
     logError('Error processing teacher row:', error);
-    return { success: false, message: error.message };
+    return { success: false, message: arabicReason(error) };
   }
 }
 

@@ -264,7 +264,8 @@ describe('a backup that failed', () => {
     }
     const { showReminder } = await ctx.invoke('backup:get-reminder-status');
     expect(showReminder).toBe(true);
-  });
+    // 29 real backup attempts: more than the default 5 s on a busy computer.
+  }, 30_000);
 });
 
 test('a backup folder that appears after the start (USB stick) gets its backups', async () => {

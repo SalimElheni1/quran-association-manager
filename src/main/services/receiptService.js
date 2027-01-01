@@ -8,6 +8,7 @@
 
 const db = require('../../db/db');
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const { toLocalISODate } = require('../utils/dates');
 
 /**
@@ -73,7 +74,7 @@ async function generateReceiptNumber(receiptType = 'fee_payment', issuedBy = nul
       // Check if the book is exhausted
       if (receiptBook.current_receipt_number >= receiptBook.end_receipt_number) {
         throw new Error(
-          `Receipt book ${receiptBook.book_number} is exhausted. Please create a new receipt book.`,
+          `انتهت أرقام دفتر الوصولات ${receiptBook.book_number}. أنشئ دفتراً جديداً.`,
         );
       }
 
@@ -99,7 +100,7 @@ async function generateReceiptNumber(receiptType = 'fee_payment', issuedBy = nul
     };
   } catch (error) {
     logError('Error generating receipt number:', error);
-    throw new Error(`Failed to generate receipt number: ${error.message}`);
+    throw new Error(`فشل في توليد رقم الوصل: ${arabicReason(error)}`);
   }
 }
 

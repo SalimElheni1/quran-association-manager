@@ -485,7 +485,7 @@ async function handleExportFinancialReportPDF(event, data) {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ التقرير المالي',
       defaultPath: `financial-report-${period.startDate}-${period.endDate}.txt`,
-      filters: [{ name: 'Text Files', extensions: ['txt'] }],
+      filters: [{ name: 'ملفات نصية', extensions: ['txt'] }],
     });
 
     if (!filePath) return { cancelled: true };
@@ -537,7 +537,7 @@ async function handleExportFinancialReportExcel(event, data) {
     const { filePath } = await dialog.showSaveDialog({
       title: 'حفظ التقرير المالي',
       defaultPath: `financial-report-${period.startDate}-${period.endDate}.xlsx`,
-      filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+      filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
     });
 
     if (!filePath) return { cancelled: true };

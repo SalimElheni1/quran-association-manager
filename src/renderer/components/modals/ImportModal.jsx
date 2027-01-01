@@ -16,6 +16,8 @@ const ImportModal = ({ show, handleClose, importType, title }) => {
       const result = await window.electronAPI.generateImportTemplate({ sheetName: importType });
       if (result.success) {
         setMessage({ type: 'success', text: 'تم إنشاء القالب بنجاح!' });
+      } else if (result.cancelled) {
+        setMessage({ type: 'info', text: result.message });
       } else {
         setMessage({ type: 'danger', text: `فشل إنشاء القالب: ${result.message}` });
       }

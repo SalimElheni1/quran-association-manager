@@ -120,6 +120,7 @@ const { isPolicyEnforced, RELAXED_PASSWORDS_ARGUMENT } = require('./passwordPoli
 const db = require('../db/db');
 const { refreshSettings } = require('./settingsManager');
 const { requireRoles } = require('./authMiddleware');
+const { arabicReason } = require('./utils/arabicMessages');
 const sessionManager = require('./sessionManager');
 const { installIpcGuard, holdProtectedChannelsUntil } = require('./ipcSecurity');
 const { IMAGE_EXTENSIONS, isSafeRelativePath, findImageFile } = require('./imagePaths');
@@ -451,9 +452,9 @@ const initializeApp = async () => {
     });
     ipcMain.handle('export:generate-dev-template', async () => {
       const { filePath } = await dialog.showSaveDialog({
-        title: 'Save Dev Excel Template',
+        title: 'حفظ قالب Excel للتطوير',
         defaultPath: `quran-assoc-dev-template-${Date.now()}.xlsx`,
-        filters: [{ name: 'Excel Files', extensions: ['xlsx'] }],
+        filters: [{ name: 'ملفات Excel', extensions: ['xlsx'] }],
       });
 
       if (filePath) {
@@ -465,7 +466,7 @@ const initializeApp = async () => {
           return { success: false, message: error.message };
         }
       }
-      return { success: false, message: 'Save cancelled by user.' };
+      return { success: false, cancelled: true, message: 'تم إلغاء الحفظ.' };
     });
 
     ipcMain.handle('dialog:openFile', async (_event, options) => {
@@ -515,7 +516,10 @@ const initializeApp = async () => {
     logError('Fatal error during application startup:', error);
     // Without a window the app would otherwise just vanish; tell the user why.
     try {
-      dialog.showErrorBox('تعذّر تشغيل التطبيق', `حدث خطأ أثناء بدء التشغيل:\n\n${error.message}`);
+      dialog.showErrorBox(
+        'تعذّر تشغيل التطبيق',
+        `حدث خطأ أثناء بدء التشغيل:\n\n${arabicReason(error)}`,
+      );
     } catch (dialogError) {
       logError('Could not show the startup error dialog:', dialogError);
     }

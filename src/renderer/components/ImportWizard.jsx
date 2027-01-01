@@ -17,8 +17,8 @@ function ImportWizard({ show, handleClose, selectedSheets = [] }) {
       const result = await window.electronAPI.openFileDialog({
         title: 'اختر ملف Excel للاستيراد',
         filters: [
-          { name: 'Excel Files / ملفات إكسيل (*.xlsx, *.xls)', extensions: ['xlsx', 'xls'] },
-          { name: 'All Files / كل الملفات (*.*)', extensions: ['*'] },
+          { name: 'ملفات Excel (*.xlsx, *.xls)', extensions: ['xlsx', 'xls'] },
+          { name: 'كل الملفات (*.*)', extensions: ['*'] },
         ],
       });
 

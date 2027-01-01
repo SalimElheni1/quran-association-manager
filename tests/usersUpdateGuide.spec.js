@@ -47,7 +47,7 @@ describe('users:updateGuide handler', () => {
 
   it('returns success when no guide fields passed', async () => {
     const result = await ipcMain.invoke('users:updateGuide', { id: 3, guideData: {} });
-    expect(result).toEqual({ success: true, message: 'No guide fields to update.' });
+    expect(result).toEqual({ success: true, message: 'لا توجد بيانات لتحديثها.' });
   });
 
   it('returns failure when the caller has no valid session', async () => {
@@ -60,6 +60,6 @@ describe('users:updateGuide handler', () => {
     const result = await handler(noSessionEvent, { id: 1, guideData: { need_guide: 1 } });
 
     expect(result.success).toBe(false);
-    expect(result.message).toMatch(/authentication required/i);
+    expect(result.message).toMatch(/مطلوب تسجيل الدخول/);
   });
 });

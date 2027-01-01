@@ -13,7 +13,7 @@ const LogoField = ({ label, logoPath, onChange }) => {
       if (response.success) {
         onChange(response.path);
         toast.success('تم تحميل الشعار بنجاح.');
-      } else if (response.message !== 'No file selected.') {
+      } else if (!response.cancelled) {
         toast.error(`فشل تحميل الشعار: ${response.message}`);
       }
     } catch (err) {

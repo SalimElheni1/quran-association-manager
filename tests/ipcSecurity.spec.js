@@ -553,6 +553,40 @@ describe('ipcSecurity', () => {
     });
   });
 
+  describe('messages that are not in Arabic', () => {
+    const UNEXPECTED = 'حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.';
+    const run = (handler) => {
+      const ipcMain = makeGuard();
+      ipcMain.handle('students:delete', handler);
+      sessionManager.createSession(
+        { id: 1 },
+        { id: 10, username: 'a', roles: ['Superadmin'] },
+        null,
+      );
+      return ipcMain.handlers.get('students:delete')(makeEvent(1), 3);
+    };
+
+    it('are replaced and logged when thrown', async () => {
+      const error = new Error('Something broke');
+      await expect(run(jest.fn().mockRejectedValue(error))).rejects.toThrow(UNEXPECTED);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('students:delete'), error);
+    });
+
+    it('are replaced in a failed result, the rest of it kept', async () => {
+      const handler = jest.fn().mockResolvedValue({ success: false, message: 'Oops', code: 7 });
+      await expect(run(handler)).resolves.toEqual({
+        success: false,
+        message: UNEXPECTED,
+        code: 7,
+      });
+    });
+
+    it('are not looked for in a successful result', async () => {
+      const result = { success: true, message: 'OK' };
+      await expect(run(jest.fn().mockResolvedValue(result))).resolves.toBe(result);
+    });
+  });
+
   describe('on guard', () => {
     it('allows public event channels without a session', () => {
       // No event channel is public today; one added later goes through the same path.

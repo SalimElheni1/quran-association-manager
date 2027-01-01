@@ -281,7 +281,7 @@ describe('Student Fee Handlers', () => {
 
       const result = await generateMonthlyFeeCharges('2024-2025', 10);
 
-      expect(result).toEqual({ success: true, message: 'Skipped: Fee not configured' });
+      expect(result).toEqual({ success: true, message: 'لم يتم تحديد الرسوم في الإعدادات.' });
       expect(db.allQuery).not.toHaveBeenCalled();
       expect(db.runQuery).not.toHaveBeenCalled();
     });
@@ -399,9 +399,7 @@ describe('Student Fee Handlers', () => {
 
       // One should succeed, one should indicate lock
       const results = [result1, result2];
-      expect(results.some((r) => r.message && r.message.includes('already in progress'))).toBe(
-        true,
-      );
+      expect(results.some((r) => r.message && r.message.includes('جارٍ بالفعل'))).toBe(true);
     });
   });
 
@@ -445,7 +443,7 @@ describe('Student Fee Handlers', () => {
         .mockRejectedValueOnce(new Error('Database error')); // failure during refresh
 
       await expect(refreshStudentCharges(studentId)).rejects.toThrow(
-        'فشل في تحديث الرسوم: Database error',
+        'فشل في تحديث الرسوم: حدث خطأ غير متوقع. التفاصيل في سجل البرنامج.',
       );
     });
 
@@ -464,11 +462,11 @@ describe('Student Fee Handlers', () => {
       const second = await refreshStudentCharges(1);
       expect(second).toEqual({
         success: false,
-        message: 'Charge refresh already in progress for this student',
+        message: 'تحديث رسوم هذا الطالب جارٍ بالفعل.',
       });
 
       release(null); // Student not found -> first call throws -> lock released
-      await expect(first).rejects.toThrow('Student not found');
+      await expect(first).rejects.toThrow('الطالب غير موجود.');
     });
   });
 
@@ -566,7 +564,7 @@ describe('Student Fee Handlers', () => {
       );
     });
 
-    it('should round balances to cents (no floating-point residue)', async () => {
+    it('should round balances to the millime (no floating-point residue)', async () => {
       const studentId = 3;
 
       db.allQuery.mockResolvedValueOnce([
@@ -1312,7 +1310,7 @@ describe('Student Fee Handlers', () => {
         success: true,
         studentsProcessed: 0,
         skipped: true,
-        message: 'Fees not configured',
+        message: 'لم يتم تحديد الرسوم في الإعدادات.',
       });
       expect(db.runQuery).not.toHaveBeenCalled();
     });

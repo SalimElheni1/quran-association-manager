@@ -4,6 +4,8 @@ import ShowDeletedSwitch from '@renderer/components/common/ShowDeletedSwitch';
 import PrintIcon from '@renderer/components/icons/PrintIcon';
 import { formatTND } from '@renderer/utils/money';
 
+const PAYMENT_METHOD_LABELS = { CASH: 'نقدي', CHECK: 'شيك', TRANSFER: 'تحويل بنكي' };
+
 /**
  * A student's payments of the year, each with its refund, receipt and void buttons. The voided
  * ones are listed on their own, behind the switch, as on the income and expense lists.
@@ -44,7 +46,7 @@ const FeePaymentHistory = ({ payments, onRefund, onPrint, onVoid }) => {
               <tr key={payment.id}>
                 <td>{payment.payment_date}</td>
                 <td>{formatTND(payment.amount)} د.ت</td>
-                <td>{payment.payment_method}</td>
+                <td>{PAYMENT_METHOD_LABELS[payment.payment_method] || '-'}</td>
                 <td>{payment.receipt_number || '-'}</td>
                 <td>
                   {payment.voided_at ? (

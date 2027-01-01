@@ -3,6 +3,7 @@
  */
 
 const { error: logError } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const { withTransaction, runQuery, getQuery } = require('../../db/db');
 const crypto = require('crypto');
 const { generateMatricule } = require('../services/matriculeService');
@@ -145,7 +146,7 @@ async function processUserRow(row, headerRow) {
       // Assign role
       const roleRecord = await getQuery('SELECT id FROM roles WHERE name = ?', [mappedRole]);
       if (!roleRecord) {
-        throw new Error(`Role "${mappedRole}" not found.`);
+        throw new Error(`الدور "${roleValue}" غير معروف.`);
       }
       await runQuery('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)', [
         result.id,
@@ -156,7 +157,7 @@ async function processUserRow(row, headerRow) {
     });
   } catch (error) {
     logError('Error processing user row:', error);
-    return { success: false, message: `حدث خطأ غير متوقع: ${error.message}` };
+    return { success: false, message: arabicReason(error) };
   }
 }
 

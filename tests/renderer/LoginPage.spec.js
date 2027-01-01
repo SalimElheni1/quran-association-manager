@@ -72,7 +72,7 @@ describe('LoginPage', () => {
 
   it('should show an error message for empty fields', async () => {
     renderLoginPage();
-    await screen.findByAltText('Logo');
+    await screen.findByAltText('الشعار');
 
     // The inputs are `required`; submitting the form directly checks the handler's own guard.
     fireEvent.submit(screen.getByRole('button', { name: 'تسجيل الدخول' }).closest('form'));

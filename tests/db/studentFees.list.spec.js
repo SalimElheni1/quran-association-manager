@@ -149,8 +149,8 @@ test('lists each active student with this year’s totals, earlier arrears and t
   expect(byId.has(s.deleted)).toBe(false);
   expect(byId.get(s.withArrears)).toMatchObject({
     totalDue: 130,
-    totalPaid: 12.35,
-    balance: 117.65,
+    totalPaid: 12.345,
+    balance: 117.655,
     previousYearsBalance: 84.5,
     needsFeeGroupChoice: false,
   });
@@ -161,7 +161,7 @@ test('lists each active student with this year’s totals, earlier arrears and t
   expect(byId.get(s.sponsored)).toMatchObject({
     sponsor_name: 'كافل',
     sponsor_phone: '22123456',
-    totalDue: 195.13,
+    totalDue: 195.125,
   });
   expect(byId.get(s.twoGroups).needsFeeGroupChoice).toBe(true);
   expect(byId.get(s.chosen).needsFeeGroupChoice).toBe(false);

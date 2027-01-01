@@ -5,6 +5,7 @@
 const fs = require('fs').promises;
 const Store = require('electron-store');
 const { error: logError, warn: logWarn } = require('../logger');
+const { arabicReason } = require('../utils/arabicMessages');
 const backupManager = require('../backupManager');
 const { listMigrationFiles } = require('../../db/db');
 const { BackupFileError } = require('./backupFileError');
@@ -135,7 +136,7 @@ async function readBackupPackage(filePath, backupPassword, savedTransferKey) {
     salt = null;
   }
   if (!salt) {
-    throw new BackupFileError('Backup configuration is missing the required salt.');
+    throw new BackupFileError(INVALID_BACKUP_MESSAGE);
   }
 
   const migrations = readBackupMigrations(sqlScript);
@@ -193,7 +194,7 @@ async function validateDatabaseFile(filePath, backupPassword, savedTransferKey) 
   } catch (error) {
     if (error instanceof BackupFileError) return { isValid: false, message: error.message };
     logError('Error during backup validation:', error);
-    return { isValid: false, message: `خطأ في قراءة ملف النسخ الاحتياطي: ${error.message}` };
+    return { isValid: false, message: `خطأ في قراءة ملف النسخ الاحتياطي: ${arabicReason(error)}` };
   }
 }
 

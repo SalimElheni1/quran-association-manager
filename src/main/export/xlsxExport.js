@@ -5,7 +5,7 @@
 const { excel } = require('../utils/excelLibrary');
 const { localizeData } = require('./localizeData');
 
-async function generateXlsx(columns, data, outputPath, sheetName = 'Exported Data') {
+async function generateXlsx(columns, data, outputPath, sheetName = 'البيانات', title = '') {
   const localizedData = localizeData(data);
   const workbook = new (excel().Workbook)();
   const worksheet = workbook.addWorksheet(sheetName);
@@ -20,18 +20,9 @@ async function generateXlsx(columns, data, outputPath, sheetName = 'Exported Dat
 
   // --- Insert Title Above the Table (no logos for XLSX exports) ---
   // We'll insert a single title row merged across the table columns.
-  const titleMap = {
-    students: 'تقرير الطلاب',
-    teachers: 'تقرير المعلمين',
-    admins: 'تقرير المستخدمين',
-    attendance: 'تقرير الحضور',
-  };
-  // Try to infer export type from the first column's key (caller provides report title in later step)
-  const exportTypeGuess = (columns && columns[0] && columns[0].key) || '';
-  const arabicTitle = titleMap[exportTypeGuess] || '';
   // Insert one empty row then the title row then another spacer row so headers shift down by 2
   worksheet.insertRow(1, []);
-  worksheet.insertRow(2, [arabicTitle]);
+  worksheet.insertRow(2, [title]);
   worksheet.mergeCells(2, 1, 2, columns.length);
   const titleCell = worksheet.getCell(2, 1);
   titleCell.alignment = { horizontal: 'center', vertical: 'middle' };

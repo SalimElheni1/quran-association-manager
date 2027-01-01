@@ -176,7 +176,7 @@ async function generateAnnualFeeCharges(academicYear) {
     const branchFees = await getBranchFees();
     if (!(await getConfiguredFeeKinds(branchFees)).annual) {
       logWarn('[FeeGen] No yearly fee is set. Skipping charge generation.');
-      return { success: true, message: 'Skipped: Fee not configured' };
+      return { success: true, message: 'لم يتم تحديد الرسوم في الإعدادات.' };
     }
 
     const students = await db.allQuery(
@@ -217,7 +217,7 @@ async function generateMonthlyFeeCharges(academicYear, month, options = {}) {
         logWarn(
           `[FeeGen] Standard monthly fee is not set or zero. Skipping monthly charges for month ${month}.`,
         );
-        return { success: true, message: 'Skipped: Fee not configured' };
+        return { success: true, message: 'لم يتم تحديد الرسوم في الإعدادات.' };
       }
 
       const chargeDate = toLocalISODate();
@@ -468,7 +468,12 @@ async function checkAndGenerateChargesForAllStudents(settings) {
       log(
         '[checkAndGenerateChargesForAllStudents] Fees not configured yet - skipping charge generation',
       );
-      return { success: true, studentsProcessed: 0, skipped: true, message: 'Fees not configured' };
+      return {
+        success: true,
+        studentsProcessed: 0,
+        skipped: true,
+        message: 'لم يتم تحديد الرسوم في الإعدادات.',
+      };
     }
 
     const startMonth = Number.parseInt(settings.academic_year_start_month || 9);

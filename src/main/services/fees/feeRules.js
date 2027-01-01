@@ -3,7 +3,7 @@
  * academic year of a date, how often a student pays, totals and the order charges are paid in.
  */
 
-const { toMillimes } = require('../../utils');
+const { toMillimes, roundCurrency } = require('../../utils');
 
 /**
  * Rounds an amount to cents (millimes are not billed), so a discounted fee such as
@@ -162,12 +162,11 @@ function summarizeCharges(charges) {
       totalPaid += charge.amount_paid;
     }
   }
-  const round = (n) => Math.round(n * 100) / 100;
   return {
-    totalDue: round(totalDue),
-    totalPaid: round(totalPaid),
-    totalCredit: round(totalCredit),
-    balance: round(totalDue - totalPaid - totalCredit),
+    totalDue: roundCurrency(totalDue),
+    totalPaid: roundCurrency(totalPaid),
+    totalCredit: roundCurrency(totalCredit),
+    balance: roundCurrency(totalDue - totalPaid - totalCredit),
   };
 }
 
